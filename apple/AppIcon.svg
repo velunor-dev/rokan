@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+<!-- Rokan app icon source. Regenerate Rokan/Assets.xcassets/AppIcon.appiconset after a change:
+     for each size S in 16 32 128 256 512: rsvg-convert -w S (and 2S for @2x) AppIcon.svg -o icon_SxS[@2x].png -->
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#2E2C29"/><stop offset="1" stop-color="#191816"/>
+  </linearGradient>
+  <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#FFFFFF" stop-opacity=".16"/><stop offset=".5" stop-color="#FFFFFF" stop-opacity=".03"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+  </linearGradient>
+  <filter id="sh" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="14" stdDeviation="18" flood-color="#000" flood-opacity=".35"/></filter>
+  <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="14"/></filter>
+</defs>
+<rect x="100" y="100" width="824" height="824" rx="186" fill="url(#bg)" filter="url(#sh)"/>
+<rect x="101.5" y="101.5" width="821" height="821" rx="184.5" fill="none" stroke="url(#rim)" stroke-width="3"/>
+<g fill="none" stroke="#D6D2C9" stroke-width="76" stroke-linecap="round" stroke-linejoin="round">
+<path d="M372 736 V300 H556 A132 132 0 0 1 556 564 H372"/><path d="M548 564 L676 736"/></g>
+<rect x="500" y="374" width="58" height="116" rx="9" fill="#7FBF8E"/>
+</svg>

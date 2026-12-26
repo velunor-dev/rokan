@@ -1,0 +1,61 @@
+[package]
+name = "rokan-app"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = ["local-terminal"]
+local-terminal = ["rokan-term/local-pty"]
+mock = ["rokan-term/corpus"]
+uniffi = ["dep:uniffi"]
+
+[dependencies]
+log.workspace = true
+fluent-bundle.workspace = true
+fluent-syntax.workspace = true
+hex.workspace = true
+jiff.workspace = true
+miniz_oxide.workspace = true
+rokan-bench = { path = "../bench", features = ["net"] }
+rokan-host = { path = "../host" }
+rokan-probe = { path = "../probe" }
+rokan-winsec = { path = "../winsec" }
+rokan-https = { path = "../https" }
+rokan-mmdb = { path = "../mmdb" }
+rustls.workspace = true
+webpki-roots.workspace = true
+rokan-core = { path = "../core" }
+rokan-plugin-core = { path = "../../vendor/plugins/core" }
+rokan-tools = { path = "../tools" }
+rokan-tools-proto = { path = "../tools-proto" }
+rokan-term = { path = "../term", default-features = false }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+ssh-key.workspace = true
+tokio.workspace = true
+unic-langid = { workspace = true, features = ["likelysubtags"] }
+unicode-normalization.workspace = true
+unicode-segmentation.workspace = true
+unicode-width.workspace = true
+uniffi = { workspace = true, optional = true }
+uuid.workspace = true
+x509-cert.workspace = true
+zeroize.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_System_Com", "Win32_UI_Shell", "Win32_UI_Shell_Common"] }
+windows-sys = { workspace = true, features = ["Win32_Storage_FileSystem"] }
+
+[build-dependencies]
+unic-langid.workspace = true
+
+[dev-dependencies]
+rokan-ssh-testkit = { path = "../ssh-testkit" }
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+
+[[example]]
+name = "bench_app"
+required-features = ["mock"]

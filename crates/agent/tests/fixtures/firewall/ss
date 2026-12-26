@@ -1,0 +1,6 @@
+udp UNCONN 0 0    0.0.0.0:22      0.0.0.0:* users:(("other",pid=401,fd=8))
+udp UNCONN 0 0          *:6004          *:* users:(("game",pid=402,fd=5))
+tcp LISTEN 0 128  0.0.0.0:22      0.0.0.0:* users:(("sshd",pid=559,fd=3))
+tcp LISTEN 0 128     [::]:22         [::]:* users:(("sshd",pid=559,fd=4))
+tcp LISTEN 0 511        *:443           *:* users:(("nginx",pid=731,fd=7),("nginx",pid=730,fd=7))
+tcp LISTEN 0 128     [::]:123        [::]:* users:(("other",pid=401,fd=9))

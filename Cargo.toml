@@ -1,0 +1,110 @@
+[workspace]
+members = ["crates/*"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[workspace.dependencies]
+apple-native-keyring-store = { version = "1.0.3", features = ["keychain"] }
+argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "zeroize"] }
+arrayvec = { version = "0.7.2", default-features = false }
+axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio"] }
+base64 = "0.22.0"
+bip39 = { version = "3.0.0", default-features = false, features = ["zeroize"] }
+bitflags = { version = "2.4.1", default-features = false }
+bytes = "1.12.2"
+chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc", "zeroize"] }
+cursor-icon = { version = "1.0.0", default-features = false }
+core-foundation = "0.10.1"
+csv = "1.4.0"
+curve25519-dalek = "=5.1.0"
+des = "0.9.0"
+ed25519-dalek = { version = "3.0.0", features = ["hazmat"] }
+encoding_rs = "0.8.44"
+fluent-bundle = "0.16.0"
+fluent-syntax = "0.12.0"
+futures-core = "0.3"
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
+getrandom = "0.4"
+hex = "0.4"
+hkdf = "0.13"
+hmac = "0.13"
+home = "0.5.5"
+jiff = "1.0.3"
+keyring-core = "1.1.0"
+libc = "0.2"
+log = { version = "0.4.17", features = ["max_level_debug", "std"] }
+md-5 = "0.11.0"
+memchr = { version = "2.7.4", default-features = false }
+miniz_oxide = "0.9.1"
+miow = "0.6.0"
+parking_lot = "0.12.0"
+piper = "0.2.1"
+polling = "3.8.0"
+quick-xml = { version = "0.41.0", features = ["serialize"] }
+regex-automata = "0.4.3"
+rmcp = { version = "=3.13.0", default-features = false, features = ["transport-streamable-http-server"] }
+russh = { version = "0.65.4", default-features = false, features = ["ring", "rsa"] }
+russh-sftp = { version = "4.0.0", features = ["raw-string"] }
+rusqlite = { version = "0.43", features = ["bundled", "hooks"] }
+rustix = { version = "1.0.0", default-features = false, features = ["std"] }
+rustix-openpty = "0.2.0"
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
+security-framework = "3.7.0"
+serde = { version = "1.0.160", features = ["derive"] }
+serde_json = "1.0.154"
+sha-crypt = "0.6.0"
+sha1 = "0.11"
+sha2 = { version = "0.11", features = ["zeroize"] }
+signal-hook = "0.4.3"
+ssh-key = { version = "=0.7.0-rc.12", default-features = false, features = ["alloc", "ed25519", "rsa", "p256", "p384", "p521", "encryption", "getrandom"] }
+tempfile = "3"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync", "macros", "io-util"] }
+tokio-socks = "0.5.3"
+unic-langid = "0.9.6"
+unicode-normalization = "0.1.26"
+unicode-segmentation = "=1.13.3"
+unicode-width = "0.2.0"
+uniffi = { version = "0.33.0", default-features = false, features = ["macro-scaffolding"] }
+uuid = "1"
+webpki-roots = "1.0.12"
+windows-sys = { version = "0.59.0", features = ["Win32_System_Console", "Win32_Foundation", "Win32_Security", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_System_WindowsProgramming"] }
+x509-cert = { version = "0.3.1", default-features = false, features = ["pem"] }
+zeroize = "1"
+
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
+
+[profile.dev.package.rokan-bench]
+opt-level = 3
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+
+[profile.release.package.rokan-app]
+opt-level = "s"
+
+[profile.agent]
+inherits = "release"
+opt-level = "z"
+panic = "abort"
+
+[profile.agent.package.rokan-bench]
+opt-level = 3
+
+[profile.agent.package.miniz_oxide]
+opt-level = 3
+
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+
+[patch.crates-io]
+russh = { git = "https://github.com/velunor-dev/russh", rev = "41cbe2d95d98ed2594506ad1cd87ef60564390d3" }

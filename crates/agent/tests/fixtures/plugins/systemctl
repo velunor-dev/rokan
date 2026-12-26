@@ -1,0 +1,48 @@
+#!/bin/bash
+# Arch under emulation has no systemd. Run the packaged servers as their service users, with the umask a drop-in sets.
+# runuser would go through PAM, which sets the umask back, so Valkey is started with setpriv.
+set -eu
+[ "$*" != daemon-reload ] || exit 0
+unit=${!#}
+case "$unit" in
+    valkey.service) pidfile=/run/valkey/valkey.pid ;;
+    postgresql.service) pidfile=/var/lib/postgres/data/postmaster.pid ;;
+    *) exit 1 ;;
+esac
+
+active() {
+    [ -f "$pidfile" ] && read -r pid <"$pidfile" && kill -0 "$pid" 2>/dev/null
+}
+
+start() {
+    if [ "$unit" = valkey.service ]; then
+        install -d -o valkey -g valkey /run/valkey
+        umask "$(sed -n 's/^UMask=//p' /etc/systemd/system/valkey.service.d/rokan.conf)"
+        setpriv --reuid=valkey --regid=valkey --init-groups valkey-server /etc/valkey/valkey.conf --supervised no --daemonize yes --pidfile "$pidfile"
+        for i in {1..100}; do active && return 0; sleep .05; done
+        exit 1
+    else
+        install -d -o postgres -g postgres /run/postgresql
+        runuser -u postgres -- pg_ctl -D /var/lib/postgres/data -w start </dev/null >>/var/log/postgresql.log 2>&1
+    fi
+}
+
+stop() {
+    active || return 0
+    kill -TERM "$pid"
+    for i in {1..100}; do kill -0 "$pid" 2>/dev/null || return 0; sleep .05; done
+    exit 1
+}
+
+case "$*" in
+    "show -p LoadState --value $unit")
+        if [ -f "/usr/lib/systemd/system/$unit" ]; then echo loaded; else echo not-found; fi ;;
+    "show -p ActiveState -p MainPID $unit")
+        if active; then printf 'ActiveState=active\nMainPID=%s\n' "$pid"; else printf 'ActiveState=inactive\nMainPID=0\n'; fi ;;
+    "enable --now $unit") start; touch "/run/$unit.enabled" ;;
+    "disable --now $unit") stop; rm -f "/run/$unit.enabled" ;;
+    "restart $unit") stop; start ;;
+    "is-active $unit") if active; then echo active; else echo inactive; exit 3; fi ;;
+    "is-enabled $unit") if [ -f "/run/$unit.enabled" ]; then echo enabled; else echo disabled; exit 1; fi ;;
+    *) exit 1 ;;
+esac

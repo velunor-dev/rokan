@@ -1,0 +1,1 @@
+{"id": "1004", "name": "windows-desktop", "host": "10.0.0.4", "port": 3389, "user_name": "admin", "password": "", "conection_type": 101, "parent_id": "root", "delete_time": 0, "custom_size": false, "fullscreen": true}

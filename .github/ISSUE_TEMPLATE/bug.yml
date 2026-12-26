@@ -1,0 +1,26 @@
+name: Bug report
+description: Something in Rokan does not work as it should
+body:
+  - type: markdown
+    attributes:
+      value: Report security problems privately, as described in [SECURITY.md](https://github.com/velunor-dev/rokan/blob/main/SECURITY.md).
+  - type: input
+    id: version
+    attributes:
+      label: Rokan version and operating system
+      placeholder: 0.1.0 on macOS 27.1, Apple silicon
+    validations:
+      required: true
+  - type: input
+    id: server
+    attributes:
+      label: Server
+      description: Its system and version, if the problem concerns a server.
+      placeholder: Debian 13, with the agent
+  - type: textarea
+    id: steps
+    attributes:
+      label: What happened
+      description: The steps that lead to it, what you expected and what you saw. Remove addresses, user names and keys from text, screenshots and logs.
+    validations:
+      required: true

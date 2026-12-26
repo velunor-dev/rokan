@@ -1,0 +1,7 @@
+[Nginx HTTP]
+title=Web Server
+ports=80/tcp
+
+[Nginx Full]
+title=Web Server
+ports=80,443/tcp

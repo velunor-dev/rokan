@@ -1,0 +1,46 @@
+#!/bin/sh
+# Tools use fixed replies. The panel fixture changes state only as root, recording
+# whether the action came through real sudo. journalctl reads no system journal.
+set -eu
+case "${0##*/} $*" in
+    'systemctl list-units --type=service --all --no-legend --no-pager --plain')
+        echo 'ssh.service loaded active running OpenBSD Secure Shell server' ;;
+    'systemctl is-enabled certbot.timer') echo enabled ;;
+    'systemctl is-active nginx') echo active ;;
+    'systemctl reload nginx') echo "$*" >> /run/rokan-reloaded ;;
+    'systemctl --version')
+        echo 'systemd 252 (252.38-1~deb12u1)' ;;
+    'journalctl -u ssh.service -n '*' --no-pager -o short-iso')
+        case "$4" in ''|*[!0-9]*) exit 2 ;; esac
+        tail -n "$4" <<'LOG'
+2026-12-13T09:00:00+0000 web sshd[42]: Starting
+2026-12-13T09:00:01+0000 web sshd[42]: Ready
+LOG
+        ;;
+    'systemctl --no-pager list-units --type=service --all --no-legend --plain --full')
+        if [ -e /run/rokan-panel-running ]; then
+            echo 'nginx.service loaded active running Web server'
+        else
+            echo 'nginx.service loaded inactive dead Web server'
+        fi ;;
+    'systemctl --no-pager list-unit-files --type=service --no-legend --full')
+        echo 'nginx.service enabled enabled' ;;
+    'systemctl --no-pager start -- nginx.service'|'systemctl --no-pager stop -- nginx.service')
+        if [ "$(id -u)" != 0 ]; then
+            echo 'Access denied' >&2
+            exit 1
+        fi
+        echo "${SUDO_USER:-direct}" > /run/rokan-panel-caller
+        if [ "$2" = start ]; then
+            : > /run/rokan-panel-running
+        else
+            rm -f /run/rokan-panel-running
+        fi ;;
+    'journalctl --no-pager --output=json --all --output-fields=MESSAGE,PRIORITY,SYSLOG_IDENTIFIER,_COMM,_PID --system --unit=nginx.service --priority=4 --grep=upstream --reverse --lines=1001')
+        cat <<'LOG'
+{"__CURSOR":"two","__REALTIME_TIMESTAMP":"2000000","SYSLOG_IDENTIFIER":"nginx","_PID":"42","PRIORITY":"4","MESSAGE":"upstream temporarily disabled"}
+{"__CURSOR":"one","__REALTIME_TIMESTAMP":"1000000","SYSLOG_IDENTIFIER":"nginx","_PID":"42","PRIORITY":"3","MESSAGE":"upstream timed out"}
+LOG
+        ;;
+    *) echo 'unexpected fixture arguments' >&2; exit 2 ;;
+esac

@@ -1,0 +1,20 @@
+#!/bin/sh
+# This container runs sshd as PID 1. Only the service manager is simulated.
+set -eu
+case "$*" in
+  "is-enabled firewalld") if [ -f /run/disabled ]; then echo disabled; exit 1; else echo enabled; fi ;;
+  "is-active firewalld") if firewall-cmd --state >/dev/null 2>&1; then echo active; else echo inactive; exit 3; fi ;;
+  "disable --now firewalld")
+    touch /run/disabled
+    kill -TERM "$(cat /run/firewalld.pid)"
+    for i in $(seq 100); do [ -f /run/firewalld.pid ] || exit 0; sleep .05; done
+    exit 1 ;;
+  "start firewalld")
+    if ! firewall-cmd --state >/dev/null 2>&1; then
+      firewalld --log-target=file </dev/null >/run/start.log 2>&1
+    fi
+    for i in $(seq 50); do firewall-cmd --state >/dev/null 2>&1 && exit 0; sleep .1; done
+    exit 1 ;;
+  "enable firewalld") rm -f /run/disabled ;;
+  *) exit 1 ;;
+esac

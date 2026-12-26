@@ -1,0 +1,22 @@
+[package]
+name = "rokan-app-swift"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["staticlib"]
+
+[features]
+mock = ["rokan-app/mock"]
+cli = ["dep:uniffi", "uniffi/cli"]
+
+[dependencies]
+rokan-app = { path = "../app", features = ["uniffi"] }
+rokan-term = { path = "../term", default-features = false }
+uniffi = { workspace = true, optional = true }
+
+[[bin]]
+name = "uniffi-bindgen"
+required-features = ["cli"]

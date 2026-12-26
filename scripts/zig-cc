@@ -1,0 +1,23 @@
+#!/bin/sh
+# C compiler for the *-unknown-linux-musl targets (build-agent.sh sets it as CC_<target>): zig cc brings its own musl
+# headers and libc, so ring and QuickJS build the same on every host. cc-rs passes clang's --target=<triple>; zig
+# wants -target <arch>-linux-musl. zig turns on the undefined-behaviour sanitizer in debug builds and its runtime is
+# not linked, so it is off here. Only the --target=<arch>-unknown-linux-musl form that cc-rs passes is mapped; any other
+# --target= is refused rather than dropped (a separate "--target <triple>" or one inside an @file is passed through).
+if ! command -v zig >/dev/null 2>&1; then
+    echo "scripts/zig-cc: zig is not installed; the musl agents need it as their C compiler (https://ziglang.org)" >&2
+    exit 1
+fi
+target=
+for argument in "$@"; do
+    case $argument in
+        --target=*-unknown-linux-musl) target=${argument#--target=}; target=${target%%-*}-linux-musl ;;
+        --target=*)
+            echo "scripts/zig-cc: cannot map ${argument#--target=} to a zig target; it compiles only for *-unknown-linux-musl" >&2
+            exit 1
+            ;;
+        *) set -- "$@" "$argument" ;;
+    esac
+    shift
+done
+exec zig cc ${target:+-target "$target"} -fno-sanitize=undefined "$@"

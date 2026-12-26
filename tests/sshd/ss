@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+test "$*" = '-H -ltnup'
+echo 'tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:(("sshd",pid=7,fd=3))'

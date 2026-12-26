@@ -1,0 +1,3 @@
+# Check files out byte for byte. Git for Windows would turn LF into CRLF, and the scripts built into the app would no
+# longer run on the servers.
+* -text

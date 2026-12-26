@@ -1,0 +1,85 @@
+# Checks for pull requests. scripts/check.sh on a Mac runs all of them and more; the jobs here split its steps over
+# hosted runners and leave out hosted-tests, smoke and perf-build, which need a display or a quiet machine, and the
+# e2e tests. The Linux tests want zsh, which the runner lacks. The Windows job builds the desktop app where it runs,
+# which no step of scripts/check.sh does.
+# With debug information the tests need more memory and disk than a runner has.
+# macos-latest still has an older Xcode, whose compiler can warn where Xcode 27 does not, and warnings are errors.
+# Forks get no secrets, and nothing here needs any.
+name: Check
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Lint
+            steps: script-tests,vendor,engine-isolation,code-rules,list-separator,fmt,workspace-clippy,windows-agent-clippy,app-clippy,swift-clippy,app-check,ffi-layout,cargo-deny,cargo-audit
+          - name: Tests
+            steps: workspace-tests,plugin-contract,app-tests
+    name: ${{ matrix.name }} (Linux)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - if: matrix.name == 'Lint'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mingw-w64
+          cargo install cargo-deny cargo-audit --locked
+      - if: matrix.name == 'Tests'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends zsh
+      - run: scripts/check.sh --only ${{ matrix.steps }}
+
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: App
+            steps: check-labels,ui-literals,motion-policy,sf-symbols,shared-format,clipboard-writes,generate,build,cross-check,package-tests
+          - name: Tests and agents
+            steps: acknowledgments,workspace-tests,build-agent
+          - name: Desktop
+            steps: desktop,windows-clippy
+    name: ${{ matrix.name }} (macOS)
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: |
+          rustup toolchain install
+          brew install xcodegen mise mingw-w64
+          mise install zig@0.17.1
+          dirname "$(mise which zig --tool=zig@0.17.1)" >> "$GITHUB_PATH"
+      - run: scripts/check.sh --only "${{ matrix.steps }}"
+
+  windows:
+    name: Desktop (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: cargo test --locked --manifest-path desktop/Cargo.toml --workspace

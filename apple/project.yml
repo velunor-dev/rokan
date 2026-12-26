@@ -1,0 +1,220 @@
+# XcodeGen spec: generates Rokan.xcodeproj (not committed; scripts/gen.sh runs xcodegen). The app target Rokan
+# depends on the local package RokanKit's four products (RokanCore, RokanKit, RokanViews, RokanTerminal, which
+# bundles the terminal fonts); the Rust library build/RokanFFI.xcframework comes in through RokanCore.
+# Build order: the scheme pre-action runs scripts/build-rust.sh first with Rokan's build settings (CONFIGURATION
+# picks mock or release), because Xcode compiles the package's RokanCore before any of Rokan's build phases, so
+# only the pre-action can swap the bindings in time (for example when switching between Debug and Release). Xcode
+# ignores a failing pre-action, so Rokan's pre-build script runs the same script again (by then a no-op) and a Rust
+# compile error fails the build. The script writes target/ and build/ in the repository, so user script sandboxing
+# is off. Post-build scripts run before code signing. In Release the first installs all five agents
+# from scripts/build-agent.sh in Contents/Resources/agent as data (mode 644). The Darwin agents keep their ad-hoc signatures
+# unless a Release signing identity is available. A missing or invalid agent fails the build.
+# Debug and Perf build without the agents. Release also installs and
+# signs the universal CLI before signing the app. Contents/Helpers keeps rokan separate from Contents/MacOS/Rokan
+# on case-insensitive volumes.
+# The last script replaces Contents/Resources/release-notes with this version's notes from target/release-notes
+# (<MARKETING_VERSION>.zh-Hans.md and .en.md, the names the About page reads), copying whichever exist: a version
+# without notes still builds (the placeholder 0.0.0 that check.sh builds), and scripts/package.sh refuses to pack an
+# app lacking either, so a release cannot ship without them.
+# Configurations: Debug (unoptimized Swift, Rust with mock), Perf (optimized like Release, Rust with mock, only for
+# perf runs), Release (no mock). ROKAN_MOCK is defined only in Debug and Perf. scripts/build-rust.sh builds their
+# Rust library for this Mac only, so Perf builds only the active architecture like Debug.
+# RokanTests is the app-hosted unit test bundle (it compiles the package's Fixture.swift, AX.swift and DragInfo.swift by path);
+# RokanUITests drives the Debug app through XCUITest. Both run in the Rokan scheme.
+# Debug and Perf are ad-hoc signed. Release is signed with ROKAN_SIGN_IDENTITY from the keychain ROKAN_SIGN_KEYCHAIN
+# (default ~/Library/Keychains/rokan-release.keychain-db; both from scripts/release-identity.sh), so its designated
+# requirement pins that certificate and stays the same across updates; with ROKAN_SIGN_IDENTITY unset Release is ad-hoc
+# too (codesign ignores the keychain then). Xcode looks the identity up only in the user's keychain search list (neither
+# --keychain nor CODE_SIGN_KEYCHAIN changes that), so a signed Release build needs that keychain, unlocked, in the
+# search list for the build's duration; codesign itself then reads only that keychain. No Hardened Runtime: the app is
+# not notarized.
+# Sparkle 2.10.1 (SwiftPM, MIT) ships in the app target only (RokanTests links it too, for UpdatesHostTests, as it
+# links the RokanKit products). Resolving it also unpacks Sparkle's command-line tools (sign_update,
+# generate_appcast) into the derived data's SourcePackages/artifacts/sparkle/Sparkle/bin. Info.plist takes SUFeedURL
+# from ROKAN_FEED_URL and SUPublicEDKey from ROKAN_ED_PUBLIC_KEY; both are empty except in Release (the feed on
+# rokan.dev and the public half of the user's EdDSA key from scripts/release-identity.sh), and the updater starts
+# only when both are set (apple/Rokan/Updates.swift). Every configuration's Info.plist requires the appcast itself to
+# carry an EdDSA signature (SURequireSignedFeed, which Sparkle allows only with SUVerifyUpdateBeforeExtraction).
+# Info.plist lists the languages by hand (CFBundleLocalizations), because the texts live in the Rust library and the
+# bundle has no .lproj: without the list macOS shows its own controls (save panel, menus) and Sparkle in English.
+# zh-Hant is listed for systems in Traditional Chinese, where the app itself shows zh-Hans.
+# The version comes from rokan-app-swift's Cargo.toml through ROKAN_VERSION
+# (exported by gen.sh) and is used for CFBundleVersion as well.
+name: Rokan
+options:
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+configs:
+  Debug: debug
+  Perf: release
+  Release: release
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+    CODE_SIGN_IDENTITY: "-"
+    CODE_SIGN_STYLE: Manual
+    DEVELOPMENT_TEAM: ""
+    MARKETING_VERSION: ${ROKAN_VERSION}
+    CURRENT_PROJECT_VERSION: ${ROKAN_VERSION}
+    DEAD_CODE_STRIPPING: YES
+    ROKAN_FEED_URL: ""
+    ROKAN_ED_PUBLIC_KEY: ""
+  configs:
+    Debug:
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) ROKAN_MOCK"
+    Perf:
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) ROKAN_MOCK ROKAN_PERF"
+      ONLY_ACTIVE_ARCH: YES
+    Release:
+      ROKAN_FEED_URL: https://rokan.dev/releases/macos/appcast.xml
+      ROKAN_ED_PUBLIC_KEY: XMPCQY/wl3yCnFRzKJudeswDI1hc9peKpwYOKr8hOV8=
+packages:
+  RokanKit:
+    path: RokanKit
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    exactVersion: 2.10.1
+targets:
+  Rokan:
+    type: application
+    platform: macOS
+    sources:
+      - path: Rokan
+      - path: ../LICENSE
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_NAME: Rokan
+        PRODUCT_MODULE_NAME: Rokan
+        PRODUCT_BUNDLE_IDENTIFIER: dev.rokan.Rokan
+        INFOPLIST_FILE: Rokan/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+      configs:
+        Perf:
+          DEPLOYMENT_POSTPROCESSING: YES
+          STRIP_INSTALLED_PRODUCT: YES
+          STRIP_STYLE: all
+        Release:
+          DEPLOYMENT_POSTPROCESSING: YES
+          STRIP_INSTALLED_PRODUCT: YES
+          STRIP_STYLE: all
+          CODE_SIGN_IDENTITY: $(ROKAN_SIGN_IDENTITY:default=-)
+          OTHER_CODE_SIGN_FLAGS: --keychain "$(ROKAN_SIGN_KEYCHAIN:default=$(HOME)/Library/Keychains/rokan-release.keychain-db)"
+    preBuildScripts:
+      - name: Rust library
+        script: scripts/build-rust.sh
+        basedOnDependencyAnalysis: false
+        showEnvVars: false
+    postBuildScripts:
+      - name: Agents
+        script: |
+          set -e
+          [ "$CONFIGURATION" = Release ] || exit 0
+          cd "$SRCROOT/.."
+          out="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/agent"
+          mkdir -p "$out"
+          identity=${EXPANDED_CODE_SIGN_IDENTITY:-${CODE_SIGN_IDENTITY:--}}
+          for agent in linux-x86_64 linux-aarch64 darwin-x86_64 darwin-aarch64 windows-x86_64.exe; do
+            name="rokan-agent-$agent"
+            binary="${CARGO_TARGET_DIR:-target}/agent/$name"
+            if [ ! -f "$binary" ]; then
+              echo "error: $binary is missing, run scripts/build-agent.sh first" >&2
+              exit 1
+            fi
+            install -m 644 "$binary" "$out/$name"
+            case $agent in
+              darwin-*)
+                if [ "$identity" != - ]; then
+                  codesign --force --sign "$identity" --keychain "${ROKAN_SIGN_KEYCHAIN:-$HOME/Library/Keychains/rokan-release.keychain-db}" "$out/$name"
+                fi
+                codesign -v "$out/$name"
+                ;;
+            esac
+          done
+        basedOnDependencyAnalysis: false
+        showEnvVars: false
+      - name: Rokan CLI
+        script: |
+          set -eu
+          [ "$CONFIGURATION" = Release ] || exit 0
+          out="$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers"
+          mkdir -p "$out"
+          install -m 755 "$SRCROOT/build/rokan" "$out/rokan"
+          identity=${EXPANDED_CODE_SIGN_IDENTITY:-$CODE_SIGN_IDENTITY}
+          set -- --force --sign "$identity" --identifier dev.rokan.cli
+          if [ "$identity" != - ]; then
+            set -- "$@" --keychain "${ROKAN_SIGN_KEYCHAIN:-$HOME/Library/Keychains/rokan-release.keychain-db}"
+          fi
+          codesign "$@" "$out/rokan"
+        basedOnDependencyAnalysis: false
+        showEnvVars: false
+      - name: Release notes
+        script: |
+          set -e
+          out="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/release-notes"
+          rm -rf "$out"
+          for language in zh-Hans en; do
+            notes="$SRCROOT/../target/release-notes/$MARKETING_VERSION.$language.md"
+            if [ -f "$notes" ]; then
+              mkdir -p "$out"
+              install -m 644 "$notes" "$out/"
+            fi
+          done
+        basedOnDependencyAnalysis: false
+        showEnvVars: false
+    dependencies:
+      - package: RokanKit
+        products:
+          - RokanCore
+          - RokanKit
+          - RokanViews
+          - RokanTerminal
+      - package: Sparkle
+    scheme:
+      testTargets:
+        - RokanTests
+        - RokanUITests
+      preActions:
+        - name: Rust library
+          script: '"$SRCROOT/scripts/build-rust.sh"'
+          settingsTarget: Rokan
+  RokanTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - RokanTests
+      - RokanKit/Tests/RokanKitTests/TestStatusHost.swift
+      - RokanKit/Tests/RokanKitTests/AX.swift
+      - RokanKit/Tests/RokanKitTests/Fixture.swift
+      - RokanKit/Tests/RokanKitTests/DragInfo.swift
+    dependencies:
+      - target: Rokan
+      - package: RokanKit
+        products:
+          - RokanCore
+          - RokanKit
+          - RokanViews
+          - RokanTerminal
+      - package: Sparkle
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: dev.rokan.RokanTests
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Rokan.app/Contents/MacOS/Rokan
+        BUNDLE_LOADER: $(TEST_HOST)
+  RokanUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources:
+      - RokanUITests
+    dependencies:
+      - target: Rokan
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: dev.rokan.RokanUITests
+        TEST_TARGET_NAME: Rokan

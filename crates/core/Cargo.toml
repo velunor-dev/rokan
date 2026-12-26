@@ -1,0 +1,53 @@
+[package]
+name = "rokan-core"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+argon2.workspace = true
+base64.workspace = true
+bip39.workspace = true
+bytes.workspace = true
+chacha20poly1305.workspace = true
+curve25519-dalek.workspace = true
+encoding_rs.workspace = true
+getrandom.workspace = true
+hex.workspace = true
+hkdf.workspace = true
+jiff.workspace = true
+log.workspace = true
+miniz_oxide.workspace = true
+rokan-bench = { path = "../bench" }
+rokan-collect = { path = "../collect" }
+rokan-https = { path = "../https" }
+rokan-import = { path = "../import" }
+rokan-ssh = { path = "../ssh" }
+rokan-term = { path = "../term", default-features = false }
+rusqlite = { workspace = true, features = ["backup", "fallible_uint"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+ssh-key.workspace = true
+tokio = { workspace = true, features = ["fs"] }
+uuid = { workspace = true, features = ["serde"] }
+zeroize.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+rokan-winsec = { path = "../winsec" }
+windows-sys = { workspace = true, features = ["Win32_Security_Credentials", "Win32_Storage_FileSystem", "Win32_System_Time"] }
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store.workspace = true
+keyring-core.workspace = true
+security-framework.workspace = true
+
+[dev-dependencies]
+rokan-agent = { path = "../agent" }
+rokan-ssh-testkit = { path = "../ssh-testkit" }
+rokan-term = { path = "../term", default-features = false, features = ["local-pty"] }
+tempfile.workspace = true
+tokio = { workspace = true, features = ["process", "test-util"] }

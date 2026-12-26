@@ -1,0 +1,18 @@
+[package]
+name = "rokan-cli"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "rokan"
+path = "src/main.rs"
+
+[dependencies]
+rokan-tools-proto = { path = "../tools-proto" }
+serde_json.workspace = true
+zeroize.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+rokan-winsec = { path = "../winsec" }
+windows-sys = { workspace = true, features = ["Win32_System_Pipes", "Win32_Storage_FileSystem"] }

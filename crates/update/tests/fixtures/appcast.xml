@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><!-- sparkle-sign-warning:
+IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+  <channel>
+    <title>Rokan</title>
+    <item>
+      <title>Rokan 0.1.1</title>
+      <pubDate>Sun, 20 Dec 2026 00:00:00 +0000</pubDate>
+      <sparkle:version>0.1.1</sparkle:version>
+      <sparkle:minimumSystemVersion>10.0.17763</sparkle:minimumSystemVersion>
+      <description sparkle:format="markdown" xml:lang="zh-Hans">修复 &amp; 更新</description>
+      <description sparkle:format="markdown" xml:lang="en"># Notes
+- Fix &lt;test&gt;</description>
+      <enclosure url="https://github.com/velunor-dev/rokan/releases/download/v0.1.1/Rokan-0.1.1-setup.exe" type="application/octet-stream" sparkle:edSignature="o9N765dhlHn+VIFpN2KGwWk+FXozhctOguTDha5Y2PfLujwdbUCMXpDK4+Pi+JM9ecbbvIQGzjA0pHQc0vb2DA==" length="21"></enclosure>
+    </item>
+  </channel>
+</rss><!-- sparkle-signatures:
+edSignature: YyhVAnD2L0Ag7vG0gNy9lcWGnIjeJ0LNMYwBXh7o8mUaieF4EgbqdP50IT2ts21xWjpaXfOELoXuUgq9jcSUCA==
+length: 1146
+-->

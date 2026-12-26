@@ -1,0 +1,66 @@
+# Test sshd: every method is off globally and enabled per user below.
+# pw, forced, bash, zsh, hush: password only (forced always runs /bin/true).
+# deploy, fish, ash: password and publickey, no ~/.ssh, for key deployment and its verification
+# (fish and ash through those login shells).
+# key: publickey only. kbd: keyboard-interactive through PAM (one password prompt).
+# mfa: publickey, then keyboard-interactive.
+# nofx: publickey only; every session, exec requests included, runs sftp-server without the
+# fsync@openssh.com and posix-rename@openssh.com extensions.
+# few: publickey only, at most two sessions per connection (MaxSessions 2).
+# noftp: publickey only; its login shell refuses sftp-server, so SFTP fails and exec works.
+# agent, nocron: publickey only, for rokan-agent installation (nocron may not use crontab).
+# sess: publickey only; sfish, szsh, sash, stcsh: password only (kept-session tests).
+# Only the panel test jump host has /etc/ssh/rokan-panel.pub. Its root login is key-only.
+# TCP forwarding is on so scripts/e2e.sh can reach the target container through this one.
+# key logs at DEBUG1 so the SSH bench can count the keepalive requests sshd receives.
+Port 22
+HostKey /etc/ssh/ssh_host_ed25519_key
+UsePAM yes
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PubkeyAuthentication no
+PrintMotd no
+AllowTcpForwarding yes
+LogLevel VERBOSE
+Subsystem sftp /usr/lib/openssh/sftp-server
+
+Match User pw,dockersudo,deploy,forced,fish,ash,bash,zsh,hush,sfish,szsh,sash,stcsh
+    PasswordAuthentication yes
+
+Match User forced
+    ForceCommand /bin/true
+
+Match User deploy,fish,ash
+    PubkeyAuthentication yes
+
+Match User nofx
+    PubkeyAuthentication yes
+    ForceCommand /usr/lib/openssh/sftp-server -P fsync,posix-rename
+
+Match User key
+    PubkeyAuthentication yes
+    LogLevel DEBUG1
+
+Match User few
+    PubkeyAuthentication yes
+    MaxSessions 2
+
+Match User noftp
+    PubkeyAuthentication yes
+
+Match User agent,nocron,sess
+    PubkeyAuthentication yes
+
+Match User kbd
+    KbdInteractiveAuthentication yes
+
+Match User mfa
+    PubkeyAuthentication yes
+    KbdInteractiveAuthentication yes
+    AuthenticationMethods publickey,keyboard-interactive
+
+Match User panel,panelsudo,root
+    PubkeyAuthentication yes
+    AuthorizedKeysFile /etc/ssh/rokan-panel.pub
+    PermitRootLogin prohibit-password

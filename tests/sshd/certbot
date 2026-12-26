@@ -1,0 +1,16 @@
+#!/bin/sh
+# The force renewal waits until the original SSH connection has gone away.
+set -eu
+if [ "$*" = --version ]; then echo 'certbot 2.11.0'; exit 0; fi
+echo 'Processing /etc/letsencrypt/renewal/panel.example.test.conf'
+case "$*" in
+    'renew --cert-name panel.example.test --non-interactive --no-random-sleep-on-renew --dry-run') ;;
+    'renew --cert-name panel.example.test --non-interactive --no-random-sleep-on-renew')
+        cp /run/renewed.pem /etc/letsencrypt/live/panel.example.test/cert.pem ;;
+    'renew --cert-name panel.example.test --non-interactive --no-random-sleep-on-renew --force-renewal')
+        touch /run/renewing
+        while test -e /run/hold-renewal; do sleep .1; done
+        cp /run/forced.pem /etc/letsencrypt/live/panel.example.test/cert.pem ;;
+    *) echo "unexpected certbot arguments: $*" >&2; exit 2 ;;
+esac
+echo 'Renewal successful' >&2

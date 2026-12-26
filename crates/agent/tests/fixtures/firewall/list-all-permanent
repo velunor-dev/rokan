@@ -1,0 +1,17 @@
+public
+  target: default
+  ingress-priority: 0
+  egress-priority: 0
+  icmp-block-inversion: no
+  interfaces: eth0
+  sources: 192.0.2.0/24
+  services: ssh
+  ports: 80/tcp
+  protocols:
+  forward: yes
+  masquerade: yes
+  forward-ports: port=8080:proto=tcp:toport=80:toaddr=
+        port=8443:proto=tcp:toport=443:toaddr=
+  source-ports:
+  icmp-blocks:
+  rich rules:

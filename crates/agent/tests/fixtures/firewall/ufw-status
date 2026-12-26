@@ -1,0 +1,16 @@
+Status: active
+
+To                         Action      From
+--                         ------      ----
+OpenSSH                    ALLOW       Anywhere
+80,443/tcp                 ALLOW       Anywhere
+123/udp                    DENY        Anywhere
+8000:8010/tcp              REJECT      Anywhere
+5432/tcp                   ALLOW       10.0.0.0/8                 # db from lan
+2222/tcp                   LIMIT       Anywhere
+OpenSSH (v6)               ALLOW       Anywhere (v6)
+80,443/tcp (v6)            ALLOW       Anywhere (v6)
+123/udp (v6)               DENY        Anywhere (v6)
+8000:8010/tcp (v6)         REJECT      Anywhere (v6)
+2222/tcp (v6)              LIMIT       Anywhere (v6)
+Anywhere (v6)              ALLOW       2001:db8::/64

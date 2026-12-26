@@ -1,0 +1,15 @@
+[package]
+name = "rokan-ssh-testkit"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+futures-core.workspace = true
+getrandom.workspace = true
+russh.workspace = true
+russh-sftp.workspace = true
+tokio = { workspace = true, features = ["fs", "process"] }
+
+[dev-dependencies]
+tempfile.workspace = true

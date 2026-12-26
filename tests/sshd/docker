@@ -1,0 +1,91 @@
+#!/bin/sh
+# The panel and agent accounts use real sudo. For dockersudo this alias accepts just
+# the Docker prefix and returns canned responses without changing identity.
+set -eu
+user=$(id -un)
+case "$0" in
+    */sudo|sudo)
+        case "$user" in agent|panel|panelsudo|root) exec /usr/bin/sudo "$@" ;; esac
+        [ "$user" = dockersudo ] && [ "$1" = -n ] && [ "$2" = docker ] || exit 1
+        shift 2
+        ;;
+    *)
+        if [ "$user" = dockersudo ]; then
+            echo 'permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock' >&2
+            exit 1
+        fi
+        [ "$user" = pw ] || exit 127
+        ;;
+esac
+
+id=af13b4723ee7dc256278d80341de9f55bba07652316543bf6fd7fa5eb9bc8acf
+image=sha256:3f1c9e7a2b4d0000000000000000000000000000000000000000000000000000
+network=b1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcde
+
+live() {
+    echo "$$" > "$HOME/stream.pid"
+    echo ready
+    exec sleep 30
+}
+
+case "$*" in
+    "run -d --env-file /dev/stdin fixture")
+        IFS= read -r pair
+        [ "$pair" = "VALUE=  a'b \$HOME  " ] || exit 3
+        echo "$id" ;;
+    "run -d --env-file /dev/stdin failure")
+        cat >&2
+        exit 1 ;;
+    "logs -f --tail 500 --timestamps -- aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") live ;;
+
+    'image ls --format .'|'volume ls --format .'|'network ls --format .') echo . ;;
+    'version --format {{json .}}')
+        echo '{"Client":{"Version":"27.3.1"},"Server":{"Version":"27.3.1-rokan-fixture"}}' ;;
+    'compose version --short') echo '2.29.7' ;;
+    'ps -a --no-trunc --format '*com.docker.compose.project*)
+        echo 'WARNING: fixture warning'
+        echo '{"ID":"truncated'
+        echo '{"ID":"'"$id"'","Names":"app-web","Image":"acme/app:2.4.1","State":"running","Status":"Up 6 days (healthy)","Project":"app","Ports":"0.0.0.0:8080->80/tcp"}' ;;
+    'stats --no-stream --no-trunc --format {{json .}}')
+        echo '{"ID":"'"$id"'","CPUPerc":"11.4%","MemUsage":"1.9 GB / 4.0 GB"}' ;;
+    'compose ls -a --format json')
+        echo '[{"Name":"app","Status":"running(1)","ConfigFiles":"/opt/app/compose.yaml"}]' ;;
+    'compose -p app -f /opt/app/compose.yaml restart') echo 'Restarted app-web' ;;
+    "restart -- $id") echo "$id" ;;
+    "inspect --type container --format "*" -- $id")
+        echo '{"Id":"'"$id"'","Name":"/app-web","Image":"'"$image"'","Config":{"Image":"acme/app:2.4.1"},"Path":"node","Args":["server.js"],"Mounts":[{"Type":"volume","Name":"app_cache","Destination":"/app/.cache","RW":true}],"NetworkSettings":{"Networks":{"app_default":{"IPAddress":"172.18.0.3"}}}}' ;;
+    'image ls --no-trunc --format {{json .}}')
+        echo '{"ID":"'"$image"'","Repository":"acme/app","Tag":"2.4.1","Size":"412MB"}' ;;
+    "image inspect --format "*" -- $image")
+        echo '{"Id":"'"$image"'","Created":"2026-11-23T09:02:00Z","Os":"linux","Architecture":"amd64","RootFS":{"Layers":["sha256:a","sha256:b"]},"Config":{"Cmd":["node","server.js"],"WorkingDir":"/app"}}' ;;
+    'volume ls --format {{json .}}')
+        if [ -f "$HOME/stream.pid" ] && kill -0 "$(cat "$HOME/stream.pid")" 2>/dev/null; then
+            echo '{"Name":"stream-live","Driver":"local"}'
+        fi
+        echo '{"Name":"app_cache","Driver":"local"}' ;;
+    'volume inspect --format '*' -- app_cache')
+        echo '{"Name":"app_cache","CreatedAt":"2026-11-17T08:02:00Z","Mountpoint":"/var/lib/docker/volumes/app_cache/_data"}' ;;
+    'volume create --driver local -- cache') echo cache ;;
+    'network ls --no-trunc --format {{json .}}')
+        echo '{"ID":"'"$network"'","Name":"app_default","Scope":"local","Driver":"bridge","Labels":"com.docker.compose.project=app"}' ;;
+    "network inspect --format "*" -- $network")
+        echo '{"Id":"'"$network"'","IPAM":{"Config":[{"Subnet":"172.18.0.0/16","Gateway":"172.18.0.1"}]}}' ;;
+    'network create --driver bridge --subnet 10.8.0.0/16 -- jobs'|'network create --driver bridge -- automatic')
+        echo 'created' ;;
+    'system df --format {{json .}}')
+        echo '{"Type":"Images","Reclaimable":"2GB (50%)"}'
+        echo '{"Type":"Containers","Reclaimable":"12MB (25%)"}'
+        echo '{"Type":"Local Volumes","Reclaimable":"7GB (80%)"}'
+        echo '{"Type":"Build Cache","Reclaimable":"20MB (100%)"}' ;;
+    'image ls --filter dangling=true --no-trunc --format {{json .}}')
+        echo '{"ID":"sha256:e7a13f58c204","Repository":"<none>","Tag":"<none>","Size":"409MB"}' ;;
+    'system prune -f') echo 'Total reclaimed space: 441MB' ;;
+    "logs -f --tail 500 --timestamps -- $id")
+        echo '2026-11-23T09:02:00Z INFO started'
+        echo '2026-11-23T09:02:01Z WARN retry' >&2 ;;
+    'pull -- acme/app:2.4.1'|'pull -- acme/app:slow')
+        if [ "$3" = acme/app:slow ]; then live; fi
+        echo '9c1b6dd6c1e6: Downloading [====>] 1MB/2MB'
+        echo '9c1b6dd6c1e6: Pull complete' ;;
+    *) echo 'unexpected fixture arguments' >&2; exit 2 ;;
+esac

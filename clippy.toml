@@ -1,0 +1,5 @@
+disallowed-methods = [
+    { path = "jiff::tz::TimeZone::system", reason = "read the zone through rokan_core::zone, which follows the Windows daylight-saving setting" },
+    { path = "jiff::tz::TimeZone::try_system", reason = "read the zone through rokan_core::zone, which follows the Windows daylight-saving setting" },
+    { path = "jiff::ZonedDateTime::now", reason = "read the zone through rokan_core::zone, which follows the Windows daylight-saving setting" },
+]

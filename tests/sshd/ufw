@@ -1,0 +1,30 @@
+#!/bin/sh
+# user.rules is intentionally the only rule store. Restore must put the file back
+# before reload resumes the listener. Docker --init keeps sshd out of PID 1.
+set -eu
+cd /etc/ufw
+case "$*" in
+    version) echo 'ufw 0.36.2' ;;
+    status)
+        if grep -qx 'ENABLED=yes' ufw.conf; then
+            printf '%s\n' 'Status: active' '' 'To                         Action      From' '--                         ------      ----'
+            awk '$2=="allow"{printf "%-27sALLOW       Anywhere\n",$3}
+                 $2=="deny"{printf "%-27sDENY        %s\n","Anywhere",$4}' user.rules
+        else
+            echo 'Status: inactive'
+        fi ;;
+    'show added') echo "Added user rules (see 'ufw status' for running firewall):"; cat user.rules ;;
+    '--force enable') echo ENABLED=yes > ufw.conf ;;
+    disable) echo ENABLED=no > ufw.conf ;;
+    reload) kill -CONT "$(cat /run/sshd.pid)" ;;
+    'prepend deny from '*' to any')
+        { echo "ufw deny from $4"; cat user.rules; } > new
+        mv new user.rules
+        if [ "$4" = "$(cat /run/rokan-client)" ]; then kill -STOP "$(cat /run/sshd.pid)"; fi ;;
+    'allow '*'/tcp') echo "ufw allow $2" >> user.rules ;;
+    '--force delete allow '*'/tcp')
+        awk -v rule="ufw allow $4" '$0!=rule' user.rules > new
+        mv new user.rules
+        if [ "$4" = 22/tcp ]; then kill -STOP "$(cat /run/sshd.pid)"; fi ;;
+    *) echo "unexpected ufw arguments: $*" >&2; exit 2 ;;
+esac

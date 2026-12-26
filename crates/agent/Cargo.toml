@@ -1,0 +1,61 @@
+# The plugin script engine (rokan-plugin-core's feature engine) is linked into Linux agents only, by the Linux-only
+# dependency entry below; that entry is the one place that decides it, and agent source has no cfg for the engine.
+# Cargo unifies features across one invocation, so a build that also enables engine elsewhere (several targets at once,
+# or `cargo build --workspace --all-features`, which turns on the vendored core's own features) links QuickJS into a
+# macOS agent too. Nothing ships from such builds: scripts/build-agent.sh builds the macOS agents on their own and
+# fails when QuickJS is in them. rokan-tunnel is Linux-only in the same way, and that script checks it too; it is a
+# development dependency everywhere so that the tests of manage/tunnel.rs run on macOS.
+[package]
+name = "rokan-agent"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+net-test = []
+
+[dependencies]
+base64.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+hex.workspace = true
+sha2.workspace = true
+rokan-collect = { path = "../collect" }
+rokan-host = { path = "../host" }
+
+[target.'cfg(unix)'.dependencies]
+ring = "0.17.14"
+rokan-https = { path = "../https" }
+rokan-plugin-core = { path = "../../vendor/plugins/core", features = ["runner"] }
+libc.workspace = true
+rustls.workspace = true
+sha-crypt.workspace = true
+sha1.workspace = true
+rokan-bench = { path = "../bench", features = ["net"] }
+rokan-mmdb = { path = "../mmdb" }
+rokan-probe = { path = "../probe" }
+rokan-vte = { path = "../vte", default-features = false }
+unicode-width.workspace = true
+webpki-roots.workspace = true
+x509-cert.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rokan-plugin-core = { path = "../../vendor/plugins/core", features = ["engine"] }
+rokan-tunnel = { path = "../tunnel" }
+
+[target.'cfg(windows)'.dependencies]
+getrandom.workspace = true
+rokan-winsec = { path = "../winsec" }
+windows = { version = "0.62", features = ["Win32_Graphics_Imaging", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_System_Ole", "Win32_UI_Accessibility", "Win32_UI_Shell"] }
+windows-sys = { workspace = true, features = ["Win32_Globalization", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Security_AppLocker", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_Storage_Xps", "Win32_System_DataExchange", "Win32_System_Environment", "Win32_System_IO", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Pipes", "Win32_System_Registry", "Win32_System_RemoteDesktop", "Win32_System_Services", "Win32_System_StationsAndDesktops", "Win32_System_SystemServices", "Win32_UI_ColorSystem", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { workspace = true, features = ["Win32_System_ProcessStatus"] }
+
+[target.'cfg(unix)'.dev-dependencies]
+rokan-term = { path = "../term", default-features = false }
+rokan-tunnel = { path = "../tunnel" }

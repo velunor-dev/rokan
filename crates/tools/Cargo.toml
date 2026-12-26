@@ -1,0 +1,32 @@
+[package]
+name = "rokan-tools"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+log.workspace = true
+axum.workspace = true
+base64.workspace = true
+hex.workspace = true
+rmcp.workspace = true
+rokan-core = { path = "../core" }
+rokan-tools-proto = { path = "../tools-proto" }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+uuid = { workspace = true, features = ["serde"] }
+zeroize.workspace = true
+
+[dev-dependencies]
+rokan-collect = { path = "../collect" }
+rokan-ssh-testkit = { path = "../ssh-testkit" }
+rokan-term = { path = "../term" }
+rusqlite.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["process", "test-util"] }
+
+[target.'cfg(windows)'.dependencies]
+rokan-winsec = { path = "../winsec" }
+windows-sys = { workspace = true, features = ["Win32_System_Pipes"] }

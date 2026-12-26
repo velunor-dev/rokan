@@ -1,0 +1,20 @@
+#!/bin/sh
+# Keep runtime and permanent ports separate so confirmation is observable.
+set -eu
+ports=/run/rokan-ports
+if [ "$1" = --permanent ]; then ports=$ports-permanent; shift; fi
+case "$*" in
+    --state) if [ -f /run/rokan-firewalld ]; then echo running; else echo 'not running' >&2; exit 252; fi ;;
+    --version) echo 2.3.1 ;;
+    --get-policies) ;;
+    --get-default-zone) echo public ;;
+    --get-active-zones) printf 'public\n  interfaces: eth0\n' ;;
+    --list-all)
+        printf 'public (active)\n  target: default\n  interfaces: eth0\n  services: ssh\n  ports: '
+        if [ -f "$ports" ]; then cat "$ports"; else echo; fi ;;
+    --info-service=ssh) printf 'ssh\n  ports: 22/tcp\n' ;;
+    '--zone=public --query-port=8080/tcp') test -e "$ports" ;;
+    '--zone=public --add-port=8080/tcp') echo 8080/tcp > "$ports" ;;
+    '--zone=public --remove-port=8080/tcp') rm "$ports" ;;
+    *) echo "unexpected firewall-cmd arguments: $*" >&2; exit 2 ;;
+esac

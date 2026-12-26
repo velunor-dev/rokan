@@ -1,0 +1,232 @@
+# Packaging tests need a Debug bundle and Sparkle's sign_update from SwiftPM.
+# The self-signed Rokan Release identity may be absent from the valid-only identity list.
+# The GitHub release stays a draft until its packages have been tried. Publish it before the version on rokan.dev, whose
+# download links point at it.
+# The signing keys are secrets of the `release` environment, so each job waits for an approval.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag (vX.Y.Z)
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency: release-${{ inputs.tag || github.ref_name }}
+
+jobs:
+  macos:
+    runs-on: xcode-27
+    environment: release
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+
+      - name: Check release tag
+        run: |
+          version=$(sed -nE 's/^version = "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' crates/app-swift/Cargo.toml)
+          if [[ -z "$version" || "$TAG" != "v$version" ]]; then
+            echo "Expected the tag for rokan-app-swift version $version" >&2
+            exit 1
+          fi
+          grep -Fxq "version = \"$version\"" desktop/Cargo.toml || { echo "Desktop version mismatch" >&2; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Fetch release notes
+        env:
+          ROKAN_RELEASE_TOKEN: ${{ secrets.ROKAN_RELEASE_TOKEN }}
+        shell: bash
+        run: printf '%s' "$ROKAN_RELEASE_TOKEN" | apple/scripts/fetch-release-notes.sh "$VERSION"
+
+      - name: Prepare build tools
+        run: |
+          rustup show
+          brew install xcodegen mise mingw-w64
+          mise install zig@0.17.1
+          zig=$(mise which zig --tool=zig@0.17.1)
+          "$zig" version
+          dirname "$zig" >> "$GITHUB_PATH"
+
+      - name: Test packaging
+        working-directory: apple
+        run: |
+          scripts/gen.sh
+          xcodebuild -project Rokan.xcodeproj -scheme Rokan -configuration Debug \
+            -destination "platform=macOS,arch=$(uname -m)" -derivedDataPath "$HOME/Library/Developer/Xcode/DerivedData/Rokan" build
+          scripts/tests/package.sh
+
+      - name: Prepare signing credentials
+        env:
+          RELEASE_P12: ${{ secrets.RELEASE_P12 }}
+          RELEASE_P12_PASSWORD: ${{ secrets.RELEASE_P12_PASSWORD }}
+          SPARKLE_ED_KEY: ${{ secrets.SPARKLE_ED_KEY }}
+        shell: bash
+        run: |
+          umask 077
+          keychain="$RUNNER_TEMP/release.keychain-db"
+          password=$(openssl rand -hex 32)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          printf '%s' "$RELEASE_P12" | /usr/bin/base64 -D > "$RUNNER_TEMP/release.p12"
+          security import "$RUNNER_TEMP/release.p12" -k "$keychain" -P "$RELEASE_P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          identity=$(security find-identity -v -p codesigning "$keychain" | awk -F'"' 'NF >= 3 {print $2; exit}')
+          if [[ -z "$identity" ]]; then
+            identity=$(security find-identity -p codesigning "$keychain" | awk -F'"' '$2 == "Rokan Release" {print $2; exit}')
+          fi
+          test -n "$identity"
+          printf '%s' "$SPARKLE_ED_KEY" > "$RUNNER_TEMP/sparkle.key"
+          {
+            echo "ROKAN_SIGN_KEYCHAIN=$keychain"
+            echo "ROKAN_SIGN_IDENTITY=$identity"
+            echo "ROKAN_SIGN_KEYCHAIN_UNLOCKED=1"
+            echo "ROKAN_ED_KEY_FILE=$RUNNER_TEMP/sparkle.key"
+          } >> "$GITHUB_ENV"
+
+      - name: Build release
+        run: apple/scripts/package.sh "$RUNNER_TEMP/out"
+
+      - name: Remove signing credentials
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/release.p12" "$RUNNER_TEMP/sparkle.key"
+          if [[ -f "$RUNNER_TEMP/release.keychain-db" ]]; then
+            security delete-keychain "$RUNNER_TEMP/release.keychain-db"
+          fi
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Rokan-${{ env.VERSION }}
+          path: ${{ runner.temp }}/out/${{ env.VERSION }}/
+          if-no-files-found: error
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: agents
+          path: target/agent/rokan-agent-*
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notices="$RUNNER_TEMP/Rokan-$VERSION-macos-notices.txt"
+          cp "$RUNNER_TEMP/out/notices.txt" "$notices"
+          files=("$RUNNER_TEMP/out/$VERSION/Rokan-$VERSION.pkg" "$RUNNER_TEMP/out/$VERSION/Rokan-$VERSION.zip" "$notices")
+          notes="target/release-notes/$VERSION.en.md"
+          if assets=$(gh release view "$TAG" --json assets --jq '.assets[].name'); then
+            for file in "${files[@]}"; do
+              if grep -Fxq "${file##*/}" <<< "$assets"; then
+                echo "${file##*/} is already uploaded. Delete it from the GitHub release or use a new version." >&2
+                exit 1
+              fi
+            done
+            gh release upload "$TAG" "${files[@]}"
+            gh release edit "$TAG" --notes-file "$notes"
+          else
+            gh release create "$TAG" "${files[@]}" --draft --verify-tag --notes-file "$notes"
+          fi
+
+      - name: Backfill release
+        env:
+          ROKAN_RELEASE_TOKEN: ${{ secrets.ROKAN_RELEASE_TOKEN }}
+        shell: bash
+        run: |
+          status=$(printf 'Authorization: Bearer %s\n' "$ROKAN_RELEASE_TOKEN" | curl -q -sS --fail-with-body -H @- \
+            -X PUT -H 'Content-Type: application/json' --data-binary "@$RUNNER_TEMP/out/artifact.json" \
+            -o /dev/null -w '%{http_code}' "https://rokan.dev/api/admin/releases/macos/$VERSION/artifact")
+          if [[ "$status" != 2?? ]]; then
+            echo "Unexpected HTTP $status for release artifact" >&2
+            exit 1
+          fi
+
+  windows:
+    needs: macos
+    runs-on: windows-latest
+    environment: release
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+
+      - name: Check release tag and install Rust
+        shell: bash
+        run: |
+          version=$(sed -nE 's/^version = "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' desktop/Cargo.toml)
+          if [[ -z "$version" || "$TAG" != "v$version" ]]; then
+            echo "Expected the tag for rokan-desktop version $version" >&2
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          channel=$(sed -nE 's/^channel = "([^"]+)".*/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$channel" --profile minimal --target x86_64-pc-windows-msvc
+          rustup show active-toolchain
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: agents
+          path: target/agent
+
+      - name: Fetch release notes
+        shell: bash
+        env:
+          ROKAN_RELEASE_TOKEN: ${{ secrets.ROKAN_RELEASE_TOKEN }}
+        run: |
+          printf '%s' "$ROKAN_RELEASE_TOKEN" | bash apple/scripts/fetch-release-notes.sh "$VERSION" windows
+
+      - name: Build and sign Windows update
+        shell: pwsh
+        env:
+          SPARKLE_ED_KEY: ${{ secrets.SPARKLE_ED_KEY }}
+        run: |
+          $seed = Join-Path $env:RUNNER_TEMP 'sparkle.key'
+          try {
+            [IO.File]::WriteAllText($seed, $env:SPARKLE_ED_KEY)
+            Remove-Item Env:SPARKLE_ED_KEY
+            $key = (Select-String -Path apple/project.yml -Pattern '^\s+ROKAN_ED_PUBLIC_KEY: ([A-Za-z0-9+/]+=)$').Matches[0].Groups[1].Value
+            & './desktop/scripts/package.ps1' -Version $env:VERSION -Agents 'target/agent' -Seed $seed `
+              -NotesDir 'target/release-notes' -FeedUrl 'https://rokan.dev/releases/windows/appcast.xml' `
+              -PublicKey $key -Out "$env:RUNNER_TEMP/out"
+          } finally {
+            Remove-Item -LiteralPath $seed -Force -ErrorAction SilentlyContinue
+          }
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Rokan-${{ env.VERSION }}-windows
+          path: ${{ runner.temp }}/out/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $notices = "$env:RUNNER_TEMP/Rokan-${env:VERSION}-windows-notices.txt"
+          Copy-Item "$env:RUNNER_TEMP/out/notices.txt" $notices
+          gh release upload "$env:TAG" "$env:RUNNER_TEMP/out/Rokan-${env:VERSION}-setup.exe" $notices
+
+      - name: Backfill release
+        env:
+          ROKAN_RELEASE_TOKEN: ${{ secrets.ROKAN_RELEASE_TOKEN }}
+        shell: pwsh
+        run: |
+          Invoke-RestMethod -Method Put -ContentType 'application/json' -InFile "$env:RUNNER_TEMP/out/artifact.json" `
+            -Headers @{ Authorization = "Bearer $env:ROKAN_RELEASE_TOKEN" } `
+            -Uri "https://rokan.dev/api/admin/releases/windows/$env:VERSION/artifact"

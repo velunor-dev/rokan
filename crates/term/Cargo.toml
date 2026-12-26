@@ -1,0 +1,53 @@
+[package]
+name = "rokan-term"
+version = "0.26.0"
+edition.workspace = true
+license = "GPL-3.0-only AND Apache-2.0"
+publish.workspace = true
+
+[features]
+default = ["serde", "local-pty"]
+serde = ["dep:serde", "bitflags/serde", "vte/serde"]
+corpus = []
+local-pty = ["dep:home", "dep:libc", "dep:polling", "dep:rustix", "dep:rustix-openpty", "dep:signal-hook", "dep:miow", "dep:piper", "dep:windows-sys"]
+
+[dependencies]
+base64.workspace = true
+bitflags.workspace = true
+home = { workspace = true, optional = true }
+log.workspace = true
+parking_lot.workspace = true
+polling = { workspace = true, optional = true }
+regex-automata.workspace = true
+serde = { workspace = true, optional = true, features = ["rc"] }
+unicode-width.workspace = true
+vte = { package = "rokan-vte", path = "../vte", default-features = false, features = ["std", "ansi"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true, optional = true }
+rustix = { workspace = true, optional = true }
+rustix-openpty = { workspace = true, optional = true }
+signal-hook = { workspace = true, optional = true }
+
+[target.'cfg(windows)'.dependencies]
+miow = { workspace = true, optional = true }
+piper = { workspace = true, optional = true }
+windows-sys = { workspace = true, optional = true, features = ["Win32_System_JobObjects"] }
+
+[dev-dependencies]
+rokan-term = { path = ".", default-features = false, features = ["corpus"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+[[test]]
+name = "stress"
+required-features = ["corpus"]
+
+[[test]]
+name = "corpus_json"
+required-features = ["corpus"]
+
+[[example]]
+name = "bench_feed"
+required-features = ["corpus"]
