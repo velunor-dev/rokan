@@ -62,7 +62,9 @@ Rokan works without an account. Signing in and cloud backup use the service at r
 
 ## Install
 
-Download the installer for macOS or Windows from [rokan.dev](https://rokan.dev/en/download) or [GitHub Releases](https://github.com/velunor-dev/rokan/releases/latest). On a Mac, you can also install from the terminal:
+[![Download for macOS](https://img.shields.io/badge/macOS-Download-0969DA?style=for-the-badge&logo=apple&logoColor=white)](https://rokan.dev/releases/macos/latest) [![Download for Windows](https://img.shields.io/badge/Windows-Download-0969DA?style=for-the-badge)](https://rokan.dev/releases/windows/latest)
+
+Every version is on [GitHub Releases](https://github.com/velunor-dev/rokan/releases). On a Mac, you can also install from the terminal:
 
 ```sh
 curl -fsSL https://rokan.dev/install.sh | sh

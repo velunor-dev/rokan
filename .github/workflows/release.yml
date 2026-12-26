@@ -123,10 +123,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          notices="$RUNNER_TEMP/Rokan-$VERSION-macos-notices.txt"
-          cp "$RUNNER_TEMP/out/notices.txt" "$notices"
-          files=("$RUNNER_TEMP/out/$VERSION/Rokan-$VERSION.pkg" "$RUNNER_TEMP/out/$VERSION/Rokan-$VERSION.zip" "$notices")
-          notes="target/release-notes/$VERSION.en.md"
+          files=("$RUNNER_TEMP/out/$VERSION/Rokan-$VERSION.pkg" "$RUNNER_TEMP/out/$VERSION/Rokan-$VERSION.zip")
+          notes="$RUNNER_TEMP/release-body.md"
+          scripts/release-body.sh "$VERSION" "target/release-notes/$VERSION.en.md" "target/release-notes/$VERSION.zh-Hans.md" > "$notes"
           if assets=$(gh release view "$TAG" --json assets --jq '.assets[].name'); then
             for file in "${files[@]}"; do
               if grep -Fxq "${file##*/}" <<< "$assets"; then
@@ -218,9 +217,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $notices = "$env:RUNNER_TEMP/Rokan-${env:VERSION}-windows-notices.txt"
-          Copy-Item "$env:RUNNER_TEMP/out/notices.txt" $notices
-          gh release upload "$env:TAG" "$env:RUNNER_TEMP/out/Rokan-${env:VERSION}-setup.exe" $notices
+          gh release upload "$env:TAG" "$env:RUNNER_TEMP/out/Rokan-${env:VERSION}-setup.exe"
 
       - name: Backfill release
         env:

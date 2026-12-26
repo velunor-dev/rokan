@@ -62,7 +62,9 @@ Rokan работает и без учётной записи. Для входа 
 
 ## Установка
 
-Скачайте установщик для macOS или Windows с [rokan.dev](https://rokan.dev/ru/download) или со [страницы выпусков на GitHub](https://github.com/velunor-dev/rokan/releases/latest). На Mac Rokan можно установить и из терминала:
+[![Скачать для macOS](https://img.shields.io/badge/macOS-%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C-0969DA?style=for-the-badge&logo=apple&logoColor=white)](https://rokan.dev/releases/macos/latest) [![Скачать для Windows](https://img.shields.io/badge/Windows-%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C-0969DA?style=for-the-badge)](https://rokan.dev/releases/windows/latest)
+
+Все версии есть на [странице выпусков GitHub](https://github.com/velunor-dev/rokan/releases). На Mac Rokan можно установить и из терминала:
 
 ```sh
 curl -fsSL https://rokan.dev/install.sh | sh

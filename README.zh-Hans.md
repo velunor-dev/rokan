@@ -62,7 +62,9 @@ Mac 版是用 SwiftUI 和 AppKit 编写的原生应用，Windows 版用 [GPUI](h
 
 ## 安装
 
-从 [rokan.dev](https://rokan.dev/zh/download) 或 [GitHub 发布页](https://github.com/velunor-dev/rokan/releases/latest)下载 macOS 或 Windows 的安装包。在 Mac 上也可以用终端安装：
+[![下载 macOS 版](https://img.shields.io/badge/macOS-%E4%B8%8B%E8%BD%BD-0969DA?style=for-the-badge&logo=apple&logoColor=white)](https://rokan.dev/releases/macos/latest) [![下载 Windows 版](https://img.shields.io/badge/Windows-%E4%B8%8B%E8%BD%BD-0969DA?style=for-the-badge)](https://rokan.dev/releases/windows/latest)
+
+所有版本见 [GitHub 发布页](https://github.com/velunor-dev/rokan/releases)。在 Mac 上也可以用终端安装：
 
 ```sh
 curl -fsSL https://rokan.dev/install.sh | sh

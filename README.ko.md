@@ -62,7 +62,9 @@ Rokan은 계정 없이도 사용할 수 있습니다. 로그인과 클라우드 
 
 ## 설치
 
-macOS와 Windows용 설치 프로그램은 [rokan.dev](https://rokan.dev/ko/download) 또는 [GitHub 릴리스 페이지](https://github.com/velunor-dev/rokan/releases/latest)에서 내려받을 수 있습니다. Mac에서는 터미널로도 설치할 수 있습니다.
+[![macOS용 다운로드](https://img.shields.io/badge/macOS-%EB%8B%A4%EC%9A%B4%EB%A1%9C%EB%93%9C-0969DA?style=for-the-badge&logo=apple&logoColor=white)](https://rokan.dev/releases/macos/latest) [![Windows용 다운로드](https://img.shields.io/badge/Windows-%EB%8B%A4%EC%9A%B4%EB%A1%9C%EB%93%9C-0969DA?style=for-the-badge)](https://rokan.dev/releases/windows/latest)
+
+모든 버전은 [GitHub 릴리스 페이지](https://github.com/velunor-dev/rokan/releases)에 있습니다. Mac에서는 터미널로도 설치할 수 있습니다.
 
 ```sh
 curl -fsSL https://rokan.dev/install.sh | sh
