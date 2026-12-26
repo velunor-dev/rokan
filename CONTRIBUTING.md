@@ -119,7 +119,7 @@ Run `scripts/e2e.sh --run e2e_tunnels_real` separately as well. It joins three h
 ## Pull requests
 
 - Keep changes focused and include tests for the behavior you change.
-- Write commit messages in English. Use a short imperative subject that says what changed, such as “Show the owner of each remote file”.
+- Write commit messages in English, with a type and the part of Rokan that changes: `fix(agent): keep sessions when the agent restarts`. Use `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `ci` or `chore`, and `mac`, `windows`, `core`, `agent`, `terminal`, `cli` or `plugins`. Leave the part out when a commit spans several. After the colon, say what changed in a short imperative.
 - Describe the change, list the checks you ran and mention anything you could not verify.
 - GitHub runs most of the checks on Linux, macOS and Windows when you open one. A maintainer has to approve the first run for new contributors, and reviews every change before it is merged.
 

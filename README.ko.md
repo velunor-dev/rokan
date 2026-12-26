@@ -62,9 +62,16 @@ Rokan은 계정 없이도 사용할 수 있습니다. 로그인과 클라우드 
 
 ## 설치
 
-아직 출시된 버전이 없습니다. 지금 사용해 보려면 [기여 가이드](CONTRIBUTING.md#build-from-source)(영어)에 따라 소스에서 빌드하세요.
+macOS와 Windows용 설치 프로그램은 [rokan.dev](https://rokan.dev/ko/download) 또는 [GitHub 릴리스 페이지](https://github.com/velunor-dev/rokan/releases/latest)에서 내려받을 수 있습니다. Mac에서는 터미널로도 설치할 수 있습니다.
 
-정식 버전은 macOS용 유니버설 `.pkg`와 Windows용 설치 프로그램으로 제공됩니다. macOS 앱은 자체 서명되었고 Apple의 공증을 받지 않았습니다. 두 설치 프로그램 모두 서명되지 않았으므로, 다운로드한 설치 프로그램을 열면 macOS와 Windows에서 경고가 표시됩니다.
+```sh
+curl -fsSL https://rokan.dev/install.sh | sh
+```
+
+macOS 앱은 자체 서명되었고 Apple의 공증을 받지 않았습니다. 두 설치 프로그램 모두 서명되지 않았으므로, 다운로드한 설치 프로그램을 열면 macOS와 Windows에서 경고가 표시됩니다. 계속하려면 다음과 같이 하세요.
+
+- macOS: ‘시스템 설정’ → ‘개인정보 보호 및 보안’을 열고 ‘그래도 열기’를 클릭합니다.
+- Windows: ‘추가 정보’ → ‘실행’을 클릭합니다.
 
 ## 로드맵
 

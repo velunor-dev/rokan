@@ -62,9 +62,16 @@ Rokan works without an account. Signing in and cloud backup use the service at r
 
 ## Install
 
-No version has been released yet. To try Rokan now, build it from source as described in the [contributing guide](CONTRIBUTING.md#build-from-source).
+Download the installer for macOS or Windows from [rokan.dev](https://rokan.dev/en/download) or [GitHub Releases](https://github.com/velunor-dev/rokan/releases/latest). On a Mac, you can also install from the terminal:
 
-Releases will provide a universal `.pkg` for macOS and a setup program for Windows. The macOS app is self-signed and has not been notarized by Apple, and neither installer is signed, so macOS and Windows warn when you open a downloaded installer.
+```sh
+curl -fsSL https://rokan.dev/install.sh | sh
+```
+
+The macOS app is self-signed and has not been notarized by Apple, and neither installer is signed, so macOS and Windows warn when you open a downloaded installer. To continue:
+
+- macOS: open System Settings → Privacy & Security and click “Open Anyway”.
+- Windows: click “More info”, then “Run anyway”.
 
 ## Roadmap
 

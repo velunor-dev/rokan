@@ -62,9 +62,16 @@ Mac 版是用 SwiftUI 和 AppKit 编写的原生应用，Windows 版用 [GPUI](h
 
 ## 安装
 
-目前还没有发布版本。想先试用，请按[贡献指南](CONTRIBUTING.md#build-from-source)（英文）从源码构建。
+从 [rokan.dev](https://rokan.dev/zh/download) 或 [GitHub 发布页](https://github.com/velunor-dev/rokan/releases/latest)下载 macOS 或 Windows 的安装包。在 Mac 上也可以用终端安装：
 
-正式版会提供 macOS 的通用 `.pkg` 安装包和 Windows 的安装程序。macOS 应用是自签名的，没有经过 Apple 公证，两个安装程序也都没有签名，因此打开下载的安装程序时，macOS 和 Windows 会弹出警告。
+```sh
+curl -fsSL https://rokan.dev/install.sh | sh
+```
+
+macOS 应用是自签名的，没有经过 Apple 公证，两个安装程序也都没有签名，因此打开下载的安装程序时，macOS 和 Windows 会弹出警告。继续安装的方法：
+
+- macOS：打开「系统设置」→「隐私与安全性」，点按「仍要打开」。
+- Windows：点击「更多信息」→「仍要运行」。
 
 ## 路线图
 
