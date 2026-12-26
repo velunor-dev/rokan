@@ -40,6 +40,7 @@ import Testing
                 .environment(stores.editor).environment(stores.importer).environment(stores.keys).environment(stores.forwards)
                 .environment(stores.prompts).environment(stores.processes).environment(stores.containers)
                 .environment(\.pasteboard, pasteboard).environment(\.confirmer, confirmer)
+                .environment(\._accessibilityReduceMotion, false)
         )
     }
 

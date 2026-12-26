@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Check native Swift labels and Rust UI and plugin IDs (crates/app and the desktop/ GPUI app) against both locales. Plain matching assumes
 # whole-line // comments and rejects block comments, raw strings and multiline literals. Use
-# system Perl for Unicode properties unavailable in macOS grep without requiring ripgrep. Messages
-# named ui-shot-* are sample text, so only the component galleries and screenshot files may use them.
+# system Perl for Unicode properties unavailable in macOS grep without requiring ripgrep; a newer one counts "·" (U+00B7)
+# as \p{Han}. Messages named ui-shot-* are sample text, so only the component galleries and screenshot files may use them.
 # An explanation (ui-tip-* or ui-*-help) belongs on both the Mac and the Windows app; crates/app counts for both and
 # screenshot code (*shot.rs) for neither. An ID only one of them shows goes in one_sided with the reason beside it, as in
 # "ui-tip-example: the control exists on the Mac only".
@@ -48,7 +48,7 @@ shots="$({
     find "${root}/apple/Rokan" "${root}/apple/RokanKit/Sources" -name '*.swift' ! -name 'ComponentsGallery.swift' ! -name 'ProbeShots.swift'
 } | tr '\n' '\0' | xargs -0 perl -nle 'print "$ARGV:$.: $1" while /"(ui-shot-[^"]*)"/g; close ARGV if eof')"
 unsupported="$(sources -nle 'print "$ARGV:$.: $_" if m{/\*|#"|"""}; close ARGV if eof')"
-cjk="$(sources -CSD -nle 'print "$ARGV:$.: $_" if /[\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}]/; close ARGV if eof')"
+cjk="$(sources -CSD -nle 'print "$ARGV:$.: $_" if /(?!\x{B7})[\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}]/; close ARGV if eof')"
 
 problems="$(
     comm -23 <(printf '%s\n' "${used}") <(printf '%s\n' "${en}") | sed 's/^/not in en.ftl: /'

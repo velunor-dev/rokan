@@ -54,7 +54,8 @@ run() {
   shift
   : >"$log"
   out=$(cd "$clone" && PATH="$stubs:$PATH" ROKAN_TEST_HOST=${STUB_TEST_HOST-} ROKAN_TEST_SSH="$stubs/ssh" ROKAN_SHOTS= \
-    ROKAN_SHOT_PAGES= ROKAN_SHOT_LANG= ROKAN_TEST_REPEAT= ROKAN_UPDATE_E2E= ROKAN_CHECK_KEEP_GOING= ROKAN_DERIVED_DATA="$tmp/dd" \
+    ROKAN_SHOT_PAGES= ROKAN_SHOT_LANG= ROKAN_TEST_REPEAT= ROKAN_UPDATE_E2E= ROKAN_CHECK_KEEP_GOING= \
+    ROKAN_CHECK_SKIP_BENCH= ROKAN_CHECK_SKIP_UI= ROKAN_DERIVED_DATA="$tmp/dd" \
     "$@" 2>&1) || status=$?
   out+=$'\n'$(cat "$log")
   if [[ $status != "$want" ]]; then fail "exit $status, expected $want"; fi
@@ -320,6 +321,14 @@ want '^PARTIAL \(default selection\): ran fmt; selected but not run: ffi-layout;
 fresh "workspace-tests includes rokan-app's default features again"
 run 0 scripts/check.sh --only workspace-tests
 want '^cargo test --workspace$'
+fresh "the benchmark tests can stay out"
+run 0 env ROKAN_CHECK_SKIP_BENCH=1 ROKAN_CHECK_KEEP_GOING=1 scripts/check.sh --only workspace-tests,app-tests
+want '^cargo test --workspace --no-fail-fast --exclude rokan-bench -- --skip bench::tests::$'
+want '^cargo test -p rokan-app --features mock --no-fail-fast -- --skip bench::tests::$'
+fresh "the desktop tests can stay out, not their clippy"
+run 0 env ROKAN_CHECK_SKIP_UI=1 scripts/check.sh --only desktop
+want '^cargo clippy --manifest-path desktop/Cargo.toml --workspace --all-targets '
+reject '^cargo test'
 fresh "the Windows clippy covers the whole desktop workspace"
 run 0 scripts/check.sh --only windows-clippy
 want '^cargo clippy --manifest-path desktop/Cargo.toml --workspace --target x86_64-pc-windows-gnu '

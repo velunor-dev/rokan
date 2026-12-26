@@ -39,7 +39,9 @@ fn api_maps_status_codes() {
             assert_eq!(lines[0], "GET /api/me HTTP/1.1");
             assert!(lines.iter().any(|s| s == "Authorization: Bearer session"));
             let body = serde_json::json!({"type":"about:blank","status":status,"title":"Error","code":if status==429{"rate_limited"}else{"unknown"},"retry_after_seconds":42}).to_string();
-            write!(stream, "HTTP/1.1 {status} error\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+            // In one write: the client hangs up on an error status without reading the body.
+            let reply = format!("HTTP/1.1 {status} error\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+            stream.write_all(reply.as_bytes()).unwrap();
         });
         assert_eq!(api.me("session").unwrap_err(), expected);
         server.join().unwrap();

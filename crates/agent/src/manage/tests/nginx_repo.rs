@@ -41,7 +41,9 @@ fn serve(f: &mut Fixture, path: String, key: Option<String>) -> std::thread::Joi
                     break;
                 }
             }
-            write!(conn.get_mut(), "HTTP/1.1 {status} OK\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+            // In one write: the client can hang up on an error status without reading the body.
+            let reply = format!("HTTP/1.1 {status} OK\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+            conn.get_mut().write_all(reply.as_bytes()).unwrap();
         };
         reply(&path, if key.is_some() { 200 } else { 404 }, "");
         if let Some(key) = key {

@@ -383,6 +383,11 @@ fn shells() -> Vec<Shell> {
     found
 }
 
+// busybox may run its own awk and dd, whatever the PATH says.
+fn shells_that_take_a_shim() -> impl Iterator<Item = Shell> {
+    shells().into_iter().filter(|shell| !shell.program.ends_with("busybox"))
+}
+
 fn revoke_with_path(shell: &Shell, home: &Path, path: &str) -> Output {
     spawn_script(shell, home, path, REVOKE, TAGGED).wait_with_output().unwrap()
 }
@@ -531,7 +536,7 @@ fn revoke_reports_changed_when_the_line_changes_before_writing() {
         format!("{OTHER}\n{TAGGED} extra\n"),
         format!("{OTHER}\n{TAGGED}\n{TAGGED}\n"),
     ];
-    for shell in shells() {
+    for shell in shells_that_take_a_shim() {
         for swapped in &cases {
             let home = tempfile::tempdir().unwrap();
             prepare(home.path(), &format!("{OTHER}\n{TAGGED}\n"), 0o600);
@@ -553,7 +558,7 @@ fn revoke_reports_changed_when_the_line_changes_before_writing() {
 
 #[test]
 fn concurrent_append_survives_revoke() {
-    for shell in shells() {
+    for shell in shells_that_take_a_shim() {
         let home = tempfile::tempdir().unwrap();
         prepare(home.path(), &format!("{OTHER}\n{TAGGED}\n"), 0o600);
         let path = shim(

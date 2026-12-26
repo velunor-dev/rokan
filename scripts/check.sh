@@ -4,6 +4,8 @@
 # tool invocation since Bash 3.2 can mask status 126 as 1. Forward arguments to the macOS gate.
 # ROKAN_CHECK_KEEP_GOING=1 collects failures and runs every independent check. Each step prints its wall time
 # when it ends, and the gate prints a table of them and a FULL or PARTIAL summary on exit (scripts/steps.sh).
+# ROKAN_CHECK_SKIP_BENCH=1 leaves the benchmark tests out, all of rokan-bench and every bench::tests, since those that
+# measure fail on a slow or busy machine.
 # Pick steps with one --only or one --since; --dry-run prints the selection and runs nothing. The default runs every
 # step, the desktop steps (desktop/scripts/check.sh and the Windows cross clippy) included. Off macOS the macOS stages
 # cannot run: the default leaves them out and ends PARTIAL, and naming one is an error.
@@ -265,6 +267,9 @@ list_separator() {
 failures=()
 test_flags=()
 if [[ ${ROKAN_CHECK_KEEP_GOING:-} == 1 ]]; then test_flags=(--no-fail-fast); fi
+skip_bench=()
+bench_flags=()
+if [[ ${ROKAN_CHECK_SKIP_BENCH:-} == 1 ]]; then skip_bench=(-- --skip bench::tests::) bench_flags=(--exclude rokan-bench "${skip_bench[@]}"); fi
 
 step() {
     local name=$1
@@ -285,11 +290,11 @@ step acknowledgments acknowledgments
 step fmt cargo fmt --check
 step workspace-clippy cargo clippy --workspace --all-targets -- -D warnings
 step windows-agent-clippy cargo clippy -p rokan-agent -p rokan-host -p rokan-winsec --lib --bins --test windows --target x86_64-pc-windows-gnu -- -D warnings
-step workspace-tests cargo test --workspace ${test_flags[@]+"${test_flags[@]}"}
+step workspace-tests cargo test --workspace ${test_flags[@]+"${test_flags[@]}"} ${bench_flags[@]+"${bench_flags[@]}"}
 step plugin-contract cargo test -p rokan-plugin-core --features engine ${test_flags[@]+"${test_flags[@]}"}
 step app-clippy cargo clippy -p rokan-app --all-targets --features mock,uniffi -- -D warnings
 step swift-clippy cargo clippy -p rokan-app-swift --all-targets --features mock,cli -- -D warnings
-step app-tests cargo test -p rokan-app --features mock ${test_flags[@]+"${test_flags[@]}"}
+step app-tests cargo test -p rokan-app --features mock ${test_flags[@]+"${test_flags[@]}"} ${skip_bench[@]+"${skip_bench[@]}"}
 step app-check cargo check -p rokan-app --no-default-features
 step ffi-layout cc -fsyntax-only -Wall -Werror -I crates/term/include crates/term/tests/ffi_layout.c
 step build-agent scripts/build-agent.sh

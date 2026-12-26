@@ -461,7 +461,7 @@ import Testing
             .environment(stores.hosts).environment(stores.editor).environment(stores.importer).environment(stores.keys)
             .environment(stores.forwards).environment(stores.commands).environment(stores.files).environment(stores.transfers)
             .environment(stores.ai).environment(stores.containers).environment(stores.monitor).environment(stores.processes).environment(stores.activity)
-            .environment(\.updates, updates)
+            .environment(\.updates, updates).environment(\._accessibilityReduceMotion, false)
         let hosting = NSHostingView(rootView: AnyView(shell))
         hosting.sizingOptions = []
         let frame = NSWindow(

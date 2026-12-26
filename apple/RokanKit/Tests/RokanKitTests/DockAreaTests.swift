@@ -103,7 +103,7 @@ private struct OwnHeader: View {
         let model = model(panels, page: page, settings: settings, window: window, accessory: accessory)
         return AnyView(
             DockArea(model: model, centerMin: centerMin) { Marker(id: "marker-centre") }
-                .environment(settings).environment(window)
+                .environment(settings).environment(window).environment(\._accessibilityReduceMotion, false)
         )
     }
 

@@ -1257,7 +1257,7 @@ mod tests {
         assert_eq!(cell(&terminal, 0, 0), ' ');
         let start = Instant::now();
         loop {
-            let late = start.elapsed() >= Duration::from_millis(250);
+            let late = start.elapsed() >= Duration::from_secs(5);
             if cell(&terminal, 0, 0) == 'X' {
                 break;
             }

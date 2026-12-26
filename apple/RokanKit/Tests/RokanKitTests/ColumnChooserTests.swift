@@ -71,7 +71,9 @@ import Testing
         let s = scene.s
         defer { s.close() }
         let heading = s.frame.convertFromScreen(AX.frame(try #require(s.element("desktops-heading"))))
-        try s.rightClick(at: NSPoint(x: heading.minX + 40, y: heading.midY))
+        let point = NSPoint(x: heading.minX + 40, y: heading.midY)
+        try await s.until { ContextClick.Click.find(at: point, in: s.hosting) != nil }
+        try s.rightClick(at: point)
         let corner = {
             s.element("overview-columns-panel").map(AX.frame).flatMap { $0.width > 100 ? NSPoint(x: $0.minX, y: $0.maxY) : nil }
         }
@@ -107,6 +109,7 @@ import Testing
         try await s.until { s.stores.containers.visibleIDs.count > 1 && AX.texts(in: s.frame).contains(L("ui-container-ports")) }
         let title = { AX.all(in: s.frame).first { AX.name($0) == L("ui-container-ports") || AX.value($0) == L("ui-container-ports") } }
         let place = s.frame.convertFromScreen(AX.frame(try #require(title())))
+        try await s.until { ContextClick.Click.find(at: NSPoint(x: place.midX, y: place.midY), in: s.hosting) != nil }
         for (shown, item) in [(false, "containers-column-5"), (true, "containers-columns-reset")] {
             for type in [NSEvent.EventType.rightMouseDown, .rightMouseUp] {
                 NSApp.sendEvent(try #require(NSEvent.mouseEvent(

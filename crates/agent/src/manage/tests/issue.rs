@@ -81,7 +81,9 @@ fn http(f: &mut Fixture, code: u16) {
         } else {
             "unknown".repeat(80)
         };
-        write!(reader.get_mut(), "HTTP/1.1 {code} reply\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+        // In one write: the client can hang up on an error status without reading the body.
+        let reply = format!("HTTP/1.1 {code} reply\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+        reader.get_mut().write_all(reply.as_bytes()).unwrap();
     });
 }
 fn authority(f: &mut Fixture, wildcard: bool, count: usize) {

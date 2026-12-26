@@ -796,7 +796,7 @@ fn a_chip_is_dragged_by_its_middle(cx: &mut TestAppContext) {
 fn no_place_for_a_panel_shows_during_a_drag(cx: &mut TestAppContext) {
     let (s, cx) = Scene::new(cx, MockTunnelScene::Topology);
     cx.dispatch_action(crate::shortcuts::ToggleSidebar);
-    finish_frames(cx);
+    settles(cx, |cx| cx.debug_bounds("dock-Leading").is_none());
     let to = spot(Spot::Host(s.host("nas-home", cx)), cx).center();
     pull(Spot::Host(s.host("prod-web-02", cx)), to, cx);
     assert!(pulling(cx) && cx.debug_bounds("dock-zone").is_none());

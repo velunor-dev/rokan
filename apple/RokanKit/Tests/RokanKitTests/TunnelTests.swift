@@ -77,8 +77,8 @@ private extension StoreScene {
         try await s.press("tunnel-next")
         try await s.until { s.element("tunnel-port") == nil && s.element("tunnel-next") != nil }
         guard case .confirm(let sides, let footer) = s.store.form?.stage else { return #expect(Bool(false)) }
-        let texts = s.texts(s.frame)
-        #expect((sides.map(\.title) + sides.flatMap(\.rows).map(\.text) + [footer ?? "?"]).allSatisfy(texts.contains))
+        let shown = sides.map(\.title) + sides.flatMap(\.rows).map(\.text) + [footer ?? "?"]
+        try await s.until { shown.allSatisfy(s.texts(s.frame).contains) }
         #expect(["15432", "10.0.0.0/8"].allSatisfy(sides[0].rows.map(\.text).joined().contains))
         #expect(sides[1].rows.map(\.text).joined().contains("5432"))
         try await s.press("tunnel-back")

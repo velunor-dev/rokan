@@ -330,7 +330,7 @@ import Testing
         #expect(button.maxX <= collapse.minX)
         AX.press(try #require(AX.find("dock-leading-collapse", in: scene.frame)))
         try await scene.until { AX.find("manage-cron", in: scene.frame) != nil }
-        #expect(scene.settings.layouts["manage"]?.leading.collapsed == true)
+        try await scene.until { scene.settings.layouts["manage"]?.leading.collapsed == true }
         let cron = try #require(AX.find("manage-cron", in: scene.frame))
         #expect(AX.name(cron) == L("ui-manage-cron") + " · 12")
         #expect(AX.value(try #require(AX.find("manage-host", in: scene.frame))) == "prod-web-01")

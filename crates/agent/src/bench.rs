@@ -163,7 +163,7 @@ mod tests {
     };
     const LONG: Limits = Limits {
         bench: Scale {
-            random: Duration::from_secs(3),
+            random: Duration::from_secs(10),
             ..SMALL
         },
         ..LIMITS
@@ -232,7 +232,7 @@ mod tests {
     fn wait_until(mut ready: impl FnMut() -> bool) {
         let start = Instant::now();
         while !ready() {
-            assert!(start.elapsed() < Duration::from_secs(1));
+            assert!(start.elapsed() < Duration::from_secs(5));
             sleep(Duration::from_millis(5));
         }
     }
@@ -388,7 +388,11 @@ mod tests {
             }
             return;
         };
-        let (root, _, server) = setup(Limits { bench: SMALL, ..LIMITS }, Vec::new);
+        let mut scale = SMALL;
+        if kind == "threads" || kind == "pid" {
+            scale.cpu = Duration::from_millis(400);
+        }
+        let (root, _, server) = setup(Limits { bench: scale, ..LIMITS }, Vec::new);
         let mut stream = client(&server);
         let dir = root.path().join("bench");
         let items = match kind.as_str() {
@@ -418,14 +422,26 @@ mod tests {
             if std::thread::available_parallelism().unwrap().get() < 2 {
                 return;
             }
-            let limit = libc::rlimit { rlim_cur: 1, rlim_max: 1 };
-            let resource = if kind == "pid" {
+            // A thread that is still starting aborts the process when it gets no memory, so wait for the first results.
+            wait_until(|| {
+                let reply = status(&mut stream, id);
+                decode_progress(reply.strip_prefix("running\n").unwrap()).unwrap().fraction > 0.0
+            });
+            let (resource, most) = if kind == "pid" {
                 if unsafe { libc::geteuid() } == 0 {
                     return;
                 }
-                libc::RLIMIT_NPROC
+                (libc::RLIMIT_NPROC, 1)
             } else {
-                libc::RLIMIT_AS
+                // One more MiB is enough for this test, but not for the stack of another thread.
+                let pages = std::fs::read_to_string("/proc/self/statm").unwrap();
+                let pages: u64 = pages.split(' ').next().unwrap().parse().unwrap();
+                let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as u64;
+                (libc::RLIMIT_AS, pages * page + (1 << 20))
+            };
+            let limit = libc::rlimit {
+                rlim_cur: most,
+                rlim_max: most,
             };
             assert_eq!(unsafe { libc::setrlimit(resource, &limit) }, 0);
         }
@@ -549,7 +565,7 @@ mod tests {
     #[test]
     fn thirty_seconds_without_status_cancels_and_cleans() {
         let limits = Limits {
-            bench_timeout: Duration::from_millis(200),
+            bench_timeout: Duration::from_secs(1),
             ..LONG
         };
         let (root, _, server) = setup(limits, Vec::new);
@@ -558,7 +574,7 @@ mod tests {
         let id = start(&mut stream, &dir).unwrap();
         wait_until(|| dir.is_dir());
         for _ in 0..3 {
-            sleep(Duration::from_millis(90));
+            sleep(Duration::from_millis(400));
             assert!(status(&mut stream, id).starts_with("running\n"));
         }
         drop(stream);

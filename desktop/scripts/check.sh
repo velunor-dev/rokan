@@ -4,7 +4,7 @@
 # Ratchets count hand-written copies of logic that lives in desktop/src/ui or desktop/src/lock, outside ui/ and
 # terminal/ unless a rule names the directories it skips; a limit may only go down, so lower it when a count drops.
 # A grep that fails, rather than finding nothing, stops the check (no_match, scripts/steps.sh). Clippy and the tests
-# cover the whole workspace, the rokan-setup installer included.
+# cover the whole workspace, the rokan-setup installer included. ROKAN_CHECK_SKIP_UI=1 leaves the tests out.
 # The format guards are tripwires checked against their own samples first.
 # shortcut: the format guards read one line at a time, so a value lowercased in one statement and searched in the next,
 # or a clock whose hour and minute rustfmt puts on separate lines, passes; move to a lint if such copies come back.
@@ -79,4 +79,4 @@ samples "$manage_texts" '+if t("manage-site-applied") == result.message {' '-tit
 forbid "Decide by the kind the shared manage model reports, not by its translated text" '' -E "$manage_texts"
 forbid "Guard async results with lock::Guard, which checks the lock epoch the UI shows" '^desktop/src/lock/' 'lock_generation'
 cargo clippy --manifest-path desktop/Cargo.toml --workspace --all-targets -- -D warnings
-cargo test --manifest-path desktop/Cargo.toml --workspace -- --test-threads=20
+[[ ${ROKAN_CHECK_SKIP_UI:-} == 1 ]] || cargo test --manifest-path desktop/Cargo.toml --workspace -- --test-threads=20

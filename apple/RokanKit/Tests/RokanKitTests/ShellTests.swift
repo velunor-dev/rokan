@@ -244,7 +244,6 @@ import Testing
     @Test func theSettingsSidebarSlidesOnlyWhenToggled() async throws {
         let s = try await ShellScene.make()
         defer { s.close() }
-        s.hosting.rootView = AnyView(s.hosting.rootView.environment(\._accessibilityReduceMotion, false))
         s.fixture.model.page = .settings
         try await s.until { s.window.size.width == 1440 && s.field("settings-search") != nil }
         let rest = try #require(s.field("settings-search")).convert(NSRect.zero, to: nil).minX
