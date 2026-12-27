@@ -2,6 +2,13 @@
 //! Isolate wide and combining text so shaping can fit it to its cells without shifting later
 //! columns.
 //!
+//! `pieces` decides what has to be shaped together. In JetBrains Mono a character changes shape beside another one in
+//! a stretch of symbols, for a colon between capitals or digits, and for a backtick after a capital. Letters of scripts
+//! that join or run from right to left, and combining marks, never stand alone, so a run with one of them stays whole.
+//!
+//! shortcut: a ligature that needs letters or digits, as some coding fonts have for www, is not drawn, and <-1> gets
+//! the arrow that JetBrains Mono leaves out there; shape such words whole if users ask for it
+//!
 //! `FOLLOW_FOREGROUND` repeats the core's sentinel for "underline in the text color"; `rokan-term`
 //! exports it only through its C header.
 //!
@@ -148,6 +155,36 @@ pub fn layout_row(frame: &Frame, row: u16, selection: u32) -> RowModel {
     model
 }
 
+fn stands_alone(ch: char) -> bool {
+    matches!(ch, ' '..='~' | 'À'..='Þ' | 'à'..='\u{24F}' | '\u{370}'..='\u{482}' | '\u{48A}'..='\u{52F}' | '\u{2500}'..='\u{28FF}')
+}
+
+fn joined(a: char, b: char) -> bool {
+    a.is_ascii_punctuation() && b.is_ascii_punctuation() || [a, b].iter().any(|ch| matches!(ch, ':' | '`'))
+}
+
+pub fn pieces(text: &str) -> impl Iterator<Item = (u16, &str)> {
+    let whole = !text.chars().all(stands_alone);
+    let (mut rest, mut col) = (text, 0);
+    std::iter::from_fn(move || {
+        let mut chars = rest.char_indices();
+        let (_, mut last) = chars.next()?;
+        let (start, mut end) = (col, rest.len());
+        col += 1;
+        for (index, ch) in chars {
+            if !whole && !joined(last, ch) {
+                end = index;
+                break;
+            }
+            last = ch;
+            col += 1;
+        }
+        let (piece, after) = rest.split_at(end);
+        rest = after;
+        Some((start, piece))
+    })
+}
+
 pub fn cursor(frame: &Frame) -> CursorModel {
     let header = frame.header();
     CursorModel {
@@ -288,6 +325,54 @@ mod tests {
             }
             let cursor = cursor(&frame);
             assert_eq!((cursor.col, cursor.row, cursor.shape), fixture.expect_cursor, "{}", fixture.name);
+        }
+    }
+
+    #[test]
+    fn only_text_that_changes_together_is_joined() {
+        for (text, expect) in [
+            ("a1/b", vec![(0, "a"), (1, "1"), (2, "/"), (3, "b")]),
+            ("a->b", vec![(0, "a"), (1, "->"), (3, "b")]),
+            ("12:34", vec![(0, "1"), (1, "2:3"), (4, "4")]),
+            ("xA`b", vec![(0, "x"), (1, "A`b")]),
+            ("é│я", vec![(0, "é"), (1, "│"), (2, "я")]),
+            ("אב12", vec![(0, "אב12")]),
+            ("Aß", vec![(0, "Aß")]),
+            ("e\u{301}", vec![(0, "e\u{301}")]),
+            ("a\u{ad}", vec![(0, "a\u{ad}")]),
+            ("⚠\u{fe0f}", vec![(0, "⚠\u{fe0f}")]),
+        ] {
+            assert_eq!(pieces(text).collect::<Vec<_>>(), expect);
+        }
+    }
+
+    #[test]
+    fn pieces_shape_like_their_run() {
+        let text = gpui_kit::platform::current_text_system();
+        text.add_fonts(crate::FONTS.map(std::borrow::Cow::Borrowed).into()).unwrap();
+        let regular = gpui_kit::font("JetBrains Mono");
+        let symbols: Vec<_> = ('!'..='~').filter(char::is_ascii_punctuation).collect();
+        let mut runs: Vec<String> = Vec::new();
+        for (before, after) in ["a", "A", "0"].iter().flat_map(|before| ["b", "F", "9"].map(|after| (before, after))) {
+            for a in &symbols {
+                runs.push(format!("{before}{a}{after}"));
+                runs.extend(symbols.iter().map(|b| format!("{before}{a}{b}{after}")));
+            }
+        }
+        runs.extend(["fi", "www", "0xFF", "12:34:56", "é×я│█", "ABß", "http://a::b/c?d=e&&f"].map(String::from));
+        for face in [regular.clone(), regular.clone().bold(), regular.clone().italic(), regular.bold().italic()] {
+            let font_id = text.font_id(&face).unwrap();
+            let shape = |piece: &str| -> Vec<_> {
+                let line = text.layout_line(piece, gpui_kit::px(13.), &[gpui_kit::FontRun { len: piece.len(), font_id }]);
+                line.runs
+                    .iter()
+                    .flat_map(|run| run.glyphs.iter().map(|glyph| (run.font_id, glyph.id)))
+                    .collect()
+            };
+            for run in &runs {
+                let apart: Vec<_> = pieces(run).flat_map(|(_, piece)| shape(piece)).collect();
+                assert_eq!(apart, shape(run), "{run}");
+            }
         }
     }
 

@@ -9,12 +9,17 @@
 //! contains just marked text in UTF-16 offsets. Keep selection inside the insertion since GPUI
 //! walks back from its end for candidate placement. SELECTION is outside the frame RGB range.
 //!
+//! Shaping is the slow part of a frame when every row is new, so most characters are shaped once per font and their
+//! glyphs placed on the grid from then on; `grid::pieces` says which text still has to be shaped together. A glyph's
+//! place is where its baseline starts, from the top left corner of its run. When the font changes, the rows are laid out
+//! again from their models too, because a closed session has no frame to take them from.
+//!
 //! The grid stays while a dock slides (`Store::sliding`) and takes the final size after it, so the remote end is told
 //! once and not at every frame.
 //!
 //! shortcut: oversized glyphs are clipped, scale down if the glyph comparison needs it
-//! shortcut: a fixed run relies on shape_line's forced advance, so a substitution that changes the
-//! glyph count (some ligatures) can shift the rest of the run; position glyphs by source index if
+//! shortcut: text shaped together relies on shape_line's forced advance, so a substitution that changes the
+//! glyph count (some ligatures) can shift the rest of the piece; position glyphs by source index if
 //! the glyph screenshot shows it
 //! shortcut: underline and strike thickness is fixed, scale if larger fonts need it
 //! shortcut: whether the terminal font is installed is checked once per settings snapshot, because
@@ -26,21 +31,22 @@ use super::{grid, mouse::Pointer, search::SearchBar};
 use crate::bridge::Store;
 use crate::shortcuts::{Find, NextPrompt, PreviousPrompt};
 use crate::terminal::element::TerminalElement;
-use crate::terminal::grid::{CursorModel, RowModel, Run, Underline, cursor, grid_for, layout_row};
+use crate::terminal::grid::{CursorModel, RowModel, Run, cursor, grid_for, layout_row, pieces};
 use crate::terminal::keys::key_event;
 use crate::theme::{Theme, ThemeColorName};
 use futures::StreamExt as _;
 use futures::channel::mpsc;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, BorderStyle, Bounds, ContentMask, Context, Entity, EntityInputHandler, FocusHandle, Focusable, Hsla, KeyDownEvent, KeyUpEvent, Pixels, ShapedLine,
-    SharedString, StrikethroughStyle, Task, TextAlign, TextRun, UTF16Selection, UnderlineStyle, Window, div, fill, font, point, px, quad, rgb, size,
-    transparent_black,
+    App, BorderStyle, Bounds, ContentMask, Context, Entity, EntityInputHandler, FocusHandle, Focusable, FontId, GlyphId, Hsla, KeyDownEvent, KeyUpEvent,
+    Pixels, ShapedLine, SharedString, StrikethroughStyle, Task, TextAlign, TextRun, UTF16Selection, UnderlineStyle, Window, div, fill, font, point, px, quad,
+    rgb, size, transparent_black, underline_y_offset,
 };
 use rokan_app::sessions::{SessionTarget, SessionView, Sessions};
 use rokan_term::input::{Key, KeyEvent, NamedKey};
 use rokan_term::session::{TermSize, Terminal};
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -56,6 +62,7 @@ pub struct CellMetrics {
     pub width: f32,
     pub height: f32,
     pub ascent: f32,
+    pub descent: f32,
 }
 
 #[cfg(test)]
@@ -82,12 +89,21 @@ pub fn measure_cell(window: &Window, family: &str, size: f32) -> CellMetrics {
         width: (f32::from(advance) * scale).ceil() / scale,
         height: ((ascent + descent) * scale).ceil() / scale,
         ascent,
+        descent,
     }
+}
+
+#[derive(Clone, Copy)]
+struct Glyph {
+    at: gpui_kit::Point<Pixels>,
+    font: FontId,
+    id: GlyphId,
+    emoji: bool,
 }
 
 struct Row {
     model: RowModel,
-    lines: Vec<ShapedLine>,
+    glyphs: Vec<Vec<Glyph>>,
 }
 
 #[derive(PartialEq)]
@@ -125,6 +141,7 @@ pub struct TerminalView {
     stale: bool,
     frame_pending: bool,
     rows: Rc<RefCell<Vec<Row>>>,
+    glyphs: HashMap<(char, bool, bool), Vec<Glyph>>,
     bounds: Option<Bounds<Pixels>>,
     grid: (u16, u16),
     background: u32,
@@ -195,7 +212,6 @@ impl TerminalView {
             }
             if seen != this.seen {
                 let rebind = seen.generation.is_some() && seen.generation != this.seen.generation;
-                this.stale |= seen.link != this.seen.link;
                 this.seen = seen;
                 this.frame_pending = true;
                 if rebind {
@@ -246,11 +262,13 @@ impl TerminalView {
                 width: 1.0,
                 height: 1.0,
                 ascent: 1.0,
+                descent: 0.0,
             },
             pinned: false,
             stale: false,
             frame_pending: true,
             rows: Rc::default(),
+            glyphs: HashMap::new(),
             bounds: None,
             grid: (0, 0),
             background: 0,
@@ -474,26 +492,50 @@ impl TerminalView {
         self.focus.is_focused(window) && window.is_window_active()
     }
 
-    fn line(family: &SharedString, cell: CellMetrics, font_size: f32, run: &Run, text_color: Hsla, link: Hsla, window: &Window) -> ShapedLine {
-        let face = font(family.clone());
+    fn shape(&self, text: &str, run: &Run, window: &Window) -> Vec<Glyph> {
+        let face = font(self.family.clone());
         let face = if run.bold { face.bold() } else { face };
         let style = TextRun {
-            len: run.text.len(),
+            len: text.len(),
             font: if run.italic { face.italic() } else { face },
-            color: text_color,
-            background_color: None,
-            underline: run.underline.map(|underline| UnderlineStyle {
-                thickness: px(1.0),
-                color: Some(if underline.color == grid::LINK { link } else { color(underline.color) }),
-                wavy: underline.wavy,
-            }),
-            strikethrough: run.strikeout.then_some(StrikethroughStyle {
-                thickness: px(1.0),
-                color: Some(text_color),
-            }),
+            ..Default::default()
         };
-        let width = run.fixed.then_some(px(cell.width));
-        window.text_system().shape_line(run.text.clone().into(), px(font_size), &[style], width)
+        let width = run.fixed.then_some(px(self.cell.width));
+        let line = window.text_system().layout_line(text, px(self.face.1), &[style], width);
+        let spare = px(self.cell.width * f32::from(run.cells)) - line.width;
+        let left = if run.fixed { px(0.0) } else { spare.max(px(0.0)) / 2.0 };
+        let base = (px(self.cell.height) - line.ascent - line.descent) / 2.0 + line.ascent;
+        let glyphs = line.runs.iter().flat_map(|part| part.glyphs.iter().map(move |glyph| (part.font_id, glyph)));
+        glyphs
+            .map(|(font, glyph)| Glyph {
+                at: point(left, base) + glyph.position,
+                font,
+                id: glyph.id,
+                emoji: glyph.is_emoji,
+            })
+            .collect()
+    }
+
+    fn glyphs(&mut self, run: &Run, window: &Window) -> Vec<Glyph> {
+        let mut placed = Vec::with_capacity(run.cells.into());
+        let mut place = |col: u16, glyphs: &[Glyph]| {
+            let left = point(px(self.cell.width * f32::from(col)), px(0.0));
+            placed.extend(glyphs.iter().map(|glyph| Glyph { at: glyph.at + left, ..*glyph }));
+        };
+        for (col, piece) in pieces(&run.text) {
+            let mut chars = piece.chars();
+            let alone = chars.next().filter(|_| chars.next().is_none()).map(|ch| (ch, run.bold, run.italic));
+            if let Some(glyphs) = alone.and_then(|key| self.glyphs.get(&key)) {
+                place(col, glyphs);
+                continue;
+            }
+            let glyphs = self.shape(piece, run, window);
+            place(col, &glyphs);
+            if let Some(key) = alone {
+                self.glyphs.insert(key, glyphs);
+            }
+        }
+        placed
     }
 
     fn prepare(&mut self, bounds: Bounds<Pixels>, window: &Window, cx: &App) {
@@ -505,6 +547,11 @@ impl TerminalView {
                 self.cell = measure_cell(window, &self.family, face.1);
             }
             self.face = face;
+            self.glyphs.clear();
+            let rows = self.rows.clone();
+            for row in rows.borrow_mut().iter_mut() {
+                row.glyphs = row.model.runs.iter().map(|run| self.glyphs(run, window)).collect();
+            }
             self.stale = true;
         }
         self.pad = self.seen.pad;
@@ -525,7 +572,8 @@ impl TerminalView {
             self.unmark();
         }
         if let Some(frame) = frame {
-            let mut cache = self.rows.borrow_mut();
+            let rows = self.rows.clone();
+            let mut cache = rows.borrow_mut();
             let header = frame.header();
             let grid = (header.cols, header.rows);
             if self.stale || grid != self.grid {
@@ -535,14 +583,10 @@ impl TerminalView {
             for (row, generation) in (0..).zip(frame.row_generations()) {
                 if all || *generation > self.drawn_generation {
                     let model = layout_row(&frame, row, SELECTION);
-                    let lines = model
-                        .runs
-                        .iter()
-                        .map(|run| Self::line(&self.family, self.cell, self.face.1, run, color(run.fg), self.seen.link, window))
-                        .collect();
+                    let glyphs = model.runs.iter().map(|run| self.glyphs(run, window)).collect();
                     match cache.get_mut(usize::from(row)) {
-                        Some(slot) => *slot = Row { model, lines },
-                        None => cache.push(Row { model, lines }),
+                        Some(slot) => *slot = Row { model, glyphs },
+                        None => cache.push(Row { model, glyphs }),
                     }
                     self.shaped += 1;
                 }
@@ -646,16 +690,40 @@ impl Snapshot {
         )
     }
 
-    fn paint_run(&self, run: &Run, line: &ShapedLine, origin: gpui_kit::Point<Pixels>, row: usize, window: &mut Window, cx: &mut App) {
+    fn paint_run(&self, run: &Run, glyphs: &[Glyph], text_color: Hsla, origin: gpui_kit::Point<Pixels>, row: usize, window: &mut Window) {
         let room = self.cells(origin, run.col, row, run.cells);
-        let height = px(self.cell.height);
+        let paint = |window: &mut Window| {
+            let [height, ascent, descent] = [self.cell.height, self.cell.ascent, self.cell.descent].map(px);
+            if let Some(underline) = run.underline {
+                let style = UnderlineStyle {
+                    thickness: px(1.0),
+                    color: Some(if underline.color == grid::LINK { self.link } else { color(underline.color) }),
+                    wavy: underline.wavy,
+                };
+                let top = underline_y_offset(height, ascent, descent);
+                window.paint_underline(room.origin + point(px(0.0), top), room.size.width, &style);
+            }
+            if run.strikeout {
+                let style = StrikethroughStyle {
+                    thickness: px(1.0),
+                    color: Some(text_color),
+                };
+                let top = (ascent * 0.5 + (height - ascent - descent) / 2.0 + ascent) * 0.5;
+                window.paint_strikethrough(room.origin + point(px(0.0), top), room.size.width, &style);
+            }
+            for glyph in glyphs {
+                let at = room.origin + glyph.at;
+                let _ = if glyph.emoji {
+                    window.paint_emoji(at, glyph.font, glyph.id, px(self.font_size))
+                } else {
+                    window.paint_glyph(at, glyph.font, glyph.id, px(self.font_size), text_color)
+                };
+            }
+        };
         if run.fixed {
-            let _ = line.paint(room.origin, height, TextAlign::Left, None, window, cx);
+            paint(window);
         } else {
-            let at = point(room.origin.x + (room.size.width - line.width()).max(px(0.0)) / 2.0, room.origin.y);
-            window.with_content_mask(Some(ContentMask { bounds: room }), |window| {
-                let _ = line.paint(at, height, TextAlign::Left, None, window, cx);
-            });
+            window.with_content_mask(Some(ContentMask { bounds: room }), paint);
         }
     }
 
@@ -675,30 +743,32 @@ impl Snapshot {
                     window.paint_quad(fill(self.cells(origin, span.col, index, span.cells), span_color));
                 }
             }
-            for (index, row) in self.rows.borrow().iter().enumerate() {
-                for (run, line) in row.model.runs.iter().zip(&row.lines) {
-                    self.paint_run(run, line, origin, index, window, cx);
+            window.paint_layer(bounds, |window| {
+                for (index, row) in self.rows.borrow().iter().enumerate() {
+                    for (run, glyphs) in row.model.runs.iter().zip(&row.glyphs) {
+                        self.paint_run(run, glyphs, color(run.fg), origin, index, window);
+                    }
                 }
-            }
-            self.paint_cursor(origin, window, cx);
+            });
+            self.paint_cursor(origin, window);
             self.paint_composition(bounds, window, cx);
         });
     }
 
     fn composition(&self, text: &str, window: &Window) -> ShapedLine {
-        let fg = self.cursor.as_ref().map_or(0, |cursor| cursor.color);
-        let run = Run {
-            col: 0,
-            cells: 0,
-            text: text.to_owned(),
-            fg,
-            bold: false,
-            italic: false,
-            fixed: false,
-            underline: Some(Underline { color: fg, wavy: false }),
-            strikeout: false,
+        let fg = color(self.cursor.as_ref().map_or(0, |cursor| cursor.color));
+        let style = TextRun {
+            len: text.len(),
+            font: font(self.family.clone()),
+            color: fg,
+            underline: Some(UnderlineStyle {
+                thickness: px(1.0),
+                color: Some(fg),
+                wavy: false,
+            }),
+            ..Default::default()
         };
-        TerminalView::line(&self.family, self.cell, self.font_size, &run, color(fg), self.link, window)
+        window.text_system().shape_line(text.to_owned().into(), px(self.font_size), &[style], None)
     }
 
     fn caret(&self, bounds: Bounds<Pixels>, utf16: usize, window: &Window) -> Bounds<Pixels> {
@@ -723,17 +793,18 @@ impl Snapshot {
         let _ = line.paint(cell.origin, cell.size.height, TextAlign::Left, None, window, cx);
     }
 
-    fn paint_cursor(&self, origin: gpui_kit::Point<Pixels>, window: &mut Window, cx: &mut App) {
+    fn paint_cursor(&self, origin: gpui_kit::Point<Pixels>, window: &mut Window) {
         let Some(cursor) = self.cursor.as_ref().filter(|cursor| cursor.shape != 0 && self.lit) else {
             return;
         };
         let row = usize::from(cursor.row);
         let rows = self.rows.borrow();
-        let run = rows
-            .get(row)
-            .and_then(|row| row.model.runs.iter().find(|run| (run.col..run.col + run.cells).contains(&cursor.col)));
+        let run = rows.get(row).and_then(|row| {
+            let mut runs = row.model.runs.iter().zip(&row.glyphs);
+            runs.find(|(run, _)| (run.col..run.col + run.cells).contains(&cursor.col))
+        });
         let cell = match run {
-            Some(run) if !run.fixed => self.cells(origin, run.col, row, run.cells),
+            Some((run, _)) if !run.fixed => self.cells(origin, run.col, row, run.cells),
             _ => self.cells(origin, cursor.col, row, 1),
         };
         let scale = window.scale_factor();
@@ -742,9 +813,10 @@ impl Snapshot {
         match cursor.shape {
             1 if self.focused => {
                 window.paint_quad(fill(cell, cursor_color));
-                if let Some(run) = run {
-                    let line = TerminalView::line(&self.family, self.cell, self.font_size, run, color(self.background), self.link, window);
-                    window.with_content_mask(Some(ContentMask { bounds: cell }), |window| self.paint_run(run, &line, origin, row, window, cx));
+                if let Some((run, glyphs)) = run {
+                    window.with_content_mask(Some(ContentMask { bounds: cell }), |window| {
+                        self.paint_run(run, glyphs, color(self.background), origin, row, window)
+                    });
                 }
             }
             2 if self.focused => window.paint_quad(fill(
@@ -1069,6 +1141,7 @@ mod tests {
                 width: 8.0,
                 height: 16.0,
                 ascent: 12.0,
+                descent: 4.0,
             });
             view.pad()
         })
@@ -1191,6 +1264,22 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn glyphs_and_underlines_fill_the_grid(cx: &mut TestAppContext) {
+        let mut open = open(cx, true);
+        open.feed("\x1b[4munderlined");
+        open.until(|view| view.text().contains("underlined"));
+        draw(open.cx);
+        let lefts: Vec<_> = open.view(|view| view.rows.borrow()[0].glyphs[0].iter().map(|glyph| f32::from(glyph.at.x)).collect());
+        assert_eq!(lefts, [0., 8., 16., 24., 32., 40., 48., 56., 64., 72.]);
+        let widths: Vec<_> = open.cx.update(|w, _| {
+            let scale = w.scale_factor();
+            w.painted_scene().underlines.iter().map(|line| line.bounds.size.width.0 / scale).collect()
+        });
+        assert_eq!(widths, [80.]);
+        open.core.shutdown();
+    }
+
+    #[gpui_kit::test]
     fn wake_redraws_once(cx: &mut TestAppContext) {
         let mut open = open(cx, false);
         open.feed("\x1b[2 q");
@@ -1222,6 +1311,14 @@ mod tests {
         draw(open.cx);
         assert_eq!(open.view(|view| view.text()).lines().next(), Some("abc"));
         assert!(terminal.acquire().is_none());
+
+        let baseline = |view: &TerminalView| view.rows.borrow()[0].glyphs[0][0].at.y;
+        let before = open.view(baseline);
+        futures::executor::block_on(open.core.settings().set_terminal_font_size(20)).unwrap();
+        let store = open.store.clone();
+        wait_until(open.cx, |cx| store.read_with(cx, |store, _| store.theme().terminal_size == 20.));
+        draw(open.cx);
+        assert!(open.view(baseline) > before);
         open.core.shutdown();
     }
 
