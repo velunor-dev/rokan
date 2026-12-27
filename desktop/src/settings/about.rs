@@ -209,6 +209,7 @@ impl SettingsView {
         let updates = &self.updates;
         let theme = self.theme(cx);
         let version = |id| arg(id, "version", updates.version().unwrap_or_default());
+        let command = updates.command();
         let hint = match &updates.state {
             Unsupported => Some(t(updates.unsupported_reason.unwrap_or("ui-update-off"))),
             Checking => Some(t("ui-update-checking")),
@@ -220,12 +221,12 @@ impl SettingsView {
                 rokan_app::format::bytes(*total)
             )),
             Ready { .. } => Some(version("ui-update-ready")),
+            Available { .. } if command.is_some() => Some(version("ui-update-system")),
             _ => None,
         };
         let id = "ui-about-software";
         let mut row = controls::row(self.anchored(id), id, hint, updates.error().as_deref(), theme);
-        let mut rows = vec![];
-        if let Some((label, blocked)) = updates.action() {
+        if let Some((label, blocked)) = updates.action().filter(|_| command.is_none()) {
             row = row.child(
                 ui::button(label, ButtonKind::Secondary, ControlSize::Regular)
                     .id("about-update")
@@ -233,13 +234,17 @@ impl SettingsView {
                     .on_click(cx.listener(|s, _, w, cx| s.advance_update(w, cx)))
                     .build(theme),
             );
-            rows.push(row);
+        }
+        let mut rows = vec![row];
+        rows.extend(command.map(|command| {
+            let line = ui::command_line("about-update-command", command.to_owned(), theme);
+            div().px(px(theme.metrics.spacing[3])).py(px(theme.metrics.spacing[2])).child(line)
+        }));
+        if updates.downloads() {
             let toggle = self.toggle(AUTO, self.store.read(cx).settings().update_auto_download, cx, |s, on, cx| {
                 s.pick(AUTO, on, cx, async |model, value| model.set_update_auto_download(value).await)
             });
             rows.push(self.row(AUTO, Some(t("ui-update-auto-download-hint")), toggle, cx));
-        } else {
-            rows.push(row);
         }
         let current = notes_for(&rokan_app::i18n::current_language(), if self.shot { SHOT_NOTES } else { NOTES });
         let mut buttons = div().flex().gap(px(theme.metrics.spacing[2])).child(

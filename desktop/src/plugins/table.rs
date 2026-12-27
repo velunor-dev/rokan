@@ -6,7 +6,7 @@ use rokan_app::plugins::page::{PluginTable, plugin_columns};
 
 fn widths(theme: &Theme, w: &Window, cx: &App) -> Vec<f32> {
     let m = &theme.metrics;
-    let window = f32::from(w.viewport_size().width);
+    let window = f32::from(crate::frame::inner_size(w).width);
     let shell = crate::sheet::root(w, cx);
     let center = shell.and_then(|shell| shell.read(cx).dock().map(|dock| dock.read(cx).center_width(w, cx)));
     let mut widths = plugin_columns(PluginTable::List, &[], center.unwrap_or(window), m.scale);

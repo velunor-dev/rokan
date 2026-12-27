@@ -313,28 +313,42 @@ fn a_double_click_opens_where_the_setting_says(cx: &mut TestAppContext) {
     shutdown(&store, cx)
 }
 #[gpui_kit::test]
-fn edit_opens_local_copy_and_watch_starts_after_first_edit(cx: &mut TestAppContext) {
-    let (store, files, core, cx) = selected(cx, 2);
-    let index = core.mock_transfers();
-    let model = core.transfers();
-    futures::executor::block_on(model.set_parallel(6)).unwrap();
-    let name = files.read_with(cx, |s, _| s.row(2, |r| r.name.clone()).unwrap());
-    crate::os::open::OPENED.take();
-    cx.update(|w, cx| actions::perform(&store, FileAction::OpenExternal, w, cx));
-    wait_until(cx, |_| core.mock_transfers() > index);
-    assert!(!files.read_with(cx, |s, _| s.watching));
-    let row = model
-        .rows(rokan_app::transfers::TransferList::Page, 0, 20)
-        .rows
-        .into_iter()
-        .find(|r| r.name == name)
-        .unwrap();
-    let path = model.local_path(row.id);
-    assert!(core.mock_local(path.clone(), 20));
-    assert!(core.mock_transfer_step(index, MockTransferStep::Done));
-    wait_until(cx, |cx| files.read_with(cx, |s, _| s.watching));
-    assert_eq!(crate::os::open::OPENED.take(), Some((path, ".txt".into())));
-    shutdown(&store, cx)
+fn an_edited_copy_is_sent_back_even_without_the_window(cx: &mut TestAppContext) {
+    for closes in [false, true] {
+        if closes && cfg!(windows) {
+            continue;
+        }
+        let (store, files, core, cx) = selected(cx, 2);
+        let index = core.mock_transfers();
+        let model = core.transfers();
+        futures::executor::block_on(model.set_parallel(6)).unwrap();
+        let name = files.read_with(cx, |s, _| s.row(2, |r| r.name.clone()).unwrap());
+        drop(files);
+        crate::os::open::OPENED.take();
+        cx.update(|w, cx| actions::perform(&store, FileAction::OpenExternal, w, cx));
+        wait_until(cx, |_| core.mock_transfers() > index);
+        let rows = || model.state().rows.into_iter().filter(|r| r.name == name).collect::<Vec<_>>();
+        #[cfg(not(windows))]
+        if closes {
+            crate::main_window::tests::own(&store, cx);
+            let main = cx.update(|w, _| w.window_handle());
+            cx.update(|w, cx| crate::shell::close_with_tray(true, w, cx));
+            cx.run_until_parked();
+            assert!(!cx.windows().contains(&main)); // the first round left its own open
+        }
+        let path = model.local_path(rows()[0].id.clone());
+        assert!(core.mock_local(path.clone(), 20));
+        assert!(core.mock_transfer_step(index, MockTransferStep::Done));
+        let mut opened = None;
+        wait_until(cx, |_| {
+            opened = opened.take().or_else(|| crate::os::open::OPENED.take());
+            opened.is_some()
+        });
+        assert_eq!(opened, Some((path.clone(), ".txt".into())));
+        assert!(core.mock_local(path, 30));
+        wait_until(cx, |_| rows().iter().any(|r| r.direction == rokan_app::transfers::TransferDirection::Upload));
+        shutdown(&store, cx)
+    }
 }
 #[gpui_kit::test]
 fn focus_command_bar_prefers_path_field(cx: &mut TestAppContext) {

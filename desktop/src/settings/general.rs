@@ -47,7 +47,7 @@ impl SettingsView {
                     Ok(Ok(Some(paths))) => paths
                         .into_iter()
                         .next()
-                        .filter(|p| p.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("exe")))
+                        .filter(|p| !cfg!(windows) || p.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("exe")))
                         .and_then(|p| p.into_os_string().into_string().ok()),
                     _ => None,
                 };
@@ -126,13 +126,13 @@ impl SettingsView {
             theme,
             cx.listener(|s, i: &usize, _, cx| s.pick("ui-settings-launch", *i == 1, cx, async |m, v| m.set_restore_connections(v).await)),
         );
-        #[cfg(windows)]
+        #[cfg(not(target_os = "macos"))]
         let login = {
-            use crate::os::autostart::{self, RUN};
+            use crate::os::autostart;
             const ID: &str = "ui-settings-launch-at-login";
-            let toggle = self.toggle(ID, autostart::enabled(RUN), cx, |s, on, cx| {
+            let toggle = self.toggle(ID, autostart::enabled(autostart::place()), cx, |s, on, cx| {
                 s.pick(ID, on, cx, async |_, on| {
-                    autostart::set(RUN, on).map_err(|err| AppError::Failed { message: err.to_string() })
+                    autostart::set(autostart::place(), on).map_err(|err| AppError::Failed { message: err.to_string() })
                 })
             });
             self.row(ID, Some(t("ui-settings-launch-at-login-hint")), toggle, cx)
@@ -221,7 +221,7 @@ impl SettingsView {
                 [
                     self.row("ui-language", None, language, cx),
                     self.row("ui-settings-launch", None, launch, cx),
-                    #[cfg(windows)]
+                    #[cfg(not(target_os = "macos"))]
                     login,
                     self.opener_row(cx),
                     self.row("ui-settings-editor", Some(t("ui-settings-editor-hint")), editor, cx),

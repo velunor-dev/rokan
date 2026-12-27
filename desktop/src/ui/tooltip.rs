@@ -444,7 +444,8 @@ impl Element for Hover {
                 opacity: if self.pinned { 1. } else { fade(self.tip.motion, w, cx) },
                 ..self.tip.clone()
             };
-            let window = w.viewport_size();
+            let (window, frame) = (w.viewport_size(), crate::frame::insets(w));
+            let window = gpui_kit::size(window.width - frame.right, window.height - frame.bottom);
             let natural = f32::from(super::key_value::text_width(&tip.text, px(tip.font), w)) + 2. * (tip.x + tip.line);
             let width = px(natural.ceil().min(tip.widest).min(f32::from(window.width)));
             let key = (!self.pinned).then(|| (w.window_handle().window_id(), id.clone()));

@@ -125,7 +125,16 @@ impl SettingsView {
         }
     }
 
-    pub(crate) fn observe_tray(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn build(store: &Entity<Store>, cx: &mut App) -> Entity<Self> {
+        let store = store.clone();
+        cx.new(|cx| {
+            let view = Self::new(store);
+            view.observe_tray(cx);
+            view
+        })
+    }
+
+    fn observe_tray(&self, cx: &mut Context<Self>) {
         cx.subscribe(&self.store, |s, _, models: &crate::bridge::Models, cx| {
             use rokan_app::app::ModelId;
             if models.0.contains(&ModelId::Pins) {
@@ -347,13 +356,18 @@ mod tests {
     fn tray_settings_omit_show_names(cx: &mut TestAppContext) {
         let (store, view, cx) = fixture(cx, MockScenario::Showcase, "tray");
         view.read_with(cx, |s, cx| {
-            for (id, shown) in [("ui-pin-show-names", false), ("ui-pin-hide-default", false), ("ui-pin-hide-when-locked", true)] {
+            for (id, shown) in [
+                ("ui-pin-show-names", false),
+                ("ui-pin-hide-default", false),
+                ("ui-pin-hide-when-locked", cfg!(windows)),
+            ] {
                 assert_eq!(s.matches(&t(id), cx).iter().any(|hit| hit.row.as_deref() == Some(id)), shown, "{id}");
             }
         });
         shutdown(&store, cx);
     }
 
+    #[cfg(not(target_os = "linux"))] // no icons there
     #[gpui_kit::test]
     fn tray_metrics_reorder_by_drag_and_keyboard(cx: &mut TestAppContext) {
         let (store, _, cx) = fixture(cx, MockScenario::Showcase, "tray");
@@ -569,6 +583,34 @@ mod tests {
         shutdown(&store, cx);
     }
 
+    #[cfg(not(windows))]
+    #[gpui_kit::test]
+    fn an_unsaved_command_is_asked_about_before_its_window_closes(cx: &mut TestAppContext) {
+        let (store, view, cx) = fixture(cx, MockScenario::Showcase, "quick-commands");
+        crate::main_window::tests::own(&store, cx);
+        let core = store.read_with(cx, |s, _| s.core().clone());
+        core.sessions().open_local();
+        wait_until(cx, |_| core.tray().state().busy);
+        view.update_in(cx, |s, w, cx| s.edit(None, w, cx));
+        let command = view.read_with(cx, |s, _| s.editor.as_ref().unwrap().command.clone());
+        let close = |text: &str, cx: &mut VisualTestContext| {
+            cx.update(|w, cx| {
+                ui::fill_input(&command, text.to_owned(), w, cx);
+                crate::shell::close_with_tray(true, w, cx)
+            });
+            cx.run_until_parked();
+        };
+        close("uptime", cx);
+        assert_eq!(cx.windows().len(), 1);
+        draw(cx);
+        cx.update(|w, cx| w.click("dialog-cancel", cx));
+        crate::shot::finish_frames(cx);
+        assert!(view.read_with(cx, |s, cx| s.unsaved_command(cx)));
+        close("", cx);
+        assert!(cx.windows().is_empty(), "an empty form is no draft");
+        core.shutdown()
+    }
+
     #[gpui_kit::test]
     fn quick_command_edit_delete_reorder(cx: &mut TestAppContext) {
         let (store, view, cx) = fixture(cx, MockScenario::Showcase, "quick-commands");
@@ -620,7 +662,7 @@ mod tests {
         cx.simulate_keystrokes("a");
         draw(cx);
         view.read_with(cx, |s, _| assert!(s.refusal.is_some()));
-        cx.simulate_keystrokes(if cfg!(windows) { "ctrl-shift-k" } else { "cmd-k" });
+        cx.simulate_keystrokes(if cfg!(target_os = "macos") { "cmd-k" } else { "ctrl-shift-k" });
         draw(cx);
         view.read_with(cx, |s, _| assert!(s.conflict.is_some()));
         cx.simulate_keystrokes("escape");

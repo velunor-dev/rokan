@@ -3,8 +3,8 @@
 # Validate both files before replacing the build inputs so a bad response cannot mix drafts.
 set -euo pipefail
 platform=${2-macos}
-if (( $# < 1 || $# > 2 )) || ! [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$platform" =~ ^(macos|windows)$ ]]; then
-  echo "usage: $0 <x.y.z> [macos|windows]" >&2
+if (( $# < 1 || $# > 2 )) || ! [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$platform" =~ ^(macos|windows|linux)$ ]]; then
+  echo "usage: $0 <x.y.z> [macos|windows|linux]" >&2
   exit 2
 fi
 version=$1

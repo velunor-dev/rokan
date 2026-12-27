@@ -201,6 +201,7 @@ pub struct LockView {
     pub locked: bool,
     pub password: bool,
     pub password_unknown: bool,
+    pub password_only: bool,
     pub password_note: Option<String>,
     pub unlocking: bool,
     pub waiting: bool,
@@ -253,6 +254,7 @@ pub enum BootState {
     KeyStoreDenied { message: String },
     KeyStoreUnavailable { message: String, code: Option<String> },
     RootMissing { message: String, recoverable: bool },
+    PasswordNeeded,
     Failed { message: String },
 }
 
@@ -284,6 +286,7 @@ pub enum BootAction {
     Retry,
     Reset,
     Recover,
+    Create,
     FinishWelcome,
 }
 
@@ -299,6 +302,7 @@ pub struct BootFailure {
 pub enum BootScreen {
     Starting,
     KeyStoreWaiting,
+    SetPassword,
     Problem(BootState),
     Locked,
     NeedsRestart,
@@ -316,6 +320,7 @@ enum Boot {
     KeyStoreDenied(Text),
     KeyStoreUnavailable(Text, Option<i32>),
     RootMissing { recoverable: bool },
+    PasswordNeeded,
     Failed(Text),
 }
 
@@ -1055,9 +1060,15 @@ impl App {
         self.boot_action(BootAction::Retry, |core| async move { core.retry(prompts).await }).await
     }
 
-    pub async fn confirm_reset(&self) -> Result<(), AppError> {
-        let prompts = self.prompts.clone();
-        self.boot_action(BootAction::Reset, |core| async move { core.confirm_reset(prompts).await })
+    pub async fn confirm_reset(&self, password: Option<String>) -> Result<(), AppError> {
+        let (prompts, password) = (self.prompts.clone(), password.map(Zeroizing::new));
+        self.boot_action(BootAction::Reset, |core| async move { core.confirm_reset(password, prompts).await })
+            .await
+    }
+
+    pub async fn create_vault(&self, password: String) -> Result<(), AppError> {
+        let (prompts, password) = (self.prompts.clone(), Zeroizing::new(password));
+        self.boot_action(BootAction::Create, |core| async move { core.create_vault(password, prompts).await })
             .await
     }
 
@@ -1187,7 +1198,7 @@ impl App {
     }
 
     pub async fn restore_backup(&self, token: u64) -> Result<(), AppError> {
-        self.exec(|core| async move { core.restore_backup(token).await }).await
+        self.exec(|core| async move { core.restore_backup(token, None).await }).await
     }
 
     pub async fn cancel_restore(&self) -> Result<(), AppError> {
@@ -1602,6 +1613,7 @@ mod tests {
             (BootState::Ready, true, true, true, Locked),
             (BootState::Ready, false, false, true, RestorePending),
             (BootState::Ready, true, false, true, RestorePending),
+            (BootState::PasswordNeeded, true, false, false, SetPassword),
             (
                 BootState::RootMissing {
                     message: "m".into(),
@@ -1636,6 +1648,7 @@ mod tests {
                 locked: false,
                 password: false,
                 password_unknown: false,
+                password_only: false,
                 password_note: None,
                 unlocking: false,
                 waiting: false,
@@ -1659,7 +1672,7 @@ mod tests {
         settle(&app).await;
         assert_eq!(count(&mock, method::LOCK_DATA_DIR), 1);
         assert!(app.retry().await.is_err());
-        assert!(app.confirm_reset().await.is_err());
+        assert!(app.confirm_reset(None).await.is_err());
     }
 
     #[tokio::test]
@@ -1727,7 +1740,7 @@ mod tests {
             panic!("{:?}", app.state());
         };
         assert!(!message.is_empty());
-        assert!(app.confirm_reset().await.is_err());
+        assert!(app.confirm_reset(None).await.is_err());
         assert_eq!(count(&mock, method::RESET_ORPHANED), 0);
         assert_eq!(app.begin_reset(), Some(message));
         assert_eq!(app.state().pending, Some(BootAction::Reset));
@@ -1735,18 +1748,18 @@ mod tests {
         assert!(app.retry().await.is_err());
         app.cancel_reset();
         assert_eq!(app.state().pending, None);
-        assert!(app.confirm_reset().await.is_err());
+        assert!(app.confirm_reset(None).await.is_err());
         assert_eq!(count(&mock, method::RESET_ORPHANED), 0);
         assert!(app.begin_reset().is_some());
         mock.fail_next(method::RESET_ORPHANED, BackendError::Unavailable);
-        assert!(app.confirm_reset().await.is_err());
+        assert!(app.confirm_reset(None).await.is_err());
         assert!(matches!(app.state().boot, BootState::RootMissing { .. }), "{:?}", app.state());
         assert_eq!(count(&mock, method::LOCK_DATA_DIR), 2);
         assert_eq!(app.state().pending, None);
         assert_eq!(app.state().failure.unwrap().action, BootAction::Reset);
         assert!(matches!(app.state().screen, BootScreen::Problem(BootState::RootMissing { .. })));
         assert!(app.begin_reset().is_some());
-        app.confirm_reset().await.unwrap();
+        app.confirm_reset(None).await.unwrap();
         assert_eq!(app.state().failure, None);
         assert_eq!(app.state().screen, BootScreen::Welcome);
         assert_eq!(app.state().boot, BootState::Ready);
@@ -1766,7 +1779,7 @@ mod tests {
         assert_eq!(app.state().screen, BootScreen::Starting);
         app.start(system("en-US"));
         assert!(app.retry().await.is_err());
-        assert!(app.confirm_reset().await.is_err());
+        assert!(app.confirm_reset(None).await.is_err());
         gate.release();
         settle(&app).await;
         assert!(matches!(app.state().boot, BootState::KeyStoreUnavailable { .. }), "{:?}", app.state());

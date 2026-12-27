@@ -84,7 +84,14 @@ pub fn page(store: &Entity<Store>, w: &Window, cx: &App) -> Div {
     .disabled(state.installing)
     .on_click(move |_, _, cx| run(model.install(), cx))
     .build(theme);
-    let mut rows = vec![row(div(), "ui-ai-install-cli", Some(t("ui-ai-setup-cli")), None, theme).child(install)];
+    let setup = Some(t("ui-ai-setup-cli"));
+    let mut rows = vec![if cfg!(target_os = "linux") {
+        let path = rokan_app::ai::packaged_cli().map_or_else(|| "—".into(), |path| path.display().to_string());
+        row(div().debug_selector(|| "ai-cli-path".into()), "ui-ai-cli-tool", setup, None, theme)
+            .child(div().text_color(theme.color(TextSecondary)).text_size(px(m.caption)).child(path))
+    } else {
+        row(div(), "ui-ai-install-cli", setup, None, theme).child(install)
+    }];
     if let Some(InstallResult::NeedsAdmin { command }) = &state.cli {
         let value = command.clone();
         rows.push(

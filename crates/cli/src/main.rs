@@ -22,14 +22,14 @@ use std::os::unix::net::UnixStream;
 #[cfg(unix)]
 use std::os::unix::process::ExitStatusExt;
 #[cfg(unix)]
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{self, Command};
 use std::time::Duration;
 
 use rokan_tools_proto::{
     CHUNK, Reply, Request,
     ToolName::{self, *},
-    cli_tools, exit_code,
+    cli_tools, endpoint, exit_code,
 };
 use serde_json::{Value, json};
 use zeroize::{Zeroize, Zeroizing};
@@ -303,10 +303,9 @@ fn parse(words: &[&str]) -> Result<(ToolName, Value), Failure> {
 
 #[cfg(unix)]
 fn connect() -> Result<Stream, Failure> {
-    let directory = if cfg!(debug_assertions) { "Rokan Dev" } else { "Rokan" };
     let path = env::var_os("ROKAN_SOCKET")
         .map(PathBuf::from)
-        .or_else(|| env::var_os("HOME").map(|p| PathBuf::from(p).join("Library/Application Support").join(directory).join("tools.sock")))
+        .or_else(|| env::var_os("HOME").map(|home| endpoint::data_dir(Path::new(&home), cfg!(debug_assertions)).join("tools.sock")))
         .ok_or_else(|| (65, "Set HOME or ROKAN_SOCKET to locate Rokan.".into()))?;
     let stream = UnixStream::connect(path).map_err(unavailable)?;
     stream.set_write_timeout(Some(Duration::from_secs(10))).map_err(failure)?;
@@ -326,7 +325,7 @@ fn connect() -> Result<Stream, Failure> {
     use windows_sys::Win32::Storage::FileSystem::SECURITY_IDENTIFICATION;
     use windows_sys::Win32::System::Pipes::{GetNamedPipeServerProcessId, WaitNamedPipeW};
 
-    let path = rokan_tools_proto::endpoint::pipe_path(cfg!(debug_assertions)).map_err(unavailable)?;
+    let path = endpoint::pipe_path(cfg!(debug_assertions)).map_err(unavailable)?;
     let wide: Vec<_> = path.as_os_str().encode_wide().chain([0]).collect();
     let deadline = Instant::now() + Duration::from_secs(10);
     let pipe = loop {

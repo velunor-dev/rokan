@@ -427,7 +427,7 @@ impl Form {
             .line_height(px(m.spacing[3]))
             .flex()
             .flex_col()
-            .h(px((f32::from(w.viewport_size().height) - m.editor_footer_height - m.h44 * 3.)
+            .h(px((f32::from(crate::frame::inner_size(w).height) - m.editor_footer_height - m.h44 * 3.)
                 .min(m.editor_advanced_height)
                 .max(m.h44)))
             .gap(px(m.spacing[2]))
@@ -572,7 +572,7 @@ impl Render for Form {
                     .when(pulling, |b| b.own_enter())
                     .build(theme),
             );
-        let height = (f32::from(w.viewport_size().height) - m.editor_footer_height - m.h44 * 3.)
+        let height = (f32::from(crate::frame::inner_size(w).height) - m.editor_footer_height - m.h44 * 3.)
             .min(m.editor_advanced_height)
             .max(m.h44);
         let fields = div()
@@ -580,7 +580,7 @@ impl Render for Form {
             .child(body)
             .when_some(self.error.clone(), |e, msg| e.child(ui::alert_text("container-sheet-error", msg, theme)));
         let fields = ui::scroll("container-form", fields, ui::ScrollAxis::Vertical);
-        let width = if self.kind == Run { m.sheet_width } else { m.editor_simple_width }.min(f32::from(w.viewport_size().width) - m.spacing[4]);
+        let width = if self.kind == Run { m.sheet_width } else { m.editor_simple_width }.min(f32::from(crate::frame::inner_size(w).width) - m.spacing[4]);
         ui::form_dialog_framed(
             title,
             None,

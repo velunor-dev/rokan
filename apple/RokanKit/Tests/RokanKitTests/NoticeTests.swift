@@ -213,7 +213,10 @@ import Testing
         defer { fixture.model.shutdown() }
         let center = Center()
         let notifications = Notifications(center: center, app: fixture.app)
-        let poster = NoticePoster(app: fixture.app, post: notifications.post, withdraw: notifications.withdraw)
+        // From nine o'clock on the showcase also has costs that are due.
+        let poster = NoticePoster(
+            app: fixture.app, post: { if $0.id == Notifications.transferID { notifications.post($0) } }, withdraw: notifications.withdraw
+        )
         poster.watch(fixture.bridge) { false }
         let place = try await fixture.opened(stores, host: Fixture.Showcase.hosts[0])
         let rows = [try fixture.fileID(stores.files, named: "notes.txt")]
@@ -233,7 +236,10 @@ import Testing
         let monitor = stores.monitor
         var posted: [SystemNotice] = []
         var withdrawn: [[String]] = []
-        let poster = NoticePoster(app: fixture.app, post: { posted.append($0) }, withdraw: { withdrawn.append($0) })
+        // From nine o'clock on the showcase also has costs that are due.
+        let poster = NoticePoster(
+            app: fixture.app, post: { if $0.id.hasPrefix("disk-") { posted.append($0) } }, withdraw: { withdrawn.append($0) }
+        )
         poster.watch(fixture.bridge) { false }
         monitor.claim(UUID().uuidString, connection: connection)
         try await fixture.waitUntil(seconds: 8) { monitor.host?.filesystems.contains { $0.path == "/data" } == true }

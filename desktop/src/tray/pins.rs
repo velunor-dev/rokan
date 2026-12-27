@@ -36,7 +36,7 @@ pub(crate) fn sample(m: PinMetric, u: Option<&HostUsage>) -> (Option<u16>, bool)
     };
     (n, n.is_some() && l == MonitorLevel::Alert)
 }
-#[cfg(any(windows, test))]
+#[cfg(any(not(target_os = "macos"), test))]
 pub(crate) fn caption(mut text: String, state: PinState, samples: impl IntoIterator<Item = (PinMetric, Option<u16>)>) -> String {
     use std::fmt::Write as _;
     if state != PinState::Live {

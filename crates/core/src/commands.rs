@@ -200,7 +200,7 @@ mod tests {
         let OpenOutcome::RootMissing(orphan) = open() else {
             panic!("expected RootMissing")
         };
-        drop(orphan.reset().unwrap());
+        drop(orphan.reset(None).unwrap());
         let OpenOutcome::Ready(vault) = open() else { panic!("expected Ready") };
         assert!(vault.list_commands().unwrap().is_empty());
     }

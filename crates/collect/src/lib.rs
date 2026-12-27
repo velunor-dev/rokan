@@ -36,7 +36,7 @@ pub use agent::{
     decode_listing, decode_reading, decode_signal_request, decode_signalled, decode_status, encode_history, encode_info, encode_listing, encode_reading,
     encode_signal_request, encode_signalled, encode_status, newer, version,
 };
-pub use disks::{Filesystem, Space, decode_filesystems, df, encode_filesystems, filesystems, mounts};
+pub use disks::{Filesystem, Mount, Space, decode_filesystems, df, encode_filesystems, filesystems, mounts};
 pub use gpu::{Gpu, gpu_readings, gpus};
 pub use info::{Info, InfoDisk, Virtualization, info};
 pub use process::{Listing, PROCESS_SCRIPT, Process, Signal, Signalled, Target, kill_script, listing, signalled, usage};
@@ -754,7 +754,7 @@ mod tests {
             let reading_ = reading(&raw);
             sample(Some(&reading_), &reading_);
             sample(None, &reading_);
-            df(&mounts(input), input);
+            df(&mounts(input).into_iter().map(|mount| mount.path).collect::<Vec<_>>(), input);
             df(&["/".to_owned()], input);
             assert_eq!(df(&[], input), None);
             assert_eq!(sections(input), None);
@@ -808,10 +808,14 @@ mod tests {
             available,
             id,
         };
+        let mount = |path: &str| Mount {
+            path: path.to_owned(),
+            btrfs_device: None,
+        };
         assert_eq!(
             filesystems(vec![
-                ("/".to_owned(), space(u64::MAX, u64::MAX, u64::MAX, u64::MAX, 1)),
-                ("/a".to_owned(), space(2, u64::MAX, 0, 1, 2))
+                (mount("/"), space(u64::MAX, u64::MAX, u64::MAX, u64::MAX, 1)),
+                (mount("/a"), space(2, u64::MAX, 0, 1, 2))
             ]),
             vec![
                 Filesystem {

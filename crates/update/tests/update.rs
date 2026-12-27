@@ -7,7 +7,7 @@ mod server;
 use base64::{Engine, prelude::BASE64_STANDARD as BASE64};
 use rokan_https::Client;
 use rokan_update::*;
-use std::{cell::Cell, fs, time::Duration};
+use std::{cell::Cell, fs, path::Path, time::Duration};
 
 const SAMPLE: &[u8] = include_bytes!("fixtures/sample");
 const SIGNED: &[u8] = include_bytes!("fixtures/appcast.xml");
@@ -111,8 +111,8 @@ fn newest_skips_older_equal_and_too_new_system() {
         it.clone()
     });
     let current = "1.2.0".parse().unwrap();
-    assert!(newest(&items[..2], &current, "10.0.17763").is_none());
-    assert_eq!(newest(&items, &current, "10.0.17763").unwrap().version.to_string(), "1.11.0");
+    assert!(newest(&items[..2], &current, "10.0.17763", None).is_none());
+    assert_eq!(newest(&items, &current, "10.0.17763", None).unwrap().version.to_string(), "1.11.0");
 }
 
 #[test]
@@ -214,51 +214,112 @@ fn release(args: &[&str]) -> Vec<u8> {
     output.stdout
 }
 
+/// Writes the notes and the seed, and gives the options every feed needs.
+fn feed_options(path: &Path) -> Vec<String> {
+    fs::write(path.join("seed"), BASE64.encode(seed())).unwrap();
+    fs::write(path.join("0.1.1.en.md"), "# Changes\n\n- <one> & two\n").unwrap();
+    fs::write(path.join("0.1.1.zh-Hans.md"), "更新\n").unwrap();
+    let path = path.to_str().unwrap();
+    [
+        "appcast",
+        "--version",
+        "0.1.1",
+        "--notes-dir",
+        path,
+        "--minimum-system",
+        "2.35",
+        "--seed",
+        &format!("{path}/seed"),
+    ]
+    .map(String::from)
+    .into()
+}
+
 #[test]
 fn release_cli_appcast_verifies() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path();
-    let seed_path = path.join("seed");
-    fs::write(&seed_path, BASE64.encode(seed())).unwrap();
-    let seed_path = seed_path.to_str().unwrap();
     let url = "https://example.com/setup.exe?a=1&b=2";
-    fs::write(path.join("0.1.1.en.md"), "# Changes\n\n- <one> & two\n").unwrap();
-    fs::write(path.join("0.1.1.zh-Hans.md"), "更新\n").unwrap();
-    let signed = release(&[
-        "appcast",
-        "--version",
-        "0.1.1",
-        "--url",
-        url,
-        "--file",
-        "tests/fixtures/sample",
-        "--notes-dir",
-        path.to_str().unwrap(),
-        "--minimum-system",
-        "10.0.17763",
-        "--seed",
-        seed_path,
-    ]);
+    let options = feed_options(path);
+    let seed_path = options.last().unwrap();
+    let args: Vec<_> = options.iter().map(String::as_str).collect();
+    let signed = release(&[&args[..], &["--url", url, "--file", "tests/fixtures/sample"]].concat());
     let xml = verify_feed(&signed, &key()).unwrap();
     let items = parse_feed(xml).unwrap();
     assert_eq!(items.len(), 1);
     let it = &items[0];
     assert_eq!(it.version.to_string(), "0.1.1");
-    assert_eq!(it.minimum_system.as_deref(), Some("10.0.17763"));
-    assert!(it.published.as_ref().unwrap().ends_with(" +0000"));
+    assert_eq!(it.os, None);
+    assert_eq!(it.minimum_system.as_deref(), Some("2.35"));
     assert_eq!(it.url, url);
     assert_eq!(
         it.notes,
         [("zh-Hans".into(), "更新".into()), ("en".into(), "# Changes\n\n- <one> & two".into())]
     );
     assert_eq!(it.signature, item().signature);
-    assert!(str::from_utf8(xml).unwrap().contains(&sign_file(&seed(), SAMPLE)));
+    let published = it.published.as_ref().unwrap();
+    assert!(published.ends_with(" +0000"));
+    let expected = format!(
+        r#"<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+  <channel>
+    <title>Rokan</title>
+    <item>
+      <title>Rokan 0.1.1</title>
+      <pubDate>{published}</pubDate>
+      <sparkle:version>0.1.1</sparkle:version>
+      <sparkle:minimumSystemVersion>2.35</sparkle:minimumSystemVersion>
+      <description sparkle:format="markdown" xml:lang="zh-Hans">更新</description>
+      <description sparkle:format="markdown" xml:lang="en"># Changes
+
+- &lt;one&gt; &amp; two</description>
+      <enclosure url="https://example.com/setup.exe?a=1&amp;b=2" type="application/octet-stream" {}/>
+    </item>
+  </channel>
+</rss>
+"#,
+        SIGNATURE.trim_end()
+    );
+    assert_eq!(str::from_utf8(xml).unwrap(), expected);
     assert_eq!(release(&["public-key", seed_path]), format!("{}\n", public_key(&seed())).as_bytes());
     assert_eq!(release(&["sign-file", seed_path, "tests/fixtures/sample"]), SIGNATURE.as_bytes());
     let feed = path.join("appcast.xml");
     fs::write(&feed, xml).unwrap();
     release(&["sign-feed", seed_path, feed.to_str().unwrap()]);
     assert_eq!(fs::read(feed).unwrap(), signed);
+}
+
+#[test]
+fn each_architecture_finds_its_own_item() {
+    let dir = tempfile::tempdir().unwrap();
+    let options = feed_options(dir.path());
+    let other = dir.path().join("other");
+    fs::write(&other, "another package").unwrap();
+    let other = other.to_str().unwrap();
+    let args: Vec<_> = options.iter().map(String::as_str).collect();
+    let (x86, arm) = ("https://example.com/x86_64.tar.gz", "https://example.com/aarch64.tar.gz");
+    let first = ["--url", x86, "--file", "tests/fixtures/sample", "--os", "linux-x86_64"];
+    let second = ["--url", arm, "--file", other, "--os", "linux-aarch64"];
+    let signed = release(&[&args[..], &first, &second].concat());
+    let items = parse_feed(verify_feed(&signed, &key()).unwrap()).unwrap();
+    let find = |system, os| newest(&items, &"0.1.0".parse().unwrap(), system, os).map(|it| (it.url.as_str(), it.length));
+    assert_eq!(find("2.35", Some("linux-x86_64")), Some((x86, 21)));
+    assert_eq!(find("2.39", Some("linux-aarch64")), Some((arm, 15)));
+    assert_eq!(find("2.34", Some("linux-aarch64")), None);
+    assert_eq!(find("2.39", Some("linux-riscv64")), None);
+    assert_eq!(find("2.39", None), None);
+    for wrong in [
+        [&first[..4], &second].concat(),
+        [&first[..], &second[..4]].concat(),
+        [&first[..], &["--os", "extra"]].concat(),
+        vec![],
+    ] {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_rokan-release"))
+            .args([&args[..], &wrong].concat())
+            .output()
+            .unwrap();
+        assert!(!output.status.success() && output.stdout.is_empty(), "{wrong:?}");
+    }
 }
 
 #[test]

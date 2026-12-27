@@ -377,14 +377,11 @@ impl Bench {
     }
 
     pub fn default_dir(&self, connection: String) -> String {
-        if Uuid::parse_str(&connection) == Ok(LOCAL) {
-            if cfg!(windows) {
-                r"~\AppData\Local\Rokan\bench"
-            } else {
-                "~/Library/Caches/Rokan/bench"
-            }
-        } else {
-            "~/.cache/rokan-bench"
+        let local = Uuid::parse_str(&connection) == Ok(LOCAL);
+        match std::env::consts::OS {
+            "windows" if local => r"~\AppData\Local\Rokan\bench",
+            "macos" if local => "~/Library/Caches/Rokan/bench",
+            _ => "~/.cache/rokan-bench",
         }
         .into()
     }

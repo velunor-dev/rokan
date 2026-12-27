@@ -333,7 +333,7 @@ impl Vault {
             let message = down.then(|| t("ui-security-auto-lock-unavailable"));
             let error = self.error.as_deref().filter(|_| self.sheet.is_none() && self.lock_setting == Some(title));
             let error = error.or(message.as_deref());
-            super::controls::row(anchor(title), title, hint, error, theme).when(error.is_some(), |d| d.debug_selector(move || format!("{title}-error")))
+            super::controls::row(anchor(title), title, hint, error, theme)
         };
         let group = |title, rows: Vec<Div>| super::controls::group(anchor(title), title, rows, w, theme);
         let mut password = line(
@@ -341,7 +341,9 @@ impl Vault {
             if lock.password_unknown {
                 lock.password_note.clone()
             } else {
-                Some(t(if lock.password {
+                Some(t(if lock.password_only {
+                    "ui-security-password-kept"
+                } else if lock.password {
                     "ui-security-password-on"
                 } else {
                     "ui-security-password-off"
@@ -355,10 +357,12 @@ impl Vault {
                         self.opener(Sheet::Change, "security-password-change", "ui-security-password-change", cx)
                             .build(theme),
                     )
-                    .child(
-                        self.opener(Sheet::Remove, "security-password-remove", "ui-security-password-remove", cx)
-                            .build(theme),
-                    )
+                    .when(!lock.password_only, |row| {
+                        row.child(
+                            self.opener(Sheet::Remove, "security-password-remove", "ui-security-password-remove", cx)
+                                .build(theme),
+                        )
+                    })
             } else {
                 password.child(self.opener(Sheet::Set, "security-password-set", "ui-security-password-set", cx).build(theme))
             };
@@ -557,7 +561,11 @@ impl Vault {
         form_dialog(
             t(title),
             None,
-            scroll("vault-form", div().max_h(w.viewport_size().height * 0.62).child(fields), ScrollAxis::Vertical),
+            scroll(
+                "vault-form",
+                div().max_h(crate::frame::inner_size(w).height * 0.62).child(fields),
+                ScrollAxis::Vertical,
+            ),
             actions,
             theme,
             cx.listener(move |s, ok: &bool, w, cx| {
@@ -800,6 +808,27 @@ pub(super) mod tests {
                 }
             });
             assert_eq!(store.read_with(cx, |s, _| s.core().state().lock.password), sheet != Sheet::Remove);
+        }
+        shutdown(&store, cx);
+    }
+    #[gpui_kit::test]
+    fn the_password_stays_where_it_protects_the_key(cx: &mut TestAppContext) {
+        use gpui_kit::test::TestWindowExt;
+        let (store, _, cx) = setup(cx, Page::Security);
+        let core = store.read_with(cx, |s, _| s.core().clone());
+        for only in [false, true] {
+            if only {
+                core.mock_password_only();
+            }
+            futures::executor::block_on(core.set_password(only.then(|| "p".into()), "p".into())).unwrap();
+            wait_until(cx, |cx| {
+                store.read_with(cx, |s, _| s.boot().lock.password && s.boot().lock.password_only == only)
+            });
+            draw(cx);
+            cx.update(|w, _| {
+                assert!(w.try_find("security-password-change").is_some());
+                assert_eq!(w.try_find("security-password-remove").is_none(), only);
+            });
         }
         shutdown(&store, cx);
     }

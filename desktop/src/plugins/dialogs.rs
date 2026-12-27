@@ -81,11 +81,11 @@ fn build(key: &Key, store: &Entity<PluginsStore>, w: &mut Window, cx: &mut App) 
 }
 
 pub(crate) fn sheet_width(w: &Window, t: &Theme, target: f32) -> f32 {
-    (target * t.metrics.scale).min(f32::from(w.viewport_size().width) - 2. * t.metrics.spacing[3])
+    (target * t.metrics.scale).min(f32::from(crate::frame::inner_size(w).width) - 2. * t.metrics.spacing[3])
 }
 
 pub(crate) fn sheet_height(w: &Window, t: &Theme) -> f32 {
-    f32::from(w.viewport_size().height) - t.metrics.spacing[4] * 4.
+    f32::from(crate::frame::inner_size(w).height) - t.metrics.spacing[4] * 4.
 }
 
 pub(crate) fn refusal(title: &str, message: &str, raw: Option<&String>, action: String, w: &Window, theme: &Theme) -> ui::ConfirmDialog {

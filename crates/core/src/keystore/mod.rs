@@ -12,14 +12,26 @@
 //! As with macOS replacement, two processes with different data directories can both
 //! pass the check and the later write wins. Use a system-wide lock for multiple instances.
 
+mod file;
+#[cfg(target_os = "linux")]
+mod secret_service;
+
 use std::fmt;
 use std::sync::{Mutex, MutexGuard, PoisonError};
+
+pub use file::FileKeyStore;
+#[cfg(target_os = "linux")]
+pub use secret_service::{SystemKeyStore, secret_service_present};
 
 pub trait KeyStore: Send + Sync {
     fn load(&self) -> Result<Option<Vec<u8>>, KeyStoreError>;
     fn create(&self, bytes: &[u8]) -> Result<(), KeyStoreError>;
     fn replace(&self, expected: &[u8], bytes: &[u8]) -> Result<(), KeyStoreError>;
     fn delete(&self) -> Result<(), KeyStoreError>;
+    /// Whether the root may only be stored behind a password.
+    fn password_only(&self) -> bool {
+        false
+    }
 }
 
 #[derive(Debug, PartialEq, Eq, Clone)]
@@ -278,7 +290,6 @@ mod windows {
     }
 }
 
-#[cfg(any(target_os = "macos", windows))]
 static REPLACE: Mutex<()> = Mutex::new(());
 #[cfg(target_os = "macos")]
 const ERR_SEC_DUPLICATE_ITEM: i32 = -25299;
@@ -367,6 +378,38 @@ fn map_error(err: keyring_core::Error) -> KeyStoreError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::vault::kdf::RootKey;
+    use crate::vault::password::TEST_PARAMS;
+    use crate::vault::slots::SlotList;
+
+    pub(super) fn sealed(password: &[u8]) -> Vec<u8> {
+        let list = SlotList::new_password(uuid::Uuid::from_u128(1), &RootKey::from_bytes([1; 32]), password, TEST_PARAMS).unwrap();
+        list.encode().unwrap().to_vec()
+    }
+
+    pub(super) fn follows_the_contract(store: &dyn KeyStore) {
+        let (first, second) = (sealed(b"first"), sealed(b"second"));
+        assert_eq!(store.load(), Ok(None));
+        assert_eq!(store.replace(&first, &second), Err(KeyStoreError::Changed));
+        assert_eq!(store.load(), Ok(None));
+        store.create(&first).unwrap();
+        assert_eq!(store.create(&second), Err(KeyStoreError::Exists));
+        assert_eq!(store.load().unwrap().as_ref(), Some(&first));
+        assert_eq!(store.replace(&second, &first), Err(KeyStoreError::Changed));
+        assert_eq!(store.load().unwrap().as_ref(), Some(&first));
+        store.replace(&first, &second).unwrap();
+        assert_eq!(store.load().unwrap().as_ref(), Some(&second));
+        store.delete().unwrap();
+        store.delete().unwrap();
+        assert_eq!(store.load(), Ok(None));
+        store.create(&first).unwrap();
+        store.delete().unwrap();
+    }
+
+    #[test]
+    fn memory_store_follows_the_keystore_contract() {
+        follows_the_contract(&MemoryKeyStore::new());
+    }
 
     #[test]
     fn status_names_per_platform() {

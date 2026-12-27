@@ -904,7 +904,7 @@ impl Render for HostsView {
             .dock
             .as_ref()
             .and_then(|d| d.upgrade())
-            .map_or_else(|| f32::from(w.viewport_size().width), |d| d.read(cx).center_width(w, cx));
+            .map_or_else(|| f32::from(crate::frame::inner_size(w).width), |d| d.read(cx).center_width(w, cx));
         self.width = width;
         let rows = !matches!(s.hosts().content, Content::Loading | Content::Empty | Content::NoMatch);
         let mode = if rows && !s.overview.read(cx).batch.active() {
@@ -1030,9 +1030,8 @@ impl Render for HostsView {
                     .into_any_element()
             }
         };
-        root.child(content).when(self.chooser || popup.opacity > 0., |e| {
-            e.child(self.chooser(theme, popup, w.viewport_size().height, cx))
-        })
+        root.child(content)
+            .when(self.chooser || popup.opacity > 0., |e| e.child(self.chooser(theme, popup, w, cx)))
     }
 }
 #[cfg(test)]

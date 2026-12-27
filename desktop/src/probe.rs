@@ -236,6 +236,36 @@ fn usage() -> Outcome<Usage> {
     })
 }
 
+/// The memory counted is what only this process holds, as on the other systems.
+#[cfg(target_os = "linux")]
+fn usage() -> Outcome<Usage> {
+    let mut times: libc::rusage = unsafe { std::mem::zeroed() };
+    let rollup = std::fs::read_to_string("/proc/self/smaps_rollup").unwrap_or_default();
+    let private: Vec<u64> = ["Private_Clean:", "Private_Dirty:"]
+        .iter()
+        .filter_map(|name| {
+            rollup
+                .lines()
+                .find_map(|line| line.strip_prefix(name))?
+                .trim()
+                .strip_suffix(" kB")?
+                .parse()
+                .ok()
+        })
+        .collect();
+    if unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut times) } != 0 || private.len() != 2 {
+        return Err("reading the process's resource usage failed".into());
+    }
+    let seconds = |time: libc::timeval| time.tv_sec as f64 + time.tv_usec as f64 / 1e6;
+    Ok(Usage {
+        at: Instant::now(),
+        cpu: seconds(times.ru_utime) + seconds(times.ru_stime),
+        idle_wakeups: 0,
+        interrupt_wakeups: 0,
+        footprint: private.iter().sum::<u64>() * 1024,
+    })
+}
+
 #[cfg(windows)]
 fn usage() -> Outcome<Usage> {
     use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX};
@@ -325,8 +355,11 @@ pub fn start(mode: PerfMode, screen: &'static str, store: Entity<Store>, shell: 
 
 fn hide_idle(w: &mut Window, cx: &mut App) {
     crate::shell::hide(w, cx);
-    #[cfg(all(not(windows), not(test)))]
+    #[cfg(all(target_os = "macos", not(test)))]
     cx.hide();
+    // Hiding the app does nothing on Linux.
+    #[cfg(all(target_os = "linux", not(test)))]
+    w.minimize_window();
 }
 
 fn idle_hidden(w: &Window, store: &Store) -> bool {
@@ -734,7 +767,7 @@ impl Probe {
     }
 
     async fn hosts_scroll(&mut self) -> Outcome {
-        self.on(|window, _| window.resize(size(px(1440.0), px(900.0))))?;
+        self.on(|window, _| window.resize(crate::frame::outer_size(1440., 900.)))?;
         let store = self.store.clone();
         let shell = self.shell.clone();
         self.until("the host list", 30.0, move |_, cx| {
@@ -809,7 +842,7 @@ impl Probe {
         Self::seed_files(&self.core, COUNT).await?;
         let (store, shell) = (self.store.clone(), self.shell.clone());
         let files = self.on(|w, cx| {
-            w.resize(size(px(1440.), px(900.)));
+            w.resize(crate::frame::outer_size(1440., 900.));
             shell.update(cx, |s, cx| s.show(Some(AppPage::Terminal), w, cx));
             store.read(cx).features.files.clone()
         })?;

@@ -221,15 +221,19 @@ impl<C: Center> Poster<C> {
         }
     }
 }
-#[cfg(windows)]
+#[cfg(not(target_os = "macos"))]
 pub(crate) use native::{clear, install};
 
-#[cfg(windows)]
+#[cfg(not(target_os = "macos"))]
 mod native {
     use super::*;
-    use crate::{bridge::Store, os::toast::Toasts};
+    #[cfg(target_os = "linux")]
+    use crate::os::notifications::Toasts;
+    #[cfg(windows)]
+    use crate::os::toast::Toasts;
+    use crate::{bridge::Store, main_window};
     use futures::{StreamExt as _, channel::mpsc};
-    use gpui_kit::{AnyWindowHandle, App, Entity};
+    use gpui_kit::{App, Entity};
     use rokan_app::app::AppPage;
 
     impl gpui_kit::Global for Poster<Toasts> {}
@@ -240,24 +244,26 @@ mod native {
         }
     }
 
-    pub(crate) fn install(main: AnyWindowHandle, store: &Entity<Store>, cx: &mut App) {
+    pub(crate) fn install(store: &Entity<Store>, cx: &mut App) {
         let (tx, mut rx) = mpsc::unbounded();
-        let mut poster = Poster::new(store.read(cx).core().clone(), Toasts::new(tx));
+        #[cfg(windows)]
+        let toasts = Toasts::new(tx);
+        #[cfg(target_os = "linux")]
+        let toasts = Toasts::new(tx, cx);
+        let mut poster = Poster::new(store.read(cx).core().clone(), toasts);
         poster.clear();
         cx.set_global(poster);
         let update = move |store: Entity<Store>, models: &Models, cx: &mut App| {
             let shown = models.0.contains(&ModelId::Transfers)
                 && store.read(cx).boot().page == AppPage::Transfers
-                && main.update(cx, |_, w, _| w.is_window_active() && w.visibility().is_visible()).unwrap_or(false);
+                && main_window::current(cx).is_some_and(|main| main.update(cx, |_, w, _| w.is_window_active() && w.visibility().is_visible()).unwrap_or(false));
             cx.global_mut::<Poster<Toasts>>().update(models, shown);
         };
         update(store.clone(), &Models(SOURCES.map(|(model, _)| model).into()), cx);
         cx.subscribe(store, update).detach();
         cx.spawn(async move |cx| {
             while let Some(id) = rx.next().await {
-                let _ = main.update(cx, |_, w, cx| {
-                    cx.global_mut::<Poster<Toasts>>().route(&id).open(w, cx);
-                });
+                cx.update(|cx| main_window::with(cx, move |w, cx| cx.global_mut::<Poster<Toasts>>().route(&id).open(w, cx)));
             }
         })
         .detach();

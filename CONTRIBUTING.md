@@ -43,6 +43,8 @@ cargo build --release --manifest-path desktop/Cargo.toml
 
 `desktop/scripts/package.ps1` packages releases: it needs the update signing key, the agent binaries, the release notes and Python.
 
+The same workspace is the Linux app. On Debian and Ubuntu it needs `libfontconfig-dev` and `libxkbcommon-x11-dev` to build. `desktop/scripts/package-linux.sh` packages built binaries, and `desktop/scripts/tests/package-linux.sh` tries the packages in containers.
+
 ## Before submitting
 
 Use the same pinned Rust toolchain in your shell and under `mise exec`. Install the two additional Cargo tools used by the repository checks.

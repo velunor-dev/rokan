@@ -49,8 +49,8 @@ use std::task::Poll;
 use std::time::{Duration, Instant};
 
 use rokan_collect::{
-    COMMAND, Filesystem, GPU_SCRIPT, INFO_SCRIPT, Info, Listing, PROC_FILES, PROCESS_SCRIPT, Past, Raw, Reading, Request, SYSTEM_SCRIPT, Signal, Signalled,
-    Space, System, Target, decode_filesystems, decode_history, decode_info, decode_listing, decode_reading, decode_signalled, df, disk_script,
+    COMMAND, Filesystem, GPU_SCRIPT, INFO_SCRIPT, Info, Listing, Mount, PROC_FILES, PROCESS_SCRIPT, Past, Raw, Reading, Request, SYSTEM_SCRIPT, Signal,
+    Signalled, Space, System, Target, decode_filesystems, decode_history, decode_info, decode_listing, decode_reading, decode_signalled, df, disk_script,
     encode_signal_request, filesystems, gpu_readings, info, kill_script, listing, mounts, reading, script, sections, sh_input, signalled, system,
 };
 use rokan_ssh::channel::{ChannelError, ChannelEvent, ChannelOwner, SessionChannel};
@@ -539,13 +539,13 @@ impl Bound {
         let Some(table) = present(sftp.read_all(&format!("{}/mounts", self.proc), LIMIT).await)? else {
             return Ok(None);
         };
-        let paths = local(&String::from_utf8_lossy(&table));
-        let answers = join_all(paths.iter().map(|path| sftp.statvfs(path))).await;
+        let mounts = local(&String::from_utf8_lossy(&table));
+        let answers = join_all(mounts.iter().map(|mount| sftp.statvfs(&mount.path))).await;
         if answers.iter().any(|space| matches!(space, Err(SftpError::Timeout))) {
             return Err(CollectError::Sftp(SftpError::Timeout));
         }
         let mut spaces = Vec::new();
-        for (path, space) in paths.into_iter().zip(answers) {
+        for (mount, space) in mounts.into_iter().zip(answers) {
             if let Some(space) = present(space)? {
                 let space = Space {
                     fragment: space.fragment,
@@ -554,7 +554,7 @@ impl Bound {
                     available: space.available,
                     id: space.id,
                 };
-                spaces.push((path, space));
+                spaces.push((mount, space));
             }
         }
         Ok(Some(filesystems(spaces)))
@@ -677,10 +677,11 @@ fn refused(error: CollectError) -> CollectError {
 
 fn capacity(output: &str) -> Option<Vec<Filesystem>> {
     let found = sections(output)?;
-    df(&local(found.mounts?), found.df?)
+    let paths: Vec<String> = local(found.mounts?).into_iter().map(|mount| mount.path).collect();
+    df(&paths, found.df?)
 }
 
-fn local(table: &str) -> Vec<String> {
+fn local(table: &str) -> Vec<Mount> {
     mounts(table).into_iter().take(MOUNTS).collect()
 }
 

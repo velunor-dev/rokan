@@ -1,8 +1,8 @@
 # Checks for pull requests. scripts/check.sh on a Mac runs all of them and more; the jobs here split its steps over
 # hosted runners and leave out what needs a display or a quiet machine: the interface tests (package-tests, hosted-tests,
 # smoke and the tests of desktop/), perf-build and the benchmark tests, and also the e2e tests. The Linux tests want zsh,
-# which the runner lacks. The Windows job type-checks the desktop app where it runs and tests its installer, which no
-# step of scripts/check.sh does; release.yml links it.
+# which the runner lacks. The Desktop jobs on Linux and macOS lint the desktop app without its tests. The Windows job
+# type-checks it where it runs and tests its installer, which no step of scripts/check.sh does; release.yml links it.
 # With debug information the tests need more memory and disk than a runner has.
 # macos-latest still has an older Xcode, whose compiler can warn where Xcode 27 does not, and warnings are errors.
 # Forks get no secrets, and nothing here needs any.
@@ -38,6 +38,8 @@ jobs:
             steps: script-tests,vendor,engine-isolation,code-rules,list-separator,fmt,workspace-clippy,windows-agent-clippy,app-clippy,swift-clippy,app-check,ffi-layout,cargo-deny,cargo-audit
           - name: Tests
             steps: workspace-tests,plugin-contract,app-tests
+          - name: Desktop
+            steps: desktop
     name: ${{ matrix.name }} (Linux)
     runs-on: ubuntu-24.04
     steps:
@@ -47,10 +49,13 @@ jobs:
       - run: rustup toolchain install
       - run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends mingw-w64 zsh
+          sudo apt-get install -y --no-install-recommends mingw-w64 zsh libfontconfig-dev libxkbcommon-x11-dev
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ matrix.name }}
+          workspaces: |
+            .
+            desktop
           cache-on-failure: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - if: matrix.name == 'Lint'

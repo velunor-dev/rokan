@@ -149,7 +149,7 @@ impl Server {
         Arc::new(Server {
             users: layout.users(),
             program: Mutex::new(layout.program()),
-            source: source::Source::new(manager.proc.clone(), manager.limits.clone()),
+            source: source::open(manager.proc.clone(), manager.limits.clone()),
             manager,
             ring,
             limits,
@@ -625,7 +625,7 @@ pub(crate) mod tests {
             path: root.into(),
             ..Default::default()
         };
-        Arc::get_mut(&mut server).unwrap().source = source::Source::new(root.join("proc"), limits);
+        Arc::get_mut(&mut server).unwrap().source = source::open(root.join("proc"), limits);
         server
     }
 

@@ -3,7 +3,7 @@
 //! The Windows icon owns the last raster. Keep its key per slot, not an unbounded
 //! collection of combinations of live values.
 use rokan_app::pins::PinStyle;
-#[cfg(any(windows, test))]
+#[cfg(any(not(target_os = "macos"), test))]
 use rokan_app::tray::TrayIcon;
 use std::fmt::Write as _;
 
@@ -11,7 +11,7 @@ pub(crate) const SIDE: f32 = 18.;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Image {
-    #[cfg(any(windows, test))]
+    #[cfg(any(not(target_os = "macos"), test))]
     Main(TrayIcon),
     Pin {
         style: PinStyle,
@@ -71,7 +71,7 @@ impl Image {
         let ink = if light { "black" } else { "white" };
         let mut svg = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{side}" height="{side}" viewBox="0 0 {SIDE} {SIDE}">"#);
         match self {
-            #[cfg(any(windows, test))]
+            #[cfg(any(not(target_os = "macos"), test))]
             Self::Main(state) => {
                 let glyph = if state == TrayIcon::Locked {
                     "M6.25 7.5V6.5C6.25 4 9.75 4 9.75 6.5V7.5"
@@ -154,8 +154,8 @@ impl Image {
         svg
     }
 
-    #[cfg(any(windows, test))]
-    fn pixels(self, size: u32, light: bool) -> Vec<u8> {
+    #[cfg(any(not(target_os = "macos"), test))]
+    pub fn pixels(self, size: u32, light: bool) -> Vec<u8> {
         let tree = resvg::usvg::Tree::from_str(&self.svg(light, size as f32), &Default::default()).unwrap();
         let mut pixmap = resvg::tiny_skia::Pixmap::new(size, size).unwrap();
         resvg::render(&tree, Default::default(), &mut pixmap.as_mut());

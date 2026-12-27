@@ -27,7 +27,7 @@ use crate::{
     top_bar::TopBar,
     ui,
 };
-use gpui_kit::{AnyView, Context, Entity, FocusHandle, Focusable as _, Window, base, div, prelude::*, px};
+use gpui_kit::{AnyView, Context, Entity, FocusHandle, Focusable as _, Task, Window, base, div, prelude::*, px};
 use rokan_app::{
     app::{AppError, AppPage, BootScreen, ModelId},
     i18n::t,
@@ -73,23 +73,64 @@ fn closing(importing: bool, pending: bool, busy: bool) -> Close {
 }
 
 pub(crate) fn close(w: &mut Window, cx: &mut gpui_kit::App) {
-    #[cfg(windows)]
-    let available = crate::os::tray::available(cx);
-    #[cfg(not(windows))]
-    let available = false;
-    close_with_tray(available, w, cx);
+    close_after(false, w, cx);
 }
 
+#[cfg(test)]
+struct TestTray(bool);
+#[cfg(test)]
+impl gpui_kit::Global for TestTray {}
+#[cfg(test)]
+pub(crate) fn set_tray(available: bool, cx: &mut gpui_kit::App) {
+    cx.set_global(TestTray(available))
+}
+#[cfg(test)]
 pub(crate) fn close_with_tray(available: bool, w: &mut Window, cx: &mut gpui_kit::App) {
+    set_tray(available, cx);
+    close(w, cx)
+}
+
+fn tray_available(_cx: &gpui_kit::App) -> bool {
+    #[cfg(test)]
+    if let Some(tray) = _cx.try_global::<TestTray>() {
+        return tray.0;
+    }
+    #[cfg(not(target_os = "macos"))]
+    return crate::os::tray::available(_cx);
+    #[cfg(target_os = "macos")]
+    false
+}
+
+/// The tray and the work may change while a question is up, so each answer starts over. `discard` is the yes to drop drafts.
+#[cfg_attr(windows, allow(clippy::only_used_in_recursion, reason = "a hidden window keeps its drafts there"))]
+fn close_after(discard: bool, w: &mut Window, cx: &mut gpui_kit::App) {
     let Some(root) = crate::sheet::root(w, cx) else { return };
     let core = root.read(cx).store.read(cx).core().clone();
     let tray = core.tray().state();
-    let hides = tray.busy && available;
+    let hides = tray.busy && tray_available(cx);
     let writing = crate::latency::writing(&core) || crate::tunnels::running(&core);
     match closing(core.import().busy() || hides && writing, tray.quit_pending, hides) {
         Close::Refuse => {}
-        _ if crate::sheet::unsaved(std::rc::Rc::new(move |w, cx| close_with_tray(available, w, cx)), w, cx) => {}
+        _ if crate::sheet::unsaved(std::rc::Rc::new(move |w, cx| close_after(discard, w, cx)), w, cx) => {}
         Close::Quit => crate::quit::request(w, cx),
+        #[cfg(not(windows))]
+        Close::Hide if crate::main_window::leaves(cx) => {
+            let s = root.read(cx);
+            let draft = s.store.read(cx).features.manage.read(cx).has_editor() || s.settings.read(cx).unsaved_command(cx);
+            if discard || !draft {
+                crate::sheet::decline(w, cx);
+                hide(w, cx);
+                crate::main_window::leave(w, cx)
+            } else if !crate::sheet::asking(w, cx) {
+                let question = |_: &_| ui::confirm_dialog(t("ui-discard-confirm"), "", t("ui-discard"), false);
+                let answer = |yes, w: &mut Window, cx: &mut gpui_kit::App| {
+                    if yes {
+                        w.defer(cx, |w, cx| close_after(true, w, cx))
+                    }
+                };
+                crate::sheet::ask(question, |_| true, answer, w, cx)
+            }
+        }
         Close::Hide => hide(w, cx),
     }
 }
@@ -117,23 +158,28 @@ pub(crate) fn hide(w: &mut Window, cx: &mut gpui_kit::App) {
     crate::os::tray::show(w, false);
 }
 
-pub(crate) fn font() -> gpui_kit::Font {
+fn font() -> gpui_kit::Font {
     #[cfg(windows)]
     return gpui_kit::Font {
         fallbacks: Some(gpui_kit::FontFallbacks::from_fonts(vec!["Microsoft YaHei UI".into()])),
         ..gpui_kit::font("Segoe UI")
     };
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    return gpui_kit::Font {
+        fallbacks: Some(gpui_kit::FontFallbacks::from_fonts(crate::os::han_fonts(&rokan_app::i18n::current()))),
+        ..crate::os::ui_font().map_or_else(Default::default, gpui_kit::font)
+    };
+    #[cfg(target_os = "macos")]
     gpui_kit::Font::default()
 }
 
-pub(crate) fn frame(font: &gpui_kit::Font, store: &Store) -> gpui_kit::Div {
+pub(crate) fn frame(store: &Store) -> gpui_kit::Div {
     let theme = store.theme();
     div()
         .size_full()
         .flex()
         .flex_col()
-        .font(font.clone())
+        .font(font())
         .when(!store.settings().ui_font.is_empty(), |root| root.font_family(store.settings().ui_font.clone()))
         .bg(theme.color(ThemeColorName::Background))
         .text_color(theme.color(ThemeColorName::Text))
@@ -142,13 +188,39 @@ pub(crate) fn frame(font: &gpui_kit::Font, store: &Store) -> gpui_kit::Div {
         .child(ui::presses())
 }
 
+/// Keys and the watch on Tab belong to the app, not to a window.
+fn bind(cx: &mut gpui_kit::App) {
+    cx.bind_keys(
+        [
+            ("enter", "CommandBar > Input"),
+            ("shift-enter", "CommandBar > Input"),
+            ("escape", "CommandBar > Input"),
+            ("up", "CommandHistory > CommandBar > Input"),
+            ("down", "CommandHistory > CommandBar > Input"),
+            // The root moves the focus with Tab and copies with Ctrl+C; both belong to the shell here.
+            ("tab", "Terminal"),
+            ("shift-tab", "Terminal"),
+            ("ctrl-c", "Terminal"),
+        ]
+        .map(|(key, context)| gpui_kit::KeyBinding::new(key, gpui_kit::NoAction, Some(context))),
+    );
+    ui::leave_on_tab("CommandBar > Input", cx);
+    ui::leave_on_tab("TextArea > Input", cx);
+    cx.bind_keys([gpui_kit::KeyBinding::new(
+        "alt-enter",
+        base::input::Enter { secondary: false, shift: true },
+        Some("CommandBar > Input"),
+    )]);
+    cx.bind_keys(["enter", "shift-enter", "escape"].map(|key| gpui_kit::KeyBinding::new(key, gpui_kit::NoAction, Some("TerminalSearch > Input"))));
+    ui::track(cx)
+}
+
 type Ready = Box<dyn FnOnce(&'static str, &mut Window, &mut gpui_kit::App)>;
 pub struct Shell {
     pub(crate) store: Entity<Store>,
     hosts: Entity<HostsView>,
     prompts: Entity<crate::prompts::Prompts>,
     gallery: Option<Entity<Gallery>>,
-    font: gpui_kit::Font,
     focus: FocusHandle,
     pub(crate) terminal_page: Entity<TerminalPage>,
     terminal: Option<Entity<TerminalView>>,
@@ -180,6 +252,7 @@ pub struct Shell {
     pub(crate) backup_error: Option<(String, ui::SheetLife)>,
     zoom_error: Option<String>,
     starting: bool,
+    starting_timer: Option<Task<()>>,
     ready: Option<Ready>,
     pub(crate) tooltip: bool,
     tray_panel: Option<Entity<crate::tray::Panel>>,
@@ -188,28 +261,10 @@ pub struct Shell {
 }
 impl Shell {
     pub fn new(store: Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        cx.bind_keys(
-            [
-                ("enter", "CommandBar > Input"),
-                ("shift-enter", "CommandBar > Input"),
-                ("escape", "CommandBar > Input"),
-                ("up", "CommandHistory > CommandBar > Input"),
-                ("down", "CommandHistory > CommandBar > Input"),
-                // The root moves the focus with Tab and copies with Ctrl+C; both belong to the shell here.
-                ("tab", "Terminal"),
-                ("shift-tab", "Terminal"),
-                ("ctrl-c", "Terminal"),
-            ]
-            .map(|(key, context)| gpui_kit::KeyBinding::new(key, gpui_kit::NoAction, Some(context))),
-        );
-        ui::leave_on_tab("CommandBar > Input", cx);
-        ui::leave_on_tab("TextArea > Input", cx);
-        cx.bind_keys([gpui_kit::KeyBinding::new(
-            "alt-enter",
-            base::input::Enter { secondary: false, shift: true },
-            Some("CommandBar > Input"),
-        )]);
-        cx.bind_keys(["enter", "shift-enter", "escape"].map(|key| gpui_kit::KeyBinding::new(key, gpui_kit::NoAction, Some("TerminalSearch > Input"))));
+        let left = crate::main_window::adopt(window, cx);
+        if left.is_none() {
+            bind(cx)
+        }
         #[cfg(windows)]
         {
             let settings = store.read(cx).core().settings();
@@ -273,8 +328,7 @@ impl Shell {
         })
         .detach();
         cx.observe(&store.read(cx).features.cloud.clone(), |_, _, cx| cx.notify()).detach();
-        let settings = cx.new(|_| crate::settings::SettingsView::new(store.clone()));
-        settings.update(cx, |s, cx| s.observe_tray(cx));
+        let settings = crate::main_window::settings(cx).unwrap_or_else(|| crate::settings::SettingsView::build(&store, cx));
         let owner = cx.entity().downgrade();
         let top = cx.new(|cx| TopBar::new(owner, store.clone(), settings.clone(), window, cx));
         crate::editor::watch(&store, window, cx);
@@ -295,13 +349,19 @@ impl Shell {
             })
         })
         .detach();
+        crate::frame::follow(window, cx);
         cx.observe_window_activation(window, |s, w, cx| {
             s.style_base(w, cx);
             s.sync_terminal(w, cx);
             cx.notify()
         })
         .detach();
-        store.update(cx, |s, cx| s.set_visible(window.visibility().is_visible(), cx));
+        store.update(cx, |s, cx| {
+            s.set_visible(window.visibility().is_visible(), cx);
+            if left.is_some() {
+                cx.notify() // the feature stores are new and take the hosts from it
+            }
+        });
         cx.observe_window_visibility(window, |s, _, w, cx| {
             s.store.update(cx, |s, cx| s.set_visible(w.visibility().is_visible(), cx));
             let held = s.dock().is_some_and(|dock| dock.read(cx).holds_focus(w, cx));
@@ -314,26 +374,7 @@ impl Shell {
         .detach();
         let desktops = store.read(cx).pulse(ModelId::Desktops).clone();
         cx.observe_in(&desktops, window, |s, _, w, cx| s.tell_failure(w, cx)).detach();
-        let weak = store.downgrade();
-        cx.on_system_wake(move |cx| {
-            if let Some(s) = weak.upgrade() {
-                s.read(cx).core().sessions().system_woke();
-                s.read(cx).core().pins().system_woke()
-            }
-        })
-        .detach();
-        cx.spawn(async move |weak, cx| {
-            cx.background_executor().timer(Duration::from_millis(300)).await;
-            let _ = weak.update(cx, |s, cx| {
-                if s.screen == BootScreen::Starting {
-                    s.starting = true;
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
         let mut shell = Self {
-            font: font(),
             status: cx.new(|cx| StatusBar::new(store.clone(), cx)),
             prompts: cx.new(|cx| crate::prompts::Prompts::new(store.clone(), cx)),
             toast: cx.new(|cx| ui::Toast::new(store.clone(), cx)),
@@ -362,7 +403,7 @@ impl Shell {
             lock_epoch: 0,
             screen: BootScreen::Starting,
             screen_view: None,
-            tabs: 0,
+            tabs: left.map_or(0, |left| left.tabs),
             table: vec![],
             motion: None,
             scrollbars: None,
@@ -370,14 +411,24 @@ impl Shell {
             backup_error: None,
             zoom_error: None,
             starting: false,
+            starting_timer: Some(Self::time_start(cx)),
             ready: None,
             tooltip: false,
             tray_panel: None,
             importer: None,
         };
-        ui::track(cx);
         shell.sync(window, cx);
         shell
+    }
+    /// "Starting" shows only when it takes long enough to notice.
+    fn time_start(cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |weak, cx| {
+            cx.background_executor().timer(Duration::from_millis(300)).await;
+            let _ = weak.update(cx, |s, cx| {
+                s.starting = true;
+                cx.notify();
+            });
+        })
     }
     fn sync(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let s = self.store.read(cx);
@@ -408,14 +459,8 @@ impl Shell {
         }
         if self.motion != Some(motion) {
             self.motion = Some(motion);
-            base::set_reduce_motion_preference(
-                match motion {
-                    ReduceMotion::System => base::ReduceMotionPreference::System,
-                    pref if rokan_app::settings::effective_motion(pref, false) => base::ReduceMotionPreference::Reduce,
-                    _ => base::ReduceMotionPreference::Allow,
-                },
-                cx,
-            )
+            let software = w.gpu_specs().is_some_and(|gpu| gpu.is_software_emulated);
+            base::set_reduce_motion_preference(ui::motion::preference(motion, software), cx)
         }
         self.style_base(w, cx);
         let changed = self.screen != screen;
@@ -439,10 +484,13 @@ impl Shell {
             self.screen_view = match screen {
                 BootScreen::Welcome => Some(cx.new(|cx| crate::welcome::WelcomeView::new(self.store.clone(), cx)).into()),
                 BootScreen::Locked => Some(cx.new(|cx| crate::lock::LockView::new(self.store.clone(), w, cx)).into()),
-                BootScreen::Problem(_) => Some(cx.new(|_| crate::boot::BootView(self.store.clone())).into()),
+                BootScreen::SetPassword => Some(cx.new(|cx| crate::lock::CreateView::new(self.store.clone(), w, cx)).into()),
+                BootScreen::Problem(_) | BootScreen::KeyStoreWaiting => Some(cx.new(|_| crate::boot::BootView(self.store.clone())).into()),
                 _ => None,
             };
             self.screen = screen;
+            self.starting = false;
+            self.starting_timer = (self.screen == BootScreen::Starting).then(|| Self::time_start(cx));
         }
         if changed && self.screen == BootScreen::Locked {
             self.store.read(cx).overview.clone().update(cx, |s, cx| s.reset(cx));
@@ -471,7 +519,7 @@ impl Shell {
             }
         } else if changed {
             self.sync_terminal(w, cx);
-            if self.screen != BootScreen::Locked && !self.covered(w, cx) {
+            if !matches!(self.screen, BootScreen::Locked | BootScreen::SetPassword) && !self.covered(w, cx) {
                 self.focus.focus(w, cx)
             }
         }
@@ -500,7 +548,7 @@ impl Shell {
     }
 
     pub(crate) fn panel(&mut self, id: Option<String>, w: &mut Window, cx: &mut Context<Self>) {
-        self.tray_panel = Some(cx.new(|cx| crate::tray::Panel::new(self.store.clone(), w.window_handle(), id, w, cx)));
+        self.tray_panel = Some(cx.new(|cx| crate::tray::Panel::new(self.store.clone(), false, id, w, cx)));
         cx.notify()
     }
 
@@ -621,7 +669,7 @@ impl Render for Shell {
         crate::os::ime::follow_focus(window, cx);
         let shell = self.screen == BootScreen::Shell && self.gallery.is_none();
         let name = match self.screen {
-            BootScreen::Starting | BootScreen::KeyStoreWaiting => "",
+            BootScreen::Starting => "",
             BootScreen::Welcome => "welcome",
             BootScreen::Locked => "locked",
             BootScreen::Shell if shell => "shell",
@@ -639,7 +687,7 @@ impl Render for Shell {
             let s = self.store.read(cx);
             TitleBar::render(
                 s.theme(),
-                cfg!(windows),
+                crate::titlebar::captions(window, cx),
                 window,
                 div(),
                 div().when(
@@ -653,7 +701,7 @@ impl Render for Shell {
         let store = self.store.read(cx);
         let theme = store.theme();
         let m = &theme.metrics;
-        let mut root = frame(&self.font, store)
+        let mut root = frame(store)
             .track_focus(&self.focus)
             .child(bar)
             .when_some(self.zoom_error.as_ref().filter(|_| shell), |root, error| {
@@ -738,17 +786,17 @@ impl Render for Shell {
                 .debug_selector(move || name.into())
                 .children(self.screen_view.clone());
             match self.screen {
-                BootScreen::Starting | BootScreen::KeyStoreWaiting if self.starting => {
+                BootScreen::Starting if self.starting => {
                     body = body
                         .when(ui::motion::active(window), |e| e.child(ui::spinner(theme)))
-                        .child(t("ui-boot-starting"))
+                        .child(div().debug_selector(|| "ui-boot-starting".into()).child(t("ui-boot-starting")))
                 }
                 BootScreen::RestorePending => body = body.child(crate::backup::pending(store, window, cx)),
                 BootScreen::NeedsRestart => body = body.child(t("ui-boot-restart-note")).child(crate::boot::exit(theme)),
                 _ => {}
             }
         }
-        let viewport = window.viewport_size();
+        let viewport = crate::frame::inner_size(window);
         if viewport.width < px(m.min_window_width) || viewport.height < px(m.min_window_height) {
             body = div().flex_1().min_h_0().flex().child(
                 ui::scroll("shell-scroll", div().flex_1(), ui::ScrollAxis::Both).child(
@@ -759,7 +807,8 @@ impl Render for Shell {
                 ),
             );
         }
-        root.child(body)
+        let root = root
+            .child(body)
             .when(shell, |e| e.child(self.status.clone()).child(store.overview.clone()))
             .children(self.importer.clone())
             .when(backup.is_none(), |e| {
@@ -804,7 +853,8 @@ impl Render for Shell {
                 )
             })
             .when_some(self.quit.as_ref(), |e, (text, life)| e.child(crate::quit::dialog(text, *life, theme, cx)))
-            .child(gpui_kit::deferred(self.toast.clone()).with_priority(base::TOP_PRIORITY))
+            .child(gpui_kit::deferred(self.toast.clone()).with_priority(base::TOP_PRIORITY));
+        crate::frame::draw(root, theme, window)
     }
 }
 
@@ -1318,10 +1368,10 @@ pub(crate) mod tests {
         cx.simulate_resize(size(px(800.), px(640.)));
         crate::shot::finish_frames(cx);
         let more = cx.debug_bounds("nav-more-selected").unwrap();
-        cx.update(|w, _| {
+        cx.update(|w, cx| {
             let icons = ["nav-more", "nav-transfers", "nav-ai", "nav-plugins", "notifications", "nav-settings"].map(|id| w.find(id).bounds());
             assert!(icons.windows(2).all(|pair| pair[0].right() <= pair[1].left()), "{icons:?}");
-            let captions = if cfg!(windows) { crate::titlebar::CAPTIONS_WIDTH } else { 0. };
+            let captions = crate::titlebar::captions_width(crate::titlebar::captions(w, cx).right);
             assert!(icons[5].right() <= w.viewport_size().width - px(captions), "{icons:?}");
         });
         shell.update_in(cx, |s, w, cx| s.show(Some(AppPage::Ai), w, cx));

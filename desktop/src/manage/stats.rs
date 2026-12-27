@@ -513,7 +513,7 @@ fn detail_rows(report: &SiteStats, detail: StatsDetail) -> Vec<DetailRow> {
                 rows.push(Empty)
             }
             for r in &report.countries {
-                let name = r.code.as_deref().and_then(crate::os::region_name);
+                let name = r.code.as_ref().map(|code| crate::os::region_name(code).unwrap_or_else(|| code.clone()));
                 rows.push(Value {
                     muted: name.is_none(),
                     title: name.unwrap_or_else(|| t("ui-stats-country-unknown")).into(),
@@ -893,7 +893,7 @@ mod tests {
             for (row, country) in m.stats.rows[1..].iter().zip(countries) {
                 let DetailRow::Value { title, muted, .. } = row else { panic!() };
                 if let Some(code) = &country.code {
-                    assert!(!muted && !title.is_empty() && title.as_ref() != code);
+                    assert!(!muted && !title.is_empty() && (title.as_ref() == code) == cfg!(target_os = "linux"));
                 } else {
                     assert!(*muted);
                     assert_eq!(title.as_ref(), t("ui-stats-country-unknown"));

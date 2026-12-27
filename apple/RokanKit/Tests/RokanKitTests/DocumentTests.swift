@@ -1,6 +1,7 @@
 // Tests the built-in editor's windows on the showcase's files. They are real windows and their keys are sent as events.
 // The mock has no way to change a file behind the app's back, so another one is renamed over it.
 // The mock's log has 64 bytes to a line and a number in each. Its host runs no commands, so numbers are only known from the top.
+// Other suites take turns on the main thread, so a time with an await in it has to leave room for them.
 import AppKit
 import RokanCore
 import RokanKit
@@ -413,12 +414,14 @@ import Testing
         let start = ContinuousClock.now
         let window = try await s.loaded(Self.conf, "example.conf")
         window.displayIfNeeded()
-        let opened = ContinuousClock.now
+        let opening = start.duration(to: .now)
+        let ready = ContinuousClock.now
         type("x", in: window, at: 5)
         window.displayIfNeeded()
-        let typed = ContinuousClock.now
+        let typing = ready.duration(to: .now)
         #expect(window.model.view.starts == [0])
-        #expect(start.duration(to: opened) < .seconds(1) && opened.duration(to: typed) < .milliseconds(500))
+        #expect(opening < .seconds(5))
+        #expect(typing < .milliseconds(500))
         #expect(window.model.view.frame.height > 10_000)
     }
 

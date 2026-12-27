@@ -22,7 +22,7 @@ rokan-https = { path = "../crates/https" }
 webpki-roots = "1.0.12"
 futures = "0.3"
 jiff = "1.0.3"
-gpui-kit = { version = "1", default-features = false, features = ["gpui-fast", "profiler"] }
+gpui-kit = { version = "1", default-features = false, features = ["gpui-fast", "profiler", "x11"] }
 qrcodegen = "1.8.0"
 rokan-app = { path = "../crates/app", features = ["mock"] }
 rokan-core = { path = "../crates/core" }
@@ -30,9 +30,16 @@ rokan-term = { path = "../crates/term", default-features = false, features = ["c
 rokan-update = { path = "../crates/update" }
 rqrr = "0.11.0"
 resvg = { version = "0.49", default-features = false }
+serde_json = "1"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ksni = { version = "0.4.0", default-features = false, features = ["zruntime"] }
+zbus = "6.6"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-libc = "0.2"
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSLocale", "NSArray", "NSString"] }
 
 [target.'cfg(windows)'.dependencies]
@@ -40,7 +47,6 @@ rokan-bench = { path = "../crates/bench", features = ["net"] }
 rokan-host = { path = "../crates/host" }
 rokan-ssh = { path = "../crates/ssh" }
 rokan-winsec = { path = "../crates/winsec" }
-serde_json = "1"
 tray-icon = { version = "0.28.0", default-features = false }
 windows = { version = "0.62", features = ["Data_Xml_Dom", "Foundation", "UI_Notifications", "Win32_System_Com", "Win32_UI_Shell"] }
 windows-registry = "0.6"
@@ -84,7 +90,6 @@ embed-resource = "3.0"
 
 [dev-dependencies]
 gpui-kit = { version = "1", default-features = false, features = ["gpui-fast", "test-support"] }
-serde_json = "1"
 
 [patch.crates-io]
 russh = { git = "https://github.com/velunor-dev/russh", rev = "41cbe2d95d98ed2594506ad1cd87ef60564390d3" }

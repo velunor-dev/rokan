@@ -1269,9 +1269,10 @@ async fn host_choices_and_previews_follow_saved_rules_and_new_hosts() {
 
         let details = env.forwards.details(id.clone());
         assert_eq!(details.address, env.forwards.url(id).unwrap_or_else(|| row.listen.clone()));
+        let this = if cfg!(target_os = "macos") { "This Mac only" } else { "This computer only" };
         let (listen, access) = match kind {
             ForwardKindView::Remote => ("Requested Remote Listen Address", "Decided by the server"),
-            _ => ("Local Listen Address", "This Mac only"),
+            _ => ("Local Listen Address", this),
         };
         let lines: Vec<_> = details.lines.iter().map(|line| (line.title.as_str(), line.value.as_str(), line.mono)).collect();
         let expected = [

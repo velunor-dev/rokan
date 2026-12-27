@@ -74,6 +74,7 @@ impl Core {
                 locked: slot.locked,
                 password: slot.password == Some(true),
                 password_unknown: slot.password.is_none(),
+                password_only: self.backend.password_only(),
                 password_note: None,
                 unlocking: slot.unlocking,
                 waiting: slot.wait_until.is_some(),
@@ -105,6 +106,13 @@ impl Core {
             self.notify_many(&[ModelId::Activity, ModelId::Pins]);
         }
         self.notify(ModelId::Settings);
+    }
+
+    pub(super) fn check_new_password(&self, password: Option<&Zeroizing<String>>) -> Result<(), AppError> {
+        match password.map_or(self.backend.password_only(), |password| password.is_empty()) {
+            true => Err(app_error(&Text::new("error-password-empty"))),
+            false => Ok(()),
+        }
     }
 
     pub(super) fn current(&self, generation: u64) -> bool {

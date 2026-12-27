@@ -40,7 +40,9 @@ use zeroize::Zeroizing;
 use super::backup::{self, BackupError, Header};
 use super::envelope::FORMAT_VERSION;
 use super::kdf::{Purpose, RootKey, derive_key};
+use super::keychain::list_for;
 use super::open::{OrphanedVault, Vault, VaultError, read_back};
+use super::password::Params;
 use super::slots::SlotList;
 use crate::datadir::{DB_FILE, ROOT_TMP, SETTINGS_FILE};
 
@@ -204,14 +206,22 @@ pub fn check(dir: &Path, file: &[u8], root: RootKey, current: Current) -> Result
     })
 }
 
-pub fn stage(dir: &Path, restore_item: &dyn KeyStore, checked: Checked, settings: &[u8]) -> Result<(), VaultError> {
+pub fn stage(dir: &Path, restore_item: &dyn KeyStore, checked: Checked, settings: &[u8], password: Option<(&[u8], Params)>) -> Result<(), VaultError> {
+    let item = checked
+        .replace
+        .then(|| {
+            list_for(restore_item, checked.header.vault_id, &checked.root, password)?
+                .encode()
+                .map_err(VaultError::from)
+        })
+        .transpose()?;
     {
         let store = live_store(dir, checked.orphan)?;
         let _tx = store.immediate_transaction()?;
         check_identity(&store, checked.current_ids)?;
         dir_builder().create(dir.join(STAGE_DIR)).map_err(StoreError::Io)?;
     }
-    let staged = write_stage(dir, restore_item, checked, settings);
+    let staged = write_stage(dir, restore_item, checked, item.as_deref().map(Vec::as_slice), settings);
     if staged.is_err() {
         cancel(dir, restore_item)?;
     }
@@ -347,7 +357,7 @@ pub(super) fn archive(dir: &Path, db: &Path) -> Result<(), VaultError> {
     Ok(())
 }
 
-fn write_stage(dir: &Path, restore_item: &dyn KeyStore, mut checked: Checked, settings: &[u8]) -> Result<(), VaultError> {
+fn write_stage(dir: &Path, restore_item: &dyn KeyStore, mut checked: Checked, item: Option<&[u8]>, settings: &[u8]) -> Result<(), VaultError> {
     let stage = dir.join(STAGE_DIR);
     let staged_db = stage.join(STAGED_DB);
     checked.snapshot.rename_to(&staged_db)?;
@@ -362,23 +372,22 @@ fn write_stage(dir: &Path, restore_item: &dyn KeyStore, mut checked: Checked, se
     sync_dir(&stage).map_err(StoreError::Io)?;
     sync_dir(dir).map_err(StoreError::Io)?;
     reached(Step::StageFiles)?;
-    if checked.replace {
-        let bytes = SlotList::new_direct(checked.header.vault_id, checked.root.clone()).encode()?;
-        match restore_item.create(&bytes) {
+    if let Some(bytes) = item {
+        match restore_item.create(bytes) {
             Err(KeyStoreError::Exists) => {
                 restore_item.delete()?;
-                restore_item.create(&bytes)?;
+                restore_item.create(bytes)?;
             }
             created => created?,
         }
-        read_back(restore_item, &bytes)?;
+        read_back(restore_item, bytes)?;
         reached(Step::StageItem)?;
     }
     let marker = Marker {
         v: MARKER_VERSION,
         vault_id: checked.header.vault_id,
         root_key_id: hex::encode(checked.header.root_key_id),
-        keychain: if checked.replace { KeychainStep::Replace } else { KeychainStep::Keep },
+        keychain: if item.is_some() { KeychainStep::Replace } else { KeychainStep::Keep },
     };
     write_synced(
         &stage.join(MARKER_TMP),

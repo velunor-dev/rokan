@@ -74,6 +74,7 @@ import SwiftUI
         case .keyStoreWaiting: "keystore-waiting"
         case .shell: "shell"
         case .welcome: "welcome"
+        case .setPassword: "set-password"
         case .locked: "locked"
         case .needsRestart: "needs-restart"
         case .restorePending: "restore-pending"

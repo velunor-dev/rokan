@@ -45,7 +45,7 @@ fn v1_backup_restores() {
         }
     );
     assert!(checked.current_counts().is_none());
-    restore::stage(path, &item, checked, br#"{"format":1}"#).unwrap();
+    restore::stage(path, &item, checked, br#"{"format":1}"#, None).unwrap();
     assert!(path.join(restore::STAGE_DIR).is_dir());
     restore::finish(path, &*main, &item).unwrap();
     let vault = open(path, &main);

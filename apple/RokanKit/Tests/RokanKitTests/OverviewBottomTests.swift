@@ -55,7 +55,8 @@ import Testing
         let point = s.frame.convertPoint(fromScreen: NSPoint(x: place0.midX, y: place0.midY))
         try s.mouse(.leftMouseDown, at: point)
         transfers.remove(ids[0])
-        try await s.until { s.element("popover-transfer-pause-\(ids[1])").map(AX.frame) == place0 }
+        s.turn()
+        #expect(s.element("popover-transfer-pause-\(ids[1])").map(AX.frame) == place0)
         try s.mouse(.leftMouseUp, at: point)
         #expect(transfers.row(ids[1])?.state != .paused)
         try s.click(at: point)

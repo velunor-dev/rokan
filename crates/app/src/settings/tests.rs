@@ -1451,6 +1451,8 @@ fn search_includes_shared_rows_and_filters_platform_rows() {
             ("ui-desktop-refresh", true),
             ("ui-local-shell", platform == SettingsPlatform::Windows),
             ("ui-pin-show-names", platform == SettingsPlatform::Mac),
+            ("ui-pin-hide-when-locked", platform != SettingsPlatform::Desktop),
+            ("ui-settings-launch-at-login", platform != SettingsPlatform::Mac),
         ] {
             let hits = settings_search(&crate::i18n::t(id), platform, vec![], true, true);
             assert_eq!(hits.iter().filter(|hit| hit.row.as_deref() == Some(id)).count(), usize::from(present), "{id}");

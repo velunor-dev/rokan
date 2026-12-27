@@ -254,7 +254,13 @@ fn row(id: &str, agent: &MonitorAgent, keys: &[MonitorAction], s: &Store, cx: &A
                 .items_center()
                 .gap(px(m.spacing[1]))
                 .when(busy, |e| e.child(ui::spinner(theme)))
-                .child(agent.text.clone()),
+                .child(
+                    div()
+                        .debug_selector(|| "monitor-agent-state".into())
+                        .flex_1()
+                        .min_w_0()
+                        .child(agent.text.clone()),
+                ),
         );
     let detail = agent.detail.clone().map(|detail| {
         div()
@@ -263,7 +269,7 @@ fn row(id: &str, agent: &MonitorAgent, keys: &[MonitorAction], s: &Store, cx: &A
             .child(detail)
     });
     if agent.state == Absent {
-        body = body.child(div().flex().items_center().children(detail.map(|e| e.flex_1())).child(buttons))
+        body = body.child(div().flex().items_center().children(detail.map(|e| e.flex_1().min_w_0())).child(buttons))
     } else {
         body = body.children(detail);
         if !keys.is_empty() {
@@ -523,6 +529,38 @@ mod tests {
             cx.update(|w, cx| w.click("dialog-cancel", cx));
             draw(cx)
         });
+        shutdown(&store, cx);
+    }
+    #[gpui_kit::test]
+    fn long_agent_texts_wrap(cx: &mut TestAppContext) {
+        struct Narrow(gpui_kit::Entity<Store>, MonitorAgent);
+        impl Render for Narrow {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let row = controls("host", &self.1, self.0.read(cx), cx);
+                div()
+                    .flex()
+                    .child(div().debug_selector(|| "narrow".into()).w(px(240.)).flex().flex_col().child(row))
+            }
+        }
+        let (store, _, cx) = open(cx, MockScenario::Showcase);
+        for state in [Absent, Installing] {
+            let agent = MonitorAgent {
+                state,
+                text: "Install the agent on this host to keep a day of resource usage while disconnected.".into(),
+                detail: Some("The agent runs in the background and is removed with one click at any time.".into()),
+                purpose: None,
+                note: String::new(),
+                failed: false,
+                others: 0,
+            };
+            let store = store.clone();
+            let (_, view) = cx.add_window_view(|_, _| Narrow(store, agent));
+            draw(view);
+            let right = view.debug_bounds("narrow").unwrap().right();
+            for text in ["monitor-agent-state", "monitor-agent-detail"] {
+                assert!(view.debug_bounds(text).unwrap().right() <= right, "{text}");
+            }
+        }
         shutdown(&store, cx);
     }
 }

@@ -10,6 +10,11 @@ use rokan_app::i18n::{Arg, LanguageChoice, current, current_language, label, set
 
 static LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+#[cfg(target_os = "linux")]
+const UNAVAILABLE: [&str; 2] = ["系统密钥环不可用", "System keyring unavailable"];
+#[cfg(not(target_os = "linux"))]
+const UNAVAILABLE: [&str; 2] = ["钥匙串不可用", "Keychain unavailable"];
+
 fn tz() -> TimeZone {
     TimeZone::fixed(offset(8))
 }
@@ -145,7 +150,7 @@ fn relative_and_dates_in_chinese() {
 
 #[cfg(feature = "mock")]
 mod mock_app {
-    use super::{LOCK, set_language, system, tag};
+    use super::{LOCK, UNAVAILABLE, set_language, system, tag};
     use rokan_app::app::{App, AppError, BootState, Listener, ModelId};
     use rokan_app::backend::mock::{MockBackend, MockMonitor, MockScenario, MockSignalled, method};
     use rokan_app::backend::{Backend, LocalEntry, SourceKind};
@@ -419,7 +424,7 @@ mod mock_app {
         let app = App::with_backend(mock.clone(), changes.clone(), Handle::current());
         app.start(system("en-US"));
         until("boot finished", || matches!(app.state().boot, BootState::KeyStoreUnavailable { .. })).await;
-        assert_eq!(keystore_message(&app), "Keychain unavailable");
+        assert_eq!(keystore_message(&app), UNAVAILABLE[1]);
         let titles = || app.hosts().state().columns.into_iter().map(|column| column.title).collect::<Vec<_>>();
         assert_eq!(
             titles()[..9],
@@ -454,7 +459,7 @@ mod mock_app {
         assert!(seen.contains(&ModelId::Monitor) && seen.contains(&ModelId::Processes), "{seen:?}");
         assert_eq!(settings.state().language, tag("zh-Hans"));
         assert_eq!(current(), "zh-Hans");
-        assert_eq!(keystore_message(&app), "钥匙串不可用");
+        assert_eq!(keystore_message(&app), UNAVAILABLE[0]);
         assert!(seen.contains(&ModelId::Hosts), "{seen:?}");
         assert_eq!(titles()[..9], ["名称", "地址", "系统", "CPU", "内存", "磁盘", "负载", "网络 下 / 上", "延迟"]);
         assert_eq!(
@@ -710,7 +715,7 @@ mod mock_app {
 }
 
 mod keystore_boot {
-    use super::{LOCK, set_language, system, tag};
+    use super::{LOCK, UNAVAILABLE, set_language, system, tag};
     use rokan_app::app::{App, BootState, Listener, ModelId};
     use rokan_app::backend::real::{RealBackend, RealConfig};
     use rokan_core::keystore::{KeyStore, KeyStoreError, MemoryKeyStore};
@@ -764,11 +769,12 @@ mod keystore_boot {
         let store = Arc::new(MemoryKeyStore::new());
         store.fail_next_load(KeyStoreError::Rejected("denied".into()));
         let unavailable: Result<Arc<dyn KeyStore>, _> = Err(KeyStoreError::Unavailable("no keychain".into()));
-        for (store, zh, en) in [
-            (unavailable, "钥匙串不可用", "Keychain unavailable"),
-            (Ok(store), "钥匙串拒绝访问", "Keychain access denied"),
-        ] {
-            assert_eq!(cause(store).await, [zh, en], "{en}");
+        let rejected = match cfg!(target_os = "linux") {
+            true => ["系统密钥环拒绝访问", "System keyring access denied"],
+            false => ["钥匙串拒绝访问", "Keychain access denied"],
+        };
+        for (store, texts) in [(unavailable, UNAVAILABLE), (Ok(store), rejected)] {
+            assert_eq!(cause(store).await, texts);
         }
     }
 }

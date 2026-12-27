@@ -160,3 +160,33 @@ fn backup_error_close_plays_the_exit(cx: &mut TestAppContext) {
     );
     shutdown(&store, cx);
 }
+
+#[gpui_kit::test]
+fn a_restore_with_a_new_key_asks_for_a_password_here(cx: &mut TestAppContext) {
+    let (store, _, cx) = open(cx, MockScenario::Showcase);
+    let core = store.read_with(cx, |s, _| s.core().clone());
+    core.mock_password_only();
+    futures::executor::block_on(core.set_password(None, "temporary-password".into())).unwrap();
+    wait_until(cx, |cx| store.read_with(cx, |s, _| s.boot().lock.password_only));
+    for same_root in [true, false] {
+        store.update(cx, |s, cx| {
+            s.restore.step = Some(RestoreStep::Confirm {
+                created: "now".into(),
+                same_root,
+                replaces_data: true,
+            });
+            cx.notify()
+        });
+        draw(cx);
+        cx.update(|w, _| assert_eq!(w.find("dialog-confirm").disabled() == Some(true), !same_root));
+    }
+    for label in ["ui-lock-new-password", "ui-lock-repeat-password"] {
+        cx.update(|w, _| assert_eq!(w.find("dialog-confirm").disabled(), Some(true)));
+        let input = cx.update(|w, _| w.find_by_label(&t(label)).bounds().center());
+        cx.simulate_click(input, gpui_kit::Modifiers::none());
+        cx.update(|w, cx| w.input("new", cx));
+        draw(cx);
+    }
+    cx.update(|w, _| assert_ne!(w.find("dialog-confirm").disabled(), Some(true)));
+    shutdown(&store, cx)
+}

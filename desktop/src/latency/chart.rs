@@ -3,7 +3,7 @@
 //! With the keyboard, Left and Right move the point, and Escape or the loss of the focus takes it away.
 //! The reading floats above everything beside the point, since the panel cuts what leaves the chart.
 use super::*;
-use gpui_kit::{Bounds, FocusHandle, KeyDownEvent, Pixels, Role, Subscription, anchored, deferred};
+use gpui_kit::{Bounds, FocusHandle, KeyDownEvent, Pixels, Role, Subscription, deferred};
 use std::cell::Cell;
 
 pub(super) type Read = fn(&Latency, &Spot, u32) -> Option<LatencyReading>;
@@ -90,7 +90,7 @@ impl Chart {
         self.point_at(point, cx)
     }
 
-    fn bubble(&self, point: usize, reading: &LatencyReading, theme: &Theme) -> impl IntoElement + use<> {
+    fn bubble(&self, point: usize, reading: &LatencyReading, theme: &Theme, w: &Window) -> impl IntoElement + use<> {
         let m = &theme.metrics;
         let place = self.place.get();
         let part = point as f32 / self.last().max(1) as f32;
@@ -128,14 +128,7 @@ impl Chart {
                             .child(fact.value.text.clone())
                     }))),
             );
-        deferred(
-            anchored()
-                .position(gpui_kit::point(x, place.top() - gap))
-                .anchor(corner)
-                .snap_to_window()
-                .child(bubble),
-        )
-        .with_priority(gpui_kit::base::TOP_PRIORITY)
+        deferred(crate::frame::popup(gpui_kit::point(x, place.top() - gap), corner, px(0.), bubble, w)).with_priority(gpui_kit::base::TOP_PRIORITY)
     }
 }
 
@@ -178,7 +171,7 @@ impl Render for Chart {
                     .children(ui::chart::ticks([&data.top_text, &data.half_text].into_iter(), self.surface, theme))
                     .on_children_prepainted(move |bounds, _, _| place.set(bounds[0])),
             )
-            .children(shown.map(|(point, reading)| self.bubble(point, reading, theme)))
+            .children(shown.map(|(point, reading)| self.bubble(point, reading, theme, w)))
             .into_any_element()
     }
 }

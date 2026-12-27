@@ -7,9 +7,12 @@
 //! the view's request number. desktop/clippy.toml keeps App::lock_epoch inside lock/ (the Store mirror and the
 //! notice poster watch it under an allow) and desktop/scripts/check.sh keeps lock_generation here too.
 use crate::ui::qr;
+mod create;
 pub(crate) mod failure;
 pub(crate) mod recovery;
 use crate::{bridge::Store, icons::icon, theme::ThemeColorName::*, ui::*};
+pub use create::CreateView;
+pub(crate) use create::NewPassword;
 pub(crate) use failure::{Failure, report};
 use gpui_kit::{App, AppContext, Context, Entity, Focusable as _, WeakEntity, Window, base::input::InputState, div, prelude::*, px};
 use rokan_app::{
@@ -113,6 +116,22 @@ pub(crate) fn take(input: &Entity<InputState>, w: &mut Window, cx: &mut App) -> 
     fill_input(input, "", w, cx);
     value
 }
+fn title(id: &str, theme: &crate::theme::Theme) -> gpui_kit::Div {
+    let m = &theme.metrics;
+    div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(px(m.spacing[2]))
+        .child(icon(Glyph::Lock, px(m.icon * 1.5), theme.color(TextSecondary)))
+        .child(
+            div()
+                .text_size(px(m.title))
+                .font_weight(SEMIBOLD)
+                .text_color(theme.color(TextEmphasis))
+                .child(t(id)),
+        )
+}
 pub struct LockView {
     store: Entity<Store>,
     password: Entity<InputState>,
@@ -121,6 +140,7 @@ pub struct LockView {
     again: Entity<InputState>,
     forgot: bool,
     boot: bool,
+    optional: bool,
     error: Option<String>,
     epoch: u64,
     tickets: Tickets,
@@ -129,10 +149,11 @@ pub struct LockView {
 impl LockView {
     pub fn new(store: Entity<Store>, w: &mut Window, cx: &mut Context<Self>) -> Self {
         let boot = matches!(store.read(cx).boot().screen, BootScreen::Problem(_));
+        let optional = boot && !store.read(cx).boot().lock.password_only;
         let mut field = |id| input_state(t(id), t(id), true, w, cx);
         let password = field("ui-security-password");
         let words = field("ui-lock-recovery-words");
-        let new = field(if boot { "ui-boot-recover-password" } else { "ui-lock-new-password" });
+        let new = field(if optional { "ui-boot-recover-password" } else { "ui-lock-new-password" });
         let again = field(if boot { "ui-boot-repeat-password" } else { "ui-lock-repeat-password" });
         for input in [&password, &words, &new, &again] {
             on_enter(input, w, cx, |s, _, _, w, cx| s.submit(w, cx))
@@ -156,6 +177,7 @@ impl LockView {
             again,
             forgot: boot,
             boot,
+            optional,
             error: None,
             epoch,
             tickets: Tickets::default(),
@@ -216,7 +238,7 @@ impl LockView {
         let password = if forgot {
             let new = take(&self.new, w, cx);
             let again = take(&self.again, w, cx);
-            if let Some(issue) = password_problem(!boot, new.is_empty(), new == again) {
+            if let Some(issue) = password_problem(!self.optional, new.is_empty(), new == again) {
                 self.error = Some(t(match issue {
                     PasswordIssue::Empty => "ui-lock-password-empty",
                     PasswordIssue::Mismatch => "ui-lock-password-mismatch",
@@ -290,21 +312,9 @@ impl Render for LockView {
         .build(theme);
         let mut body = div().flex().flex_col().gap(px(m.spacing[3])).w_full();
         if !self.boot {
-            body = body.w(px(m.min_window_width / 2.)).child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .gap(px(m.spacing[2]))
-                    .child(icon(Glyph::Lock, px(m.icon * 1.5), theme.color(TextSecondary)))
-                    .child(
-                        div()
-                            .text_size(px(m.title))
-                            .font_weight(SEMIBOLD)
-                            .text_color(theme.color(TextEmphasis))
-                            .child(t(if self.forgot { "ui-lock-reset-title" } else { "ui-lock-title" })),
-                    ),
-            );
+            body = body
+                .w(px(m.min_window_width / 2.))
+                .child(title(if self.forgot { "ui-lock-reset-title" } else { "ui-lock-title" }, theme));
         }
         let error = self.error.clone().or_else(|| lock.error.clone());
         let row = || div().flex().items_center().gap(px(m.spacing[1]));
@@ -321,7 +331,7 @@ impl Render for LockView {
                 .child(text_input(&self.words, theme).build())
                 .child(
                     text_input(&self.new, theme)
-                        .label(t(if self.boot { "ui-boot-recover-password" } else { "ui-lock-new-password" }))
+                        .label(t(if self.optional { "ui-boot-recover-password" } else { "ui-lock-new-password" }))
                         .build(),
                 )
                 .child(

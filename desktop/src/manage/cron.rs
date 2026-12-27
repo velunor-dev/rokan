@@ -615,6 +615,43 @@ mod tests {
             shutdown(&s.root, cx)
         }
     }
+    #[cfg(not(windows))]
+    #[gpui_kit::test]
+    fn a_draft_is_asked_about_before_its_window_closes(cx: &mut TestAppContext) {
+        let (s, cx) = editor(cx);
+        crate::main_window::tests::own(&s.root, cx);
+        for button in ["dialog-cancel", "dialog-confirm"] {
+            for _ in 0..2 {
+                cx.update(|w, cx| crate::shell::close_with_tray(true, w, cx));
+                crate::shot::finish_frames(cx);
+            }
+            assert!(s.shell.read_with(cx, |sh, _| sh.sheet.is_some() && sh.underlays.len() == 1));
+            assert!(s.store.read_with(cx, |m, _| m.has_editor()));
+            cx.update(|w, cx| w.click(button, cx));
+            cx.run_until_parked();
+            assert_eq!(cx.windows().is_empty(), button == "dialog-confirm");
+            if button == "dialog-cancel" {
+                crate::shot::finish_frames(cx)
+            }
+        }
+        s.core.shutdown()
+    }
+    #[cfg(not(windows))]
+    #[gpui_kit::test]
+    fn a_tray_that_goes_while_a_draft_is_asked_about_keeps_the_window(cx: &mut TestAppContext) {
+        let (s, cx) = editor(cx);
+        crate::main_window::tests::own(&s.root, cx);
+        cx.update(|w, cx| crate::shell::close_with_tray(true, w, cx));
+        crate::shot::finish_frames(cx);
+        cx.update(|w, cx| {
+            crate::shell::set_tray(false, cx);
+            w.click("dialog-confirm", cx)
+        });
+        cx.run_until_parked();
+        assert_eq!(cx.windows().len(), 1);
+        assert!(s.core.tray().quit_pending(), "closing without a tray asks to quit");
+        s.core.shutdown()
+    }
     #[gpui_kit::test]
     fn quit_blocks_cron_rebuild_until_cancel(cx: &mut TestAppContext) {
         let (s, cx) = editor(cx);

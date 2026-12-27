@@ -8,6 +8,8 @@
 //! Known limit: `serde_json` keeps internal copies of parsed strings that cannot be wiped; the
 //! `password` value is moved out of the parsed map into a `Zeroizing` buffer right after parsing.
 //!
+//! Its author gives the macOS and Linux locations at https://www.hostbuf.com/t/1059.html.
+//!
 //! shortcut: a directory swapped for a symlink mid-walk is not defended against, this is the
 //! user's own data directory; revisit if imports ever read directories other users can write.
 //! shortcut: Windows probes only the per-user location, %LOCALAPPDATA%\finalshell, or

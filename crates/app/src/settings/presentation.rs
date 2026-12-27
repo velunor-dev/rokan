@@ -165,7 +165,13 @@ pub fn settings_search(query: &str, platform: SettingsPlatform, actions: Vec<Sho
         add(title, None, false);
         for &(id, hint) in rows {
             match id {
-                "ui-settings-launch-at-login" | "ui-local-shell" if !windows => continue,
+                "ui-settings-launch-at-login" if mac => continue,
+                "ui-local-shell" if !windows => continue,
+                "ui-pin-preview" | "ui-pin-style" | "ui-monitor-cpu" | "ui-monitor-memory" | "ui-pin-disk" | "ui-pin-hide-when-locked"
+                    if platform == SettingsPlatform::Desktop =>
+                {
+                    continue;
+                }
                 "ui-pin-show-names" | "ui-pin-hide-default" if !mac => continue,
                 "ui-cloud-backup" | "ui-cloud-auto" | "ui-cloud-last" | "ui-cloud-history" | "ui-cloud-add" if !account => continue,
                 "ui-update-auto-download" if !updates => continue,

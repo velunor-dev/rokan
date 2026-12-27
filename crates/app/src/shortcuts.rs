@@ -193,11 +193,15 @@ impl ShortcutKey {
 
     fn mapped(&self, os: &str, shifted: &Shifted) -> Keys {
         let mut keys = self.for_os(os).into_owned();
-        if os == "windows"
-            && keys.modifiers.contains(&Modifier::Shift)
-            && let Some(symbol) = shifted.get(&keys.key)
+        let symbol = match os {
+            "windows" => shifted.get(&keys.key).cloned(),
+            "linux" => shifted_symbol(&keys.key).map(String::from),
+            _ => None,
+        };
+        if keys.modifiers.contains(&Modifier::Shift)
+            && let Some(symbol) = symbol
         {
-            keys.key.clone_from(symbol);
+            keys.key = symbol;
             keys.modifiers.retain(|m| *m != Modifier::Shift);
         }
         keys
@@ -206,6 +210,22 @@ impl ShortcutKey {
     fn of(shortcut: &Shortcut) -> Keys {
         Keys::new(shortcut.key.clone(), shortcut.modifiers.clone())
     }
+}
+
+// GPUI on Linux reports a shifted symbol as the character typed, without Shift.
+const SYMBOLS: [&str; 2] = [r"`1234567890-=[]\;',./", r#"~!@#$%^&*()_+{}|:"<>?"#];
+
+pub fn shifted_symbol(key: &str) -> Option<char> {
+    counterpart(key, SYMBOLS)
+}
+
+pub fn unshifted_symbol(key: &str) -> Option<char> {
+    let [plain, shifted] = SYMBOLS;
+    counterpart(key, [shifted, plain])
+}
+
+fn counterpart(key: &str, [from, to]: [&str; 2]) -> Option<char> {
+    to[from.find(key).filter(|_| key.len() == 1)?..].chars().next()
 }
 
 #[cfg_attr(feature = "uniffi", uniffi::export)]
@@ -639,6 +659,23 @@ mod tests {
                 keys(shifted, &[Control]).mapped("windows", &map)
             );
         }
+    }
+
+    #[test]
+    fn linux_checks_symbols_as_typed() {
+        let table = shortcuts_for("linux");
+        let check = |key, mods: &[Modifier]| super::check(&table, Find, &keys(key, mods), "linux", &Default::default());
+        for (key, mods) in [("]", &[Primary, Shift][..]), ("}", &[Primary])] {
+            assert_eq!(check(key, mods), Ok(vec![FocusNextPane]));
+        }
+        for key in ["2", "6", "-"] {
+            assert_eq!(check(key, &[Primary, Shift]), refused("terminal"));
+        }
+        for (plain, typed) in SYMBOLS[0].chars().zip(SYMBOLS[1].chars()) {
+            assert_eq!(shifted_symbol(&plain.to_string()), Some(typed));
+            assert_eq!(unshifted_symbol(&typed.to_string()), Some(plain));
+        }
+        assert_eq!((shifted_symbol("B"), shifted_symbol(""), unshifted_symbol("]")), (None, None, None));
     }
 
     #[test]

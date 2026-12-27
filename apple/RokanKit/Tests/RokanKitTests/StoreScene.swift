@@ -1,5 +1,8 @@
 // An offscreen window over the real stores for views that open dialogs, take text or answer keys. Only a window without a
 // title bar passes synthetic clicks on to SwiftUI while the app is not active.
+//
+// AppKit follows the mouse for the whole process: a click in the window of another suite is lost while a button is held.
+// So from the press to the release nothing is awaited. `turn` runs the loop meanwhile, which does not run other tests.
 import AppKit
 import RokanCore
 @testable import RokanKit
@@ -104,6 +107,11 @@ import Testing
         let event = try event(type, at: point)
         FocusVisible.shared.note(event)
         frame.sendEvent(event)
+    }
+
+    func turn(_ seconds: Double = 0.1) {
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: seconds))
+        commitFrame()
     }
 
     func event(_ type: NSEvent.EventType, at point: NSPoint, clicks: Int = 1) throws -> NSEvent {

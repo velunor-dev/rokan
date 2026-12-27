@@ -1,7 +1,7 @@
 //! Local filesystem usage from statvfs or df -P -k. Sizes saturate in bytes. Split only on
 //! ASCII space and tab. Match the longest mount suffix because device and mount names can
 //! contain spaces. Resolve overmounts before filtering types. A zero filesystem ID cannot
-//! identify duplicates.
+//! identify duplicates, and every btrfs subvolume has an ID of its own, so those go by device.
 //!
 //! Agent replies use total, used, available and path separated by single spaces, one record per
 //! LF. A volume label may follow the path as name=<escaped label>. Escape whitespace delimiters and backslashes as three octal digits. Decode once and
@@ -75,27 +75,36 @@ pub struct Filesystem {
     pub available: u64,
 }
 
-pub fn mounts(text: &str) -> Vec<String> {
-    let mut table: Vec<(String, &str)> = Vec::new();
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mount {
+    pub path: String,
+    pub btrfs_device: Option<String>,
+}
+
+pub fn mounts(text: &str) -> Vec<Mount> {
+    let mut table: Vec<(String, &str, &str)> = Vec::new();
     let mut seen: HashMap<String, usize> = HashMap::new();
     for line in text.lines() {
         let mut words = line.split(BLANK).filter(|word| !word.is_empty());
-        let (Some(_), Some(path), Some(kind)) = (words.next(), words.next(), words.next()) else {
+        let (Some(device), Some(path), Some(kind)) = (words.next(), words.next(), words.next()) else {
             continue;
         };
         let Some(path) = unescape(path, false) else { continue };
         match seen.get(&path) {
-            Some(&index) => table[index].1 = kind,
+            Some(&index) => (table[index].1, table[index].2) = (device, kind),
             None => {
                 seen.insert(path.clone(), table.len());
-                table.push((path, kind));
+                table.push((path, device, kind));
             }
         }
     }
     table
         .into_iter()
-        .filter(|(path, kind)| !(SKIPPED.contains(kind) || kind.starts_with("fuse.") || *kind == "overlay" && path != "/"))
-        .map(|(path, _)| path)
+        .filter(|(path, _, kind)| !(SKIPPED.contains(kind) || kind.starts_with("fuse.") || *kind == "overlay" && path != "/"))
+        .map(|(path, device, kind)| Mount {
+            path,
+            btrfs_device: (kind == "btrfs").then(|| device.to_owned()),
+        })
         .collect()
 }
 
@@ -119,16 +128,18 @@ pub(super) fn unescape(word: &str, strict: bool) -> Option<String> {
     String::from_utf8(bytes).ok().filter(|path| !path.is_empty())
 }
 
-pub fn filesystems(spaces: Vec<(String, Space)>) -> Vec<Filesystem> {
-    let rows = spaces.into_iter().filter_map(|(path, space)| {
+pub fn filesystems(spaces: Vec<(Mount, Space)>) -> Vec<Filesystem> {
+    let rows = spaces.into_iter().filter_map(|(mount, space)| {
+        let id = if mount.btrfs_device.is_some() { 0 } else { space.id };
+        let key = (mount.btrfs_device, id);
         let filesystem = Filesystem {
             display_name: None,
-            path,
+            path: mount.path,
             total: space.fragment.saturating_mul(space.blocks),
             used: space.fragment.saturating_mul(space.blocks.saturating_sub(space.free)),
             available: space.fragment.saturating_mul(space.available),
         };
-        (filesystem.total > 0).then_some(((space.id != 0).then_some(space.id), filesystem))
+        (filesystem.total > 0).then_some(((key != (None, 0)).then_some(key), filesystem))
     });
     shortest(rows.collect())
 }
@@ -253,6 +264,10 @@ mod tests {
         }
     }
 
+    fn paths(table: &str) -> Vec<String> {
+        mounts(table).into_iter().map(|mount| mount.path).collect()
+    }
+
     #[test]
     fn mount_paths() {
         for (case, table, expected) in [
@@ -290,7 +305,7 @@ tmpfs /mnt tmpfs rw 0 0
                 &["/mnt/a\\9b", "/mnt/c\\400", "/mnt/d\\", "/mnt/e\\04"][..],
             ),
         ] {
-            assert_eq!(mounts(table), expected, "{case}");
+            assert_eq!(paths(table), expected, "{case}");
         }
     }
 
@@ -335,7 +350,7 @@ tmpfs /mnt tmpfs rw 0 0
             ("/c".to_owned(), tied),
         ];
         assert_eq!(
-            filesystems(spaces),
+            filesystems(spaces.into_iter().map(|(path, space)| (Mount { path, btrfs_device: None }, space)).collect()),
             [
                 filesystem("/", 21407727616, 13479170048, 6812086272),
                 filesystem("/x", 102400, 61440, 30720),
@@ -343,6 +358,29 @@ tmpfs /mnt tmpfs rw 0 0
                 filesystem("/b", 5120, 0, 2560),
             ]
         );
+    }
+
+    #[test]
+    fn btrfs_subvolumes_are_one_filesystem() {
+        let table = "/dev/sda3 /home btrfs rw,subvol=/home 0 0
+/dev/sda3 / btrfs rw,subvol=/root 0 0
+/dev/sdb1 /srv btrfs rw 0 0
+/dev/sda2 /boot ext4 rw 0 0
+";
+        let space = |id| Space {
+            fragment: 1024,
+            blocks: 100,
+            free: 40,
+            available: 30,
+            id,
+        };
+        let shown = |refused: &str| {
+            let spaces = mounts(table).into_iter().zip(1..).map(|(mount, id)| (mount, space(id)));
+            let found = filesystems(spaces.filter(|(mount, _)| mount.path != refused).collect());
+            found.into_iter().map(|filesystem| filesystem.path).collect::<Vec<_>>()
+        };
+        assert_eq!(shown(""), ["/", "/srv", "/boot"]);
+        assert_eq!(shown("/"), ["/home", "/srv", "/boot"]);
     }
 
     #[test]
@@ -384,7 +422,7 @@ my disk             102400     51200     51200      50% /boot
 
     #[test]
     fn fields_are_split_on_ascii_space_and_tab_only() {
-        let table = mounts("/dev/sde1 /mnt/my\u{a0}disk ext4 rw 0 0\n/dev/sdf1\t/mnt/tabbed\txfs rw 0 0\n");
+        let table = paths("/dev/sde1 /mnt/my\u{a0}disk ext4 rw 0 0\n/dev/sdf1\t/mnt/tabbed\txfs rw 0 0\n");
         assert_eq!(table, ["/mnt/my\u{a0}disk", "/mnt/tabbed"]);
         assert_eq!(
             df(

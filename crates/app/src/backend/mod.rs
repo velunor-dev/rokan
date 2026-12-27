@@ -38,6 +38,7 @@
 //! computer, not on a server. `wants_agent_install` also asks whether the line leads to the computer
 //! that the record names now.
 
+mod keystore;
 mod local;
 #[cfg(any(test, feature = "mock"))]
 pub mod mock;
@@ -135,6 +136,7 @@ pub enum BackendError {
 pub enum OpenState {
     Ready { locked: bool, root: [u8; 16] },
     RootMissing { recoverable: bool },
+    PasswordNeeded,
 }
 
 pub trait KeychainWrite: Send {
@@ -159,7 +161,12 @@ pub struct CheckedBackup {
 }
 
 pub trait RestoreStage: Send {
-    fn stage(self: Box<Self>, settings: Vec<u8>, record: Option<crate::app::RestoreRecord>) -> BoxFuture<'static, BResult<()>>;
+    fn stage(
+        self: Box<Self>,
+        settings: Vec<u8>,
+        record: Option<crate::app::RestoreRecord>,
+        password: Option<Zeroizing<String>>,
+    ) -> BoxFuture<'static, BResult<()>>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -471,7 +478,9 @@ pub trait Backend: Send + Sync {
     fn release(&self);
     fn lock_data_dir(&self) -> BoxFuture<'_, BResult<()>>;
     fn open_vault(&self, prompts: Arc<dyn UserPrompts>) -> BoxFuture<'_, BResult<OpenState>>;
-    fn reset_orphaned(&self) -> BoxFuture<'_, BResult<[u8; 16]>>;
+    fn password_only(&self) -> bool;
+    fn create_vault(&self, password: Zeroizing<String>, prompts: Arc<dyn UserPrompts>) -> BoxFuture<'_, BResult<[u8; 16]>>;
+    fn reset_orphaned(&self, password: Option<Zeroizing<String>>) -> BoxFuture<'_, BResult<[u8; 16]>>;
 
     fn lock(&self) -> BoxFuture<'_, BResult<()>>;
     fn derive_root(&self, password: Zeroizing<String>) -> BoxFuture<'_, BResult<RootKey>>;

@@ -216,7 +216,7 @@ impl Core {
         drop(dropped);
     }
 
-    pub(super) async fn restore_backup(&self, token: u64) -> Result<(), AppError> {
+    pub(super) async fn restore_backup(&self, token: u64, password: Option<Zeroizing<String>>) -> Result<(), AppError> {
         let _commit = self.commit.lock().await;
         let _working = self.busy.start();
         let claimed = {
@@ -250,7 +250,7 @@ impl Core {
             }
         };
         let copy = check.record.undo.clone();
-        let staged = check.stage.stage(settings, Some(check.record)).await;
+        let staged = check.stage.stage(settings, Some(check.record), password).await;
         let pending = matches!(staged, Ok(()) | Err(BackendError::Staged(_)));
         {
             let mut slot = self.boot.lock().unwrap();

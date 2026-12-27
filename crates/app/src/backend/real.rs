@@ -17,7 +17,6 @@
 //!
 //! shortcut: Windows files are created with inherited ACLs and restricted right after, a window as short as one call;
 //! create them with OwnerOnly security attributes if that window matters.
-//! shortcut: only macOS and Windows have system key stores. Linux needs a Secret Service `KeyStore` to boot.
 //! shortcut: Windows identity uses attributes, times and size because volume serial and file index
 //! are unstable in std, and file tunnelling can carry a creation time over to a replacement made
 //! within 15 s. Switch to the file index once windows_by_handle is stable.
@@ -159,7 +158,7 @@ impl KeyStore for WatchedKeyStore {
     }
 
     fn create(&self, bytes: &[u8]) -> Result<(), KeyStoreError> {
-        self.store.create(bytes)
+        self.read(|store| store.create(bytes))
     }
 
     fn replace(&self, expected: &[u8], bytes: &[u8]) -> Result<(), KeyStoreError> {
@@ -168,6 +167,10 @@ impl KeyStore for WatchedKeyStore {
 
     fn delete(&self) -> Result<(), KeyStoreError> {
         self.store.delete()
+    }
+
+    fn password_only(&self) -> bool {
+        self.store.password_only()
     }
 }
 
@@ -205,6 +208,8 @@ impl RealBackend {
 
     pub(crate) fn system(development: bool, home: PathBuf, agents: Option<PathBuf>, runtime: Handle) -> Arc<RealBackend> {
         let (data_dir, service) = storage(&home, development);
+        let default = rokan_tools_proto::endpoint::default_data_dir(&home, development);
+        let [keystore, restore_item] = super::keystore::open(&data_dir, &default, service);
         #[cfg(unix)]
         let (shell, shell_args) = {
             let shell = env::var_os("SHELL").map(PathBuf::from).filter(|shell| shell.is_absolute());
@@ -217,11 +222,11 @@ impl RealBackend {
             tools_endpoint: data_dir.join("tools.sock"),
             #[cfg(windows)]
             tools_endpoint: rokan_tools_proto::endpoint::pipe_path(development).unwrap_or_default(),
+            keystore,
+            restore_item,
             data_dir,
             home,
             agents,
-            keystore: system_keystore(service, "vault-slots"),
-            restore_item: system_keystore(service, "vault-restore"),
             local_user: local_user(),
             shell,
             shell_args,
@@ -503,14 +508,20 @@ struct Staging {
 }
 
 impl RestoreStage for Staging {
-    fn stage(self: Box<Self>, settings: Vec<u8>, record: Option<crate::app::RestoreRecord>) -> BoxFuture<'static, BResult<()>> {
+    fn stage(
+        self: Box<Self>,
+        settings: Vec<u8>,
+        record: Option<crate::app::RestoreRecord>,
+        password: Option<Zeroizing<String>>,
+    ) -> BoxFuture<'static, BResult<()>> {
         let Staging { backend, mut checked } = *self;
         checked.record = record;
         Box::pin(async move {
             let backend = backend.upgrade().ok_or(BackendError::Unavailable)?;
             backend
                 .restoring(true, move |dir, item| {
-                    match restore::stage(dir, item, checked, &settings)
+                    let password = password.as_ref().map(|password| (password.as_bytes(), Params::calibrate()));
+                    match restore::stage(dir, item, checked, &settings, password)
                         .inspect(|_| log::info!(target: "store", "backup staged"))
                         .inspect_err(|_| log::error!(target: "store", "backup staging failed"))
                     {
@@ -557,32 +568,8 @@ fn local_user_in(os: &str, var: impl Fn(&str) -> Option<String>) -> Option<Strin
 }
 
 pub(crate) fn storage(home: &Path, development: bool) -> (PathBuf, &'static str) {
-    let base = env::var_os(if cfg!(windows) { "APPDATA" } else { "XDG_DATA_HOME" });
-    system_storage(home, env::consts::OS, base.map(PathBuf::from), development)
-}
-
-fn system_storage(home: &Path, os: &str, base: Option<PathBuf>, development: bool) -> (PathBuf, &'static str) {
-    let service = if development { "Rokan Dev" } else { "Rokan" };
-    let base = base.filter(|path| path.is_absolute());
-    let dir = match os {
-        "macos" => home.join("Library/Application Support").join(service),
-        "windows" => base.unwrap_or_else(|| home.join("AppData/Roaming")).join(service),
-        _ => base
-            .unwrap_or_else(|| home.join(".local/share"))
-            .join(if development { "rokan-dev" } else { "rokan" }),
-    };
-    (dir, service)
-}
-
-#[cfg(any(target_os = "macos", windows))]
-fn system_keystore(service: &str, user: &str) -> Result<Arc<dyn KeyStore>, KeyStoreError> {
-    let keystore = rokan_core::keystore::SystemKeyStore::new(service, user)?;
-    Ok(Arc::new(keystore))
-}
-
-#[cfg(not(any(target_os = "macos", windows)))]
-fn system_keystore(_: &str, _: &str) -> Result<Arc<dyn KeyStore>, KeyStoreError> {
-    Err(KeyStoreError::Unavailable("no system keychain on this platform".into()))
+    let dir = rokan_tools_proto::endpoint::data_dir(home, development);
+    (dir, if development { "Rokan Dev" } else { "Rokan" })
 }
 
 fn draft_of(p: ConnectionProfile) -> ConnectionDraft {
@@ -755,6 +742,18 @@ fn shell_path(path: &str) -> std::io::Result<PathBuf> {
     } else {
         Err(ErrorKind::InvalidInput.into())
     }
+}
+
+#[cfg(target_os = "linux")]
+fn trash(gio: &OsStr, path: &str) -> std::io::Result<()> {
+    let ended = std::process::Command::new(gio)
+        .args(["trash", "--", path])
+        .output()
+        .map_err(std::io::Error::other)?;
+    if !ended.status.success() {
+        return Err(std::io::Error::other(String::from_utf8_lossy(&ended.stderr)));
+    }
+    Ok(())
 }
 
 fn local(error: std::io::Error) -> BackendError {
@@ -1390,6 +1389,8 @@ impl Backend for RealBackend {
             if !after.is_file() || identity(before) != identity(&after) {
                 return Ok(None);
             }
+            #[cfg(target_os = "linux")]
+            trash("gio".as_ref(), &source.path).map_err(local)?;
             Ok(Some(source.path.clone()))
         })
     }
@@ -1516,6 +1517,7 @@ impl Backend for RealBackend {
                         log::error!(target: "store", "root missing recoverable={recoverable}");
                         (Stage::Orphaned(orphaned, prompts), Ok(OpenState::RootMissing { recoverable }))
                     }
+                    Ok(OpenOutcome::PasswordNeeded(dir)) => (Stage::Locked(dir), Ok(OpenState::PasswordNeeded)),
                     Err(error) => {
                         let reason = match &error {
                             VaultError::UnsupportedFormat(_) => "format",
@@ -1532,7 +1534,34 @@ impl Backend for RealBackend {
         )
     }
 
-    fn reset_orphaned(&self) -> BoxFuture<'_, BResult<[u8; 16]>> {
+    fn password_only(&self) -> bool {
+        self.keystore.as_ref().is_ok_and(|keystore| keystore.password_only())
+    }
+
+    fn create_vault(&self, password: Zeroizing<String>, prompts: Arc<dyn UserPrompts>) -> BoxFuture<'_, BResult<[u8; 16]>> {
+        let keystore = self.keystore.clone();
+        let (runtime, home) = (self.engine.runtime.clone(), self.home.clone());
+        self.engine.transition(
+            |stage| match stage {
+                Stage::Locked(_) => None,
+                _ => Some(Err(BackendError::Unavailable)),
+            },
+            move |stage| {
+                let (Stage::Locked(dir), Ok(keystore)) = (stage, keystore) else {
+                    return (Stage::Unlocked, Err(BackendError::Unavailable));
+                };
+                match Vault::create(dir, keystore, (password.as_bytes(), Params::calibrate())) {
+                    Ok(vault) => {
+                        let root = vault.root_key_id();
+                        (ready_stage(vault, runtime, home, prompts), Ok(root))
+                    }
+                    Err(error) => (Stage::Unlocked, Err(BackendError::Vault(error))),
+                }
+            },
+        )
+    }
+
+    fn reset_orphaned(&self, password: Option<Zeroizing<String>>) -> BoxFuture<'_, BResult<[u8; 16]>> {
         let (runtime, home) = (self.engine.runtime.clone(), self.home.clone());
         self.engine.transition(
             |stage| match stage {
@@ -1543,7 +1572,8 @@ impl Backend for RealBackend {
                 let Stage::Orphaned(orphaned, prompts) = stage else {
                     return (stage, Err(BackendError::Unavailable));
                 };
-                match orphaned.reset() {
+                let password = password.as_ref().map(|password| (password.as_bytes(), Params::calibrate()));
+                match orphaned.reset(password) {
                     Ok(vault) => {
                         let root = vault.root_key_id();
                         (ready_stage(vault, runtime, home, prompts), Ok(root))
@@ -1699,10 +1729,10 @@ impl Backend for RealBackend {
     }
 
     fn keystore_reads(&self) -> watch::Receiver<Option<Instant>> {
-        if cfg!(target_os = "macos") {
-            self.keystore_reads.subscribe()
-        } else {
+        if cfg!(windows) {
             watch::channel(None).1
+        } else {
+            self.keystore_reads.subscribe()
         }
     }
 
@@ -2605,6 +2635,23 @@ impl Backend for RealBackend {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_file_the_trash_refuses_is_an_error() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let [gio, file, bin] = ["gio", "-secret.env", "bin"].map(|name| dir.path().join(name));
+        let path = file.to_str().unwrap();
+        fs::write(&file, "X=1").unwrap();
+        assert!(trash(gio.as_ref(), path).is_err());
+        for (script, moved) in [("echo refused >&2; exit 1".to_owned(), false), (format!("mv \"$3\" '{}'", bin.display()), true)] {
+            fs::write(&gio, format!("#!/bin/sh\n{script}\n")).unwrap();
+            fs::set_permissions(&gio, fs::Permissions::from_mode(0o700)).unwrap();
+            assert_eq!(trash(gio.as_ref(), path).is_ok(), moved);
+            assert_eq!((file.exists(), bin.exists()), (!moved, moved));
+        }
+    }
+
     use super::*;
     use rokan_core::connections::AuthRef;
     use rokan_core::keystore::MemoryKeyStore;
@@ -2627,26 +2674,6 @@ mod tests {
             ("C:\\x\0.env", None),
         ] {
             assert_eq!(shell_path(input).ok().as_deref(), expected.map(Path::new));
-        }
-    }
-
-    #[test]
-    fn system_storage_per_platform() {
-        let home = Path::new("/fixture");
-        for (os, base, development, expected, service) in [
-            ("macos", None, false, "/fixture/Library/Application Support/Rokan", "Rokan"),
-            ("macos", None, true, "/fixture/Library/Application Support/Rokan Dev", "Rokan Dev"),
-            ("windows", Some("/app"), false, "/app/Rokan", "Rokan"),
-            ("windows", Some("/app"), true, "/app/Rokan Dev", "Rokan Dev"),
-            ("windows", Some("relative"), false, "/fixture/AppData/Roaming/Rokan", "Rokan"),
-            ("windows", None, true, "/fixture/AppData/Roaming/Rokan Dev", "Rokan Dev"),
-            ("linux", Some("/data"), false, "/data/rokan", "Rokan"),
-            ("linux", None, true, "/fixture/.local/share/rokan-dev", "Rokan Dev"),
-        ] {
-            assert_eq!(
-                system_storage(home, os, base.map(PathBuf::from), development),
-                (PathBuf::from(expected), service)
-            );
         }
     }
 
@@ -2719,6 +2746,39 @@ mod tests {
         backend.lock_data_dir().await.unwrap();
         backend.open_vault(Arc::new(NoPrompts)).await.unwrap();
         backend
+    }
+
+    #[tokio::test]
+    async fn data_directories_do_not_share_a_key() {
+        let (home, first, second) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let mut service = std::collections::HashMap::<String, Arc<MemoryKeyStore>>::new();
+        let mut on = |dir: &Path| {
+            let [main, restore] = super::super::keystore::items(dir, first.path()).map(|item| service.entry(item).or_default().clone());
+            backend_with(dir, home.path(), main, restore)
+        };
+        let open = async |backend: &RealBackend| {
+            backend.lock_data_dir().await.unwrap();
+            let opened = backend.open_vault(Arc::new(NoPrompts)).await;
+            assert!(matches!(opened, Ok(OpenState::Ready { locked: false, .. })), "{opened:?}");
+        };
+        let kept = on(first.path());
+        open(&kept).await;
+        kept.save_connection(None, draft("kept"), None, SecretChange::Set("secret".to_owned().into()), SecretChange::Keep)
+            .await
+            .unwrap();
+        kept.release();
+
+        let other = on(second.path());
+        open(&other).await;
+        let ready = other.engine.ready().unwrap();
+        let unlocked = ready.vault.lock().unwrap().keychain().unlock(Unlock::Stored).unwrap();
+        ready.manager.change_root(&unlocked, &RootKey::generate().unwrap(), None).unwrap();
+        drop(ready);
+        other.release();
+
+        let kept = on(first.path());
+        open(&kept).await;
+        assert_eq!(kept.connections().await.unwrap().len(), 1);
     }
 
     fn draft(name: &str) -> ConnectionDraft {
@@ -2953,7 +3013,7 @@ mod tests {
             let Ok(Inspection::Ready(checked)) = backend.inspect_backup(file, None, None).await else {
                 panic!()
             };
-            checked.stage.stage(b"{}".to_vec(), None).await.unwrap();
+            checked.stage.stage(b"{}".to_vec(), None, None).await.unwrap();
             let config = backend_with(
                 data.path(),
                 home.path(),
@@ -3014,7 +3074,7 @@ mod tests {
         assert_eq!(&**checked.prefs, br#"{"scrollback":20000}"#);
         checked
             .stage
-            .stage(br#"{"format":1,"scrollback":20000,"welcome_done":true}"#.to_vec(), None)
+            .stage(br#"{"format":1,"scrollback":20000,"welcome_done":true}"#.to_vec(), None, None)
             .await
             .unwrap();
         assert!(item.load().unwrap().is_some());

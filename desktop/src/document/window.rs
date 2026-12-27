@@ -13,13 +13,13 @@ use super::{
 };
 use crate::{
     bridge::{Models, Store},
-    shortcuts,
+    main_window, shortcuts,
     theme::{Theme, ThemeColorName::*},
     titlebar::TitleBar,
     ui::{self, ButtonKind, ControlSize},
 };
 use gpui_kit::{
-    Action, AnyElement, AnyWindowHandle, App, AppContext as _, Context, Entity, EntityInputHandler as _, FocusHandle, Window,
+    Action, AnyElement, App, AppContext as _, Context, Entity, EntityInputHandler as _, FocusHandle, Window,
     base::{
         TestSupportExt as _,
         input::{Cut, EditorState, InputBaseState, InputEvent, InputModeKind, MoveToEnd, MoveToStart},
@@ -29,7 +29,7 @@ use gpui_kit::{
     px,
 };
 use rokan_app::{
-    app::{AppError, AppPage, ModelId},
+    app::{App as Core, AppError, AppPage, ModelId},
     documents::{Document, DocumentProblem, DocumentState, DocumentStatus, PartAt},
     files::FilesPlace,
     i18n::{label_args, t},
@@ -54,7 +54,6 @@ enum Question {
 
 pub(crate) struct DocumentWindow {
     pub(super) store: Entity<Store>,
-    main: AnyWindowHandle,
     file: (FilesPlace, String),
     pub(super) document: Arc<Document>,
     pub(super) state: DocumentState,
@@ -71,26 +70,40 @@ pub(crate) struct DocumentWindow {
     again: bool,
     leaving: bool,
     wrap: bool,
-    font: gpui_kit::Font,
     focus: FocusHandle,
 }
 
-fn forward<A: Action>(main: AnyWindowHandle) -> impl Fn(&A, &mut Window, &mut App) + 'static {
-    move |action, _, cx| {
-        let action = action.boxed_clone();
-        let _ = main.update(cx, |_, w, cx| w.dispatch_action(action, cx));
+/// The main window answers `A`. While it is in the tray and has no window, `alone` does.
+fn forward<A: Action, F>(alone: fn(Arc<Core>) -> F, cx: &Context<DocumentWindow>) -> impl Fn(&A, &mut Window, &mut App) + 'static
+where
+    F: Future<Output = Result<(), AppError>> + 'static,
+{
+    cx.listener(move |s, action: &A, _, cx| {
+        if main_window::current(cx).is_some() {
+            let action = action.boxed_clone();
+            return main_window::with(cx, |w, cx| w.dispatch_action(action, cx));
+        }
+        let work = alone(s.store.read(cx).core().clone());
+        cx.spawn(async move |view, cx| {
+            if let Err(error) = work.await {
+                let _ = view.update(cx, |s, cx| {
+                    s.problem = Some(error.to_string());
+                    cx.notify()
+                });
+            }
+        })
+        .detach()
+    })
+}
+async fn lock(core: Arc<Core>) -> Result<(), AppError> {
+    if core.state().lock.password {
+        core.lock().await
     }
+    Ok(())
 }
 
 impl DocumentWindow {
-    pub(super) fn new(
-        document: Arc<Document>,
-        file: (FilesPlace, String),
-        store: Entity<Store>,
-        main: AnyWindowHandle,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    pub(super) fn new(document: Arc<Document>, file: (FilesPlace, String), store: Entity<Store>, w: &mut Window, cx: &mut Context<Self>) -> Self {
         let state = document.state();
         let editor = ui::code_editor::document_state(state.name.clone(), w, cx);
         let paint = Rc::<RefCell<Paint>>::default();
@@ -120,6 +133,7 @@ impl DocumentWindow {
             }
         })
         .detach();
+        crate::frame::follow(w, cx);
         cx.observe_window_bounds(w, |_, w, cx| cx.global_mut::<Windows>().1 = Some(w.window_bounds().get_bounds().size))
             .detach();
         cx.on_release(|s, cx| {
@@ -133,7 +147,6 @@ impl DocumentWindow {
         let palette = store.read(cx).core().settings().palette();
         let mut window = Self {
             store,
-            main,
             file,
             document,
             state,
@@ -150,7 +163,6 @@ impl DocumentWindow {
             again: false,
             leaving: false,
             wrap: true,
-            font: crate::shell::font(),
             focus: cx.focus_handle(),
         };
         window.sync(w, cx);
@@ -250,10 +262,7 @@ impl DocumentWindow {
     }
 
     fn unlock(&self, cx: &mut Context<Self>) {
-        let main = self.main;
-        cx.defer(move |cx| {
-            let _ = main.update(cx, |_, w, cx| crate::shell::raise(None, w, cx));
-        })
+        cx.defer(|cx| main_window::with(cx, |w, cx| crate::shell::raise(None, w, cx)))
     }
 
     pub(super) fn reload(&mut self, encoding: Option<String>, w: &mut Window, cx: &mut Context<Self>) {
@@ -391,7 +400,7 @@ impl DocumentWindow {
                 });
             (left, right)
         };
-        TitleBar::render(theme, cfg!(windows), w, left, right)
+        TitleBar::render(theme, crate::titlebar::captions(w, cx), w, left, right)
     }
 
     fn notice(&self, theme: &Theme, cx: &Context<Self>) -> Option<AnyElement> {
@@ -557,7 +566,7 @@ impl DocumentWindow {
                         let store = s.store.read(cx);
                         let (files, app) = (store.features.files.clone(), store.settings().editor_app.clone());
                         let (place, row) = s.file.clone();
-                        let work = files.update(cx, |files, cx| files.edit(place, row, app, cx));
+                        let work = files.read(cx).edit(place, row, app);
                         s.outside(work, w, cx)
                     }))
                     .build(theme);
@@ -646,13 +655,12 @@ impl Render for DocumentWindow {
         cx.defer_in(w, |s, w, cx| s.follow(w, cx));
         let store = self.store.read(cx);
         let theme = store.theme();
-        let main = self.main;
-        let mut root = crate::shell::frame(&self.font, store)
+        let mut root = crate::shell::frame(store)
             .key_context("Document")
             .track_focus(&self.focus)
             .on_action(cx.listener(|s, _: &Close, w, cx| s.close(w, cx)))
-            .on_action(forward::<shortcuts::Quit>(main))
-            .on_action(forward::<shortcuts::Lock>(main))
+            .on_action(|_: &shortcuts::Quit, _, cx| cx.defer(crate::quit::exit))
+            .on_action(forward::<shortcuts::Lock, _>(lock, cx))
             .child(self.bar(theme, w, cx));
         if self.body != Body::Locked && self.question.is_none() {
             root = root
@@ -663,12 +671,10 @@ impl Render for DocumentWindow {
                 .on_action(cx.listener(|s, _: &Previous, w, cx| s.step(false, w, cx)))
                 .on_action(cx.listener(|s, _: &GoTo, w, cx| s.open_goto(w, cx)))
                 .on_action(cx.listener(|s, _: &ClosePanel, w, cx| s.close_panel(w, cx)))
-                .on_action(forward::<shortcuts::ZoomIn>(main))
-                .on_action(forward::<shortcuts::ZoomOut>(main))
-                .on_action(forward::<shortcuts::ZoomReset>(main))
-                .on_action(move |_: &shortcuts::Settings, _, cx| {
-                    let _ = main.update(cx, |_, w, cx| crate::shell::raise(Some(AppPage::Settings), w, cx));
-                })
+                .on_action(forward::<shortcuts::ZoomIn, _>(|core| async move { core.settings().zoom_in().await }, cx))
+                .on_action(forward::<shortcuts::ZoomOut, _>(|core| async move { core.settings().zoom_out().await }, cx))
+                .on_action(forward::<shortcuts::ZoomReset, _>(|core| async move { core.settings().zoom_reset().await }, cx))
+                .on_action(|_: &shortcuts::Settings, _, cx| main_window::with(cx, |w, cx| crate::shell::raise(Some(AppPage::Settings), w, cx)))
         }
         if self.body != Body::Locked {
             root = root.children(self.notice(theme, cx))
@@ -681,8 +687,10 @@ impl Render for DocumentWindow {
             .flex_col()
             .child(self.content(theme, cx))
             .children(self.panel_view(theme, cx));
-        root.child(body)
+        let root = root
+            .child(body)
             .when(matches!(self.body, Body::Text), |e| e.child(self.status(theme, cx)))
-            .children(self.dialog(theme, cx))
+            .children(self.dialog(theme, cx));
+        crate::frame::draw(root, theme, w)
     }
 }

@@ -21,7 +21,9 @@ use std::mem::{MaybeUninit, size_of, size_of_val};
 use std::ptr;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use rokan_collect::{Cpu, CpuTimes, Filesystem, Info, Interface, Listing, Memory, Process, Reading, Signal, Signalled, Space, System, Target, Virtualization};
+use rokan_collect::{
+    Cpu, CpuTimes, Filesystem, Info, Interface, Listing, Memory, Mount, Process, Reading, Signal, Signalled, Space, System, Target, Virtualization,
+};
 
 use crate::iokit;
 
@@ -230,7 +232,7 @@ fn visible_volume(mount: &libc::statfs) -> Option<&CStr> {
     Some(path)
 }
 
-fn volume(mount: &libc::statfs) -> Option<(String, Space)> {
+fn volume(mount: &libc::statfs) -> Option<(Mount, Space)> {
     let path = visible_volume(mount)?;
     let mut local = MaybeUninit::zeroed();
     let stat = if mount.f_flags & libc::MNT_LOCAL as u32 != 0 {
@@ -242,7 +244,10 @@ fn volume(mount: &libc::statfs) -> Option<(String, Space)> {
         mount
     };
     Some((
-        path.to_str().ok()?.to_owned(),
+        Mount {
+            path: path.to_str().ok()?.to_owned(),
+            btrfs_device: None,
+        },
         Space {
             fragment: stat.f_bsize.into(),
             blocks: stat.f_blocks,
@@ -726,7 +731,7 @@ mod tests {
         for (slot, byte) in mount.f_mntonname.iter_mut().zip(b"/Volumes/Work") {
             *slot = *byte as _;
         }
-        assert_eq!(volume(&mount).unwrap().0, "/Volumes/Work");
+        assert_eq!(volume(&mount).unwrap().0.path, "/Volumes/Work");
     }
 
     #[test]

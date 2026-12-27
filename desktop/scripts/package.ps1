@@ -55,7 +55,7 @@ function Test-Dependencies($Path) {
 
 Push-Location $root
 $previous = @{}
-foreach ($name in 'ROKAN_FEED_URL','ROKAN_ED_PUBLIC_KEY','ROKAN_RELEASE_NOTES_DIR','ROKAN_SETUP_PAYLOAD','CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS') {
+foreach ($name in 'ROKAN_VERSION','ROKAN_FEED_URL','ROKAN_ED_PUBLIC_KEY','ROKAN_RELEASE_NOTES_DIR','ROKAN_SETUP_PAYLOAD','CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS') {
     $previous[$name] = [Environment]::GetEnvironmentVariable($name)
 }
 try {
@@ -71,6 +71,7 @@ try {
     $derived = & $release public-key $Seed
     if ($LASTEXITCODE -or $derived -cne $PublicKey) { throw 'Signing seed does not match the public key' }
 
+    $env:ROKAN_VERSION = $Version
     $env:ROKAN_FEED_URL = $FeedUrl
     $env:ROKAN_ED_PUBLIC_KEY = $PublicKey
     $env:ROKAN_RELEASE_NOTES_DIR = $NotesDir

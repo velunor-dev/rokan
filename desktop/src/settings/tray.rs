@@ -215,8 +215,12 @@ impl SettingsView {
             s.pick(key, on, cx, async move |_, on| pins.set_hide_when_locked(on).await)
         });
         rows.push(self.row(key, None, toggle, cx));
-        self.groups(cx)
-            .child(self.group_with_hint("ui-pin-servers", format!("{} / {}", pins.rows.len(), pins.limit), servers, w, cx))
-            .child(self.group_with_hint("ui-settings-appearance", t("ui-pin-metrics-hint"), rows, w, cx))
+        let groups = self
+            .groups(cx)
+            .child(self.group_with_hint("ui-pin-servers", format!("{} / {}", pins.rows.len(), pins.limit), servers, w, cx));
+        if cfg!(target_os = "linux") {
+            return groups; // hosts are lines of the system menu there and have no icons
+        }
+        groups.child(self.group_with_hint("ui-settings-appearance", t("ui-pin-metrics-hint"), rows, w, cx))
     }
 }

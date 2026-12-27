@@ -1038,7 +1038,7 @@ fn wipe_keeps_profiles_drops_deployments() {
     let OpenOutcome::RootMissing(orphan) = open() else {
         panic!("expected RootMissing")
     };
-    let vault = orphan.reset().unwrap();
+    let vault = orphan.reset(None).unwrap();
     assert_eq!(vault.get_connection(c.id).unwrap(), Some(c.clone()));
     assert_eq!(vault.trusted_host_keys(&endpoint).unwrap(), vec![host_key(1)]);
     assert!(vault.deployments_for_connection(c.id).unwrap().is_empty());

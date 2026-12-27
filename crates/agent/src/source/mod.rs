@@ -12,9 +12,9 @@ mod mac;
 mod windows;
 
 #[cfg(target_os = "linux")]
-pub(crate) use linux::{Source, disks, reading};
+pub(crate) use linux::{Source, disks, open, reading};
 #[cfg(target_os = "macos")]
-pub(crate) use mac::{Source, disks, reading};
+pub(crate) use mac::{Source, disks, open, reading};
 #[cfg(windows)]
 pub(crate) use windows::{disks, reading};
 

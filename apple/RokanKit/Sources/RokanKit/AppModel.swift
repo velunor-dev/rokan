@@ -213,7 +213,7 @@ import RokanCore
         apply(app.state())
         Task {
             if await confirm(message) {
-                try? await app.confirmReset()
+                try? await app.confirmReset(password: nil)
             } else {
                 app.cancelReset()
             }

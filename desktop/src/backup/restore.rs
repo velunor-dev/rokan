@@ -9,6 +9,7 @@ struct Restore {
     store: Entity<Store>,
     input: Entity<InputState>,
     code: Entity<InputState>,
+    password: Entity<lock::NewPassword>,
     use_code: bool,
     reviewed: bool,
 }
@@ -25,6 +26,7 @@ fn new_form(key: &str, store: Entity<Store>, w: &mut Window, cx: &mut Context<Re
     lock::on_lock(&store, w, cx, |f, w, cx| {
         lock::take(&f.input, w, cx);
         lock::take(&f.code, w, cx);
+        f.password.update(cx, |p, cx| p.take(w, cx));
         f.use_code = false;
         f.reviewed = false;
         f.life.close(cx);
@@ -38,6 +40,8 @@ fn new_form(key: &str, store: Entity<Store>, w: &mut Window, cx: &mut Context<Re
     });
     let input = ui::input_state(label.clone(), label, true, w, cx);
     let code = ui::input_state(t("ui-cloud-code"), t("ui-cloud-code"), true, w, cx);
+    let password = cx.new(|cx| lock::NewPassword::new(w, cx));
+    cx.observe(&password, |_, _, cx| cx.notify()).detach();
     cx.observe(&input, |_: &mut Restore, _, cx| cx.notify()).detach();
     cx.subscribe(&code, move |_: &mut Restore, _, event: &InputEvent, cx| {
         cx.notify();
@@ -50,6 +54,7 @@ fn new_form(key: &str, store: Entity<Store>, w: &mut Window, cx: &mut Context<Re
         store,
         input,
         code,
+        password,
         use_code: false,
         life: Default::default(),
         reviewed: false,
@@ -68,6 +73,7 @@ impl Restore {
         if !ok {
             lock::take(&self.input, w, cx);
             lock::take(&self.code, w, cx);
+            self.password.update(cx, |p, cx| p.take(w, cx));
             self.life.close(cx);
             return;
         }
@@ -91,11 +97,14 @@ impl Restore {
                 }
             }
             Some(Confirm { replaces_data, same_root, .. }) => {
-                if r.preview.is_some() && !self.reviewed && restore_plan(*same_root, *replaces_data, r.root_missing, s.boot().lock.password).review {
+                let plan = restore_plan(*same_root, *replaces_data, r.root_missing, s.boot().lock.password);
+                if r.preview.is_some() && !self.reviewed && plan.review {
                     self.reviewed = true;
                     cx.notify()
                 } else {
-                    core.confirm_restore(ticket)
+                    let asked = plan.new_root && s.boot().lock.password_only;
+                    let password = asked.then(|| std::mem::take(&mut *self.password.update(cx, |p, cx| p.take(w, cx))));
+                    core.confirm_restore(ticket, password)
                 }
             }
             Some(Failed) => core.close_restore(),
@@ -220,12 +229,19 @@ impl Render for Restore {
                             if cloud { "ui-cloud-restart-confirm" } else { "ui-backup-restore-confirm" },
                         )
                     };
+                    let asked = (plan.new_root && s.boot().lock.password_only).then(|| self.password.read(cx));
+                    fields = fields.children(cloud_restore::notice(s, &plan, cx)).children(plan.notes.iter().map(|id| {
+                        t(match id.as_str() {
+                            "ui-backup-restore-no-password" if asked.is_some() => "ui-boot-password-required",
+                            id => id,
+                        })
+                    }));
                     fields = fields
-                        .children(cloud_restore::notice(s, &plan, cx))
-                        .children(plan.notes.iter().map(|id| t(id)))
+                        .children(asked.map(|p| p.fields(theme, cx)))
                         .children(r.problem.as_ref().map(|e| ui::error_text("restore-problem", e.clone(), theme)));
                     return ui::confirm_dialog(t(title), note, t(action), true)
                         .detail(fields)
+                        .disabled(asked.is_some_and(|p| !p.ready(cx)))
                         .life(life)
                         .on_exit(exit())
                         .build(theme, cx.listener(Self::reply))
@@ -256,7 +272,7 @@ impl Render for Restore {
             });
         let fields = ui::scroll(
             "restore-fields",
-            div().max_h(w.viewport_size().height * 0.62).child(fields),
+            div().max_h(crate::frame::inner_size(w).height * 0.62).child(fields),
             ui::ScrollAxis::Vertical,
         );
         if cloud {

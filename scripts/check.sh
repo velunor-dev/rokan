@@ -33,7 +33,7 @@
 # code-rules keeps one way of doing a thing that was once done in several: rokan_collect::quote quotes a word for a remote
 # shell, except in crates/tools/src/run.rs, which escapes secret values between quotes of its own so that every copy of
 # them is wiped, and ? alone turns a database error into a VaultError.
-# acknowledgments writes the Mac and Windows third-party notices offline, after fetching what the two lock files name
+# acknowledgments writes the Mac, Windows and Linux third-party notices offline, after fetching what the two lock files name
 # (the generator needs every platform's crates, more than the other steps download), and discards them, so a dependency without a
 # licence the generator can find fails here and not when a release is packaged; acknowledgment_inputs (the lock
 # files, the vendored crates and the generator with its texts) select it under --since, as does any Rust change.
@@ -207,7 +207,8 @@ run_tool() {
 acknowledgments() {
     cargo fetch --locked && cargo fetch --locked --manifest-path desktop/Cargo.toml &&
         CARGO_NET_OFFLINE=true apple/scripts/acknowledgments.py >/dev/null &&
-        CARGO_NET_OFFLINE=true python3 apple/scripts/acknowledgments.py windows >/dev/null
+        CARGO_NET_OFFLINE=true python3 apple/scripts/acknowledgments.py windows >/dev/null &&
+        CARGO_NET_OFFLINE=true python3 apple/scripts/acknowledgments.py linux >/dev/null
 }
 
 engine_isolation() {

@@ -91,7 +91,8 @@ import Testing
 
     @Test func anUnknownPasswordShowsOnlyTheNote() {
         let unknown = LockView(
-            locked: false, password: false, passwordUnknown: true, passwordNote: "note", unlocking: false, waiting: false, error: nil
+            locked: false, password: false, passwordUnknown: true, passwordOnly: false, passwordNote: "note", unlocking: false,
+            waiting: false, error: nil
         )
         #expect(SecurityModel.buttons(unknown).isEmpty)
         #expect(SecurityModel.note(unknown) == "note")

@@ -6,15 +6,56 @@
 //! layer under the backdrop. They paint above the scrim, as a native title bar is never dimmed.
 //! The caption buttons take no focus, from Tab or the mouse, so pressing one leaves focus where it was and an open
 //! dialog's Esc, Enter and Tab still act on it.
+//! Linux has no non-client hit test, so there the drag area and the buttons act themselves. The desktop says which
+//! buttons there are and on which side; with a frame from the system the window draws none. A press moves the window only
+//! once the pointer moves, as a move that starts at once can take the second press of a double click. That first move
+//! counts wherever it lands, as the free parts of the bar are narrow.
 
 use crate::theme::{Theme, ThemeColorName::*};
 use crate::ui;
 use gpui_kit::base::Button;
 use gpui_kit::prelude::*;
-use gpui_kit::{Div, Window, WindowControlArea, div, px, rgb, white};
+use gpui_kit::{App, Corners, Decorations, Div, Pixels, Window, WindowButton, WindowButtonLayout, WindowControlArea, WindowControls, div, px, rgb, white};
 use rokan_app::i18n::t;
 use rokan_app::icons::Icon;
-pub(crate) const CAPTIONS_WIDTH: f32 = 3. * 48.;
+const CAPTION_WIDTH: f32 = 48.;
+type Side = [Option<WindowButton>; 3];
+
+pub(crate) fn captions(w: &Window, cx: &App) -> WindowButtonLayout {
+    captions_in(
+        cx.button_layout().filter(|_| cfg!(target_os = "linux")),
+        w.window_decorations(),
+        w.window_controls(),
+    )
+}
+
+fn captions_in(layout: Option<WindowButtonLayout>, decorations: Decorations, can: WindowControls) -> WindowButtonLayout {
+    let all = WindowButtonLayout {
+        left: [None; 3],
+        right: [WindowButton::Minimize, WindowButton::Maximize, WindowButton::Close].map(Some),
+    };
+    if cfg!(windows) {
+        return all;
+    }
+    let shown = |button: &WindowButton| {
+        decorations != Decorations::Server
+            && match button {
+                WindowButton::Minimize => can.minimize,
+                WindowButton::Maximize => can.maximize,
+                WindowButton::Close => true,
+            }
+    };
+    let layout = layout.unwrap_or(all);
+    WindowButtonLayout {
+        left: layout.left.map(|b| b.filter(shown)),
+        right: layout.right.map(|b| b.filter(shown)),
+    }
+}
+
+pub(crate) fn captions_width(side: Side) -> f32 {
+    side.iter().flatten().count() as f32 * CAPTION_WIDTH
+}
+
 pub struct TitleBar;
 impl TitleBar {
     pub(crate) fn menu(theme: &Theme, store: gpui_kit::Entity<crate::bridge::Store>) -> gpui_kit::AnyElement {
@@ -38,10 +79,24 @@ impl TitleBar {
                 window.start_window_move();
             }
         });
+        #[cfg(target_os = "linux")]
+        let drag = linux_drag(drag);
         lift(drag)
     }
-    pub(crate) fn render(theme: &Theme, captions: bool, window: &Window, left: Div, right: Div) -> Div {
+    pub(crate) fn render(theme: &Theme, captions: WindowButtonLayout, window: &Window, left: Div, right: Div) -> Div {
         let m = &theme.metrics;
+        let corners = crate::frame::corners(window);
+        let buttons = |side: Side, first, last| {
+            let count = side.iter().flatten().count();
+            side.into_iter().flatten().enumerate().map(move |(i, button)| {
+                let corners = Corners {
+                    top_left: if i == 0 { first } else { px(0.) },
+                    top_right: if i + 1 == count { last } else { px(0.) },
+                    ..Default::default()
+                };
+                caption(button, corners, theme, window)
+            })
+        };
         div()
             .flex()
             .flex_none()
@@ -50,59 +105,108 @@ impl TitleBar {
             .h(px(m.h44))
             .bg(theme.color(Toolbar))
             .child(div().absolute().bottom_0().w_full().h(px(m.separator)).bg(theme.color(Separator)))
+            .children(buttons(captions.left, corners.top_left, px(0.)))
             .child(left)
             .child(Self::drag(|d| d.flex_1().h_full()))
             .child(right)
-            .when(captions, |bar| {
-                let max = if window.is_maximized() { "\u{e923}" } else { "\u{e922}" };
-                let buttons = [
-                    ("minimize", 0, WindowControlArea::Min, "\u{e921}"),
-                    ("maximize", if window.is_maximized() { 2 } else { 1 }, WindowControlArea::Max, max),
-                    ("close", 3, WindowControlArea::Close, "\u{e8bb}"),
-                ];
-                bar.children(buttons.map(|(id, index, control, glyph)| {
-                    let button = ui::control(id, t(["ui-menu-minimize", "ui-window-maximize", "ui-window-restore", "ui-close"][index]), theme)
-                        .window_control_area(control)
-                        .debug_selector(|| format!("{control:?}"))
-                        .focusable(false)
-                        .on_click(move |event, w, cx| {
-                            if matches!(event, gpui_kit::ClickEvent::Keyboard(_)) {
-                                match control {
-                                    WindowControlArea::Min => w.minimize_window(),
-                                    WindowControlArea::Max => w.zoom_window(),
-                                    WindowControlArea::Close => match crate::document::root(w, cx) {
-                                        Some(document) => document.update(cx, |s, cx| s.close(w, cx)),
-                                        None => crate::shell::close(w, cx),
-                                    },
-                                    _ => {}
-                                }
-                            }
-                        })
-                        .occlude()
-                        .flex()
-                        .flex_none()
-                        .items_center()
-                        .justify_center()
-                        .w(px(CAPTIONS_WIDTH / 3.))
-                        .h_full()
-                        .text_size(px(m.count))
-                        .text_color(theme.color(TextSecondary))
-                        .hover(|s| {
-                            if control == WindowControlArea::Close {
-                                s.bg(rgb(0xe81123)).text_color(white())
-                            } else {
-                                s.bg(theme.color(HoverButton)).text_color(theme.color(TextEmphasis))
-                            }
-                        });
-                    #[cfg(windows)]
-                    let button = button.font_family(caption_font());
-                    lift(button.child(glyph))
-                }))
-            })
+            .children(buttons(captions.right, px(0.), corners.top_right))
     }
 }
 
-fn lift(control: impl IntoElement) -> gpui_kit::Deferred {
+fn caption(button: WindowButton, corners: Corners<Pixels>, theme: &Theme, window: &Window) -> gpui_kit::Deferred {
+    let m = &theme.metrics;
+    let maximized = window.is_maximized();
+    let (control, label) = match button {
+        WindowButton::Minimize => (WindowControlArea::Min, "ui-menu-minimize"),
+        WindowButton::Maximize if maximized => (WindowControlArea::Max, "ui-window-restore"),
+        WindowButton::Maximize => (WindowControlArea::Max, "ui-window-maximize"),
+        WindowButton::Close => (WindowControlArea::Close, "ui-close"),
+    };
+    let look = ui::control(button.id(), t(label), theme)
+        .window_control_area(control)
+        .debug_selector(|| format!("{control:?}"))
+        .focusable(false)
+        .on_click(move |event, w, cx| {
+            // Windows answers the mouse itself, and the test window has no controls.
+            if cfg!(any(windows, test)) && !matches!(event, gpui_kit::ClickEvent::Keyboard(_)) {
+                return;
+            }
+            match button {
+                WindowButton::Minimize => w.minimize_window(),
+                WindowButton::Maximize => w.zoom_window(),
+                WindowButton::Close => match crate::document::root(w, cx) {
+                    Some(document) => document.update(cx, |s, cx| s.close(w, cx)),
+                    None => crate::shell::close(w, cx),
+                },
+            }
+        })
+        .occlude()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .w(px(CAPTION_WIDTH))
+        .h_full()
+        .hover(|s| {
+            if cfg!(windows) && button == WindowButton::Close {
+                s.bg(rgb(0xe81123)).text_color(white())
+            } else {
+                s.bg(theme.color(HoverButton)).text_color(theme.color(TextEmphasis))
+            }
+        });
+    let look = crate::frame::round(look, corners);
+    #[cfg(windows)]
+    let look = look
+        .text_size(px(m.count))
+        .text_color(theme.color(TextSecondary))
+        .font_family(caption_font())
+        .child(match button {
+            WindowButton::Minimize => "\u{e921}",
+            WindowButton::Maximize if maximized => "\u{e923}",
+            WindowButton::Maximize => "\u{e922}",
+            WindowButton::Close => "\u{e8bb}",
+        });
+    #[cfg(not(windows))]
+    let look = look.child(crate::icons::icon(
+        match button {
+            WindowButton::Minimize => Icon::Minus,
+            WindowButton::Maximize if maximized => Icon::CopySimple,
+            WindowButton::Maximize => Icon::Stop,
+            WindowButton::Close => Icon::X,
+        },
+        px(m.icon_small),
+        theme.color(TextSecondary),
+    ));
+    lift(look)
+}
+
+#[cfg(target_os = "linux")]
+fn linux_drag(area: Div) -> Div {
+    use gpui_kit::{MouseButton::Left, MouseMoveEvent, canvas};
+    thread_local! { static PRESSED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+    let area = area
+        .on_mouse_down(Left, |event, w, _| {
+            PRESSED.set(event.click_count == 1);
+            if event.click_count == 2 {
+                w.zoom_window()
+            }
+        })
+        .on_mouse_up(Left, |_, _, _| PRESSED.set(false))
+        .on_mouse_up_out(Left, |_, _, _| PRESSED.set(false))
+        .child(canvas(
+            |_, _, _| {},
+            |_, (), w, _| {
+                w.on_mouse_event(|event: &MouseMoveEvent, phase, w, _| {
+                    if phase.capture() && event.pressed_button == Some(Left) && PRESSED.take() {
+                        w.start_window_move()
+                    }
+                })
+            },
+        ));
+    ui::context_click(area, |at, w, _| w.show_window_menu(at))
+}
+
+pub(crate) fn lift(control: impl IntoElement) -> gpui_kit::Deferred {
     gpui_kit::deferred(control).with_priority(gpui_kit::base::TOP_PRIORITY)
 }
 
@@ -132,6 +236,37 @@ mod tests {
     use crate::bridge::{draw, quiet};
     use gpui_kit::{TestAppContext, VisualTestContext, point, size};
     use rokan_app::backend::mock::MockScenario;
+
+    fn full() -> WindowButtonLayout {
+        captions_in(None, Decorations::Client { tiling: Default::default() }, Default::default())
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn captions_follow_the_button_layout() {
+        use WindowButton::*;
+        let framed = Decorations::Client { tiling: Default::default() };
+        let all = WindowControls::default();
+        let only = WindowControls { minimize: false, ..all };
+        let side = |buttons: &[WindowButton]| std::array::from_fn(|i| buttons.get(i).copied());
+        let layout = |left, right| WindowButtonLayout {
+            left: side(left),
+            right: side(right),
+        };
+        for (asked, decorations, can, left, right) in [
+            (None, framed, all, &[][..], &[Minimize, Maximize, Close][..]),
+            (Some(layout(&[], &[Close])), framed, all, &[], &[Close]),
+            (Some(layout(&[Close, Minimize, Maximize], &[])), framed, all, &[Close, Minimize, Maximize], &[]),
+            (Some(layout(&[Close], &[Minimize, Maximize])), framed, only, &[Close], &[Maximize]),
+            (Some(layout(&[Close], &[Maximize])), Decorations::Server, all, &[], &[]),
+        ] {
+            let shown = captions_in(asked, decorations, can);
+            for (side, expected) in [(shown.left, left), (shown.right, right)] {
+                assert_eq!(side.into_iter().flatten().collect::<Vec<_>>(), expected, "{asked:?}");
+                assert_eq!(captions_width(side), expected.len() as f32 * CAPTION_WIDTH);
+            }
+        }
+    }
 
     #[gpui_kit::test]
     fn titlebar_hit_areas(cx: &mut TestAppContext) {
@@ -245,7 +380,7 @@ mod tests {
                 .size_full()
                 .flex()
                 .flex_col()
-                .child(TitleBar::render(t, true, window, div(), div().child(tool)))
+                .child(TitleBar::render(t, full(), window, div(), div().child(tool)))
                 .child(div().flex_1())
                 .when(self.1 == 1, |e| e.child(dialog()))
                 .when(self.1 == 2, |e| e.child(div().absolute().inset_0().occlude().child(dialog().dimmed())))
@@ -258,6 +393,7 @@ mod tests {
         let core = quiet(MockScenario::FirstRun);
         let theme = Theme::new(&core.settings().theme());
         let hover = theme.color(HoverButton);
+        let close = if cfg!(windows) { rgb(0xe81123).into() } else { hover };
         cx.update(gpui_kit::base::init);
         let clicks = std::rc::Rc::new(std::cell::Cell::new(0));
         let shared = clicks.clone();
@@ -327,7 +463,7 @@ mod tests {
                     "mode {mode}: presses on the drag area and captions reach the window as without a dialog"
                 );
             }
-            for (at, fill) in captions.into_iter().zip([hover, hover, rgb(0xe81123).into()]) {
+            for (at, fill) in captions.into_iter().zip([hover, hover, close]) {
                 assert!(lit(cx, at, fill), "mode {mode}: caption hover at {at:?}");
             }
             let tool = cx.update(|w, _| w.find("Tool").bounds().center());
@@ -346,7 +482,7 @@ mod tests {
         fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
             TitleBar::render(
                 &self.0,
-                true,
+                full(),
                 window,
                 div(),
                 div().child(ui::menu(vec![ui::MenuItem::new("Zoom In", rokan_app::icons::Icon::Plus, |_, _| {})]).build(

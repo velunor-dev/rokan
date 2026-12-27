@@ -394,7 +394,31 @@ fn user_path_add_and_remove() {
     }
 }
 
-#[cfg(not(any(unix, windows)))]
+#[test]
+fn a_packaged_cli_is_found_beside_the_app() {
+    let dir = tempfile::tempdir().unwrap();
+    let exe = dir.path().join("rokan-desktop");
+    assert_eq!(cli_beside(&exe), None);
+    let cli = dir.path().join("rokan");
+    fs::write(&cli, "").unwrap();
+    assert_eq!(cli_beside(&exe), Some(cli));
+}
+
+#[cfg(unix)]
+#[test]
+fn the_link_to_the_packaged_cli_is_shown_only_when_it_leads_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let [cli, other, link, missing] = ["app", "other", "link", "missing"].map(|name| dir.path().join(name));
+    fs::write(&cli, "").unwrap();
+    fs::write(&other, "").unwrap();
+    for (target, expected) in [(&cli, &link), (&other, &cli)] {
+        let _ = fs::remove_file(&link);
+        std::os::unix::fs::symlink(target, &link).unwrap();
+        assert_eq!(&linked_cli(cli.clone(), [missing.clone(), link.clone()]), expected);
+    }
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
 #[test]
 fn unsupported_cli_leaves_directory_absent() {
     let home = tempfile::tempdir().unwrap();
@@ -404,7 +428,7 @@ fn unsupported_cli_leaves_directory_absent() {
     assert!(!dir.exists());
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "macos")]
 #[test]
 fn install_cli_needs_admin_command() {
     let home = tempfile::tempdir().unwrap();
@@ -883,7 +907,7 @@ mod secrets {
                 .eq([("A", "1"), ("B", "x # y"), ("C", "q"), ("D", ""), ("E", "v"), ("F", "x=y")])
         );
         assert!(fs::read_to_string(&path).unwrap() == text);
-        #[cfg(unix)]
+        #[cfg(target_os = "macos")]
         assert_eq!(app.ai().trash_file(preview.source).await.unwrap(), Some(file.clone()));
         assert!(path.is_file());
         assert!(app.ai().parse_env_file(home.path().display().to_string()).await.is_err());
@@ -926,11 +950,11 @@ mod secrets {
         let next = ai.parse_env_file(file.clone()).await.unwrap().source;
         fs::write(&path, "X=updated").unwrap();
         assert!(ai.trash_file(next).await.is_err());
-        let unchanged = ai.parse_env_file(file.clone()).await.unwrap().source;
-        #[cfg(not(any(unix, windows)))]
-        assert!(ai.trash_file(unchanged).await.is_err());
-        #[cfg(any(unix, windows))]
-        assert_eq!(ai.trash_file(unchanged).await.unwrap(), Some(file.clone()));
+        #[cfg(not(target_os = "linux"))]
+        {
+            let unchanged = ai.parse_env_file(file.clone()).await.unwrap().source;
+            assert_eq!(ai.trash_file(unchanged).await.unwrap(), Some(file.clone()));
+        }
         let (mock, _, _) = make(MockScenario::Showcase).await;
         let simulated = mock.ai().parse_env_file(file).await.unwrap();
         assert!(mock.ai().trash_file(simulated.source).await.unwrap().is_none());

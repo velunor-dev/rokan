@@ -2,11 +2,14 @@
 //! only entry in its ACL. Check the server owner before forwarding arguments or focus.
 //! Cancel again if shutdown raced the worker between its stop check and a blocking call.
 //! A Windows command line is at most 32767 UTF-16 units, each at most six JSON bytes.
+//!
+//! On Unix the holder of an flock is the first instance, so a socket file found under the lock is stale. Each side
+//! checks that the other runs as the same user. The receiver answers with a byte once it has the arguments; a sender
+//! that gets none, as when the first instance is on its way out, claims again. The lock is released explicitly, as a
+//! child between fork and exec still holds the descriptor. The worker blocks in `accept` until the process ends.
 
-#[cfg(any(test, windows))]
 const LIMIT: usize = 6 * 32768;
 
-#[cfg(any(test, windows))]
 fn packet(reader: impl std::io::Read) -> std::io::Result<Vec<u8>> {
     use std::io::Read;
     let mut bytes = Vec::new();
@@ -32,16 +35,256 @@ pub enum Claim {
     Forwarded,
 }
 
-#[cfg(not(windows))]
-pub struct Guard;
-
-#[cfg(not(windows))]
-pub fn claim(_: &str, _: impl Fn(Vec<String>) + Send + 'static) -> Claim {
-    Claim::First(Guard)
-}
-
+#[cfg(unix)]
+pub use unix::{Guard, claim};
 #[cfg(windows)]
 pub use windows::{Guard, claim};
+
+#[cfg(unix)]
+mod unix {
+    use super::{Claim, packet};
+    use std::fs::{self, DirBuilder, File, Permissions, TryLockError};
+    use std::io::{self, ErrorKind, Read, Write};
+    use std::net::Shutdown;
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+    use std::os::unix::net::{UnixListener, UnixStream};
+    use std::path::{Path, PathBuf};
+    use std::time::{Duration, Instant};
+
+    const PATIENCE: Duration = Duration::from_secs(5);
+
+    pub struct Guard {
+        path: PathBuf,
+        lock: File,
+    }
+
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            let _ = fs::remove_file(&self.path);
+            let _ = self.lock.unlock();
+        }
+    }
+
+    pub fn claim(on_args: impl FnMut(Vec<String>) + Send + 'static) -> io::Result<Claim> {
+        let dir = |name| std::env::var_os(name).map(PathBuf::from).filter(|path| path.is_absolute());
+        let data = dir("XDG_DATA_HOME").unwrap_or_else(|| crate::os::home().join(".local/share"));
+        let args: Vec<_> = std::env::args().skip(1).collect();
+        start(&socket(dir("XDG_RUNTIME_DIR"), &data), &args, on_args)
+    }
+
+    /// The runtime directory of another user, which `su` leaves in the environment, does not count.
+    pub(super) fn socket(runtime: Option<PathBuf>, data: &Path) -> PathBuf {
+        let name = if cfg!(debug_assertions) { "rokan-dev" } else { "rokan" };
+        runtime
+            .filter(|dir| fs::metadata(dir).is_ok_and(|dir| dir.is_dir() && dir.uid() == me()))
+            .unwrap_or_else(|| data.join(name))
+            .join(format!("{name}.sock"))
+    }
+
+    pub(super) fn start(path: &Path, args: &[String], mut on_args: impl FnMut(Vec<String>) + Send + 'static) -> io::Result<Claim> {
+        DirBuilder::new().recursive(true).mode(0o700).create(path.parent().unwrap())?;
+        let lock = File::options()
+            .create(true)
+            .write(true)
+            .truncate(false)
+            .mode(0o600)
+            .open(path.with_extension("sock.lock"))?;
+        let deadline = Instant::now() + PATIENCE;
+        loop {
+            match lock.try_lock() {
+                Ok(()) => break,
+                Err(TryLockError::Error(e)) => return Err(e),
+                Err(TryLockError::WouldBlock) => {}
+            }
+            match forward(path, args) {
+                Ok(()) => return Ok(Claim::Forwarded),
+                Err(e) if e.kind() == ErrorKind::PermissionDenied || Instant::now() >= deadline => return Err(e),
+                Err(_) => std::thread::sleep(Duration::from_millis(10)),
+            }
+        }
+        match fs::remove_file(path) {
+            Err(e) if e.kind() != ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+        let listener = UnixListener::bind(path)?;
+        let guard = Guard { path: path.to_owned(), lock };
+        fs::set_permissions(path, Permissions::from_mode(0o600))?;
+        std::thread::spawn(move || {
+            for client in listener.incoming() {
+                let Ok(mut client) = client else {
+                    std::thread::sleep(Duration::from_secs(1)); // out of descriptors
+                    continue;
+                };
+                if let Ok(args) = receive(&client) {
+                    on_args(args);
+                    let _ = client.write_all(&[1]);
+                }
+            }
+        });
+        Ok(Claim::First(guard))
+    }
+
+    fn receive(client: &UnixStream) -> io::Result<Vec<String>> {
+        check(client)?;
+        client.set_read_timeout(Some(Duration::from_secs(1)))?;
+        Ok(serde_json::from_slice(&packet(client)?)?)
+    }
+
+    fn forward(path: &Path, args: &[String]) -> io::Result<()> {
+        let mut first = UnixStream::connect(path)?;
+        check(&first)?;
+        first.set_read_timeout(Some(PATIENCE))?;
+        first.write_all(&serde_json::to_vec(args)?)?;
+        first.shutdown(Shutdown::Write)?;
+        first.read_exact(&mut [0])
+    }
+
+    fn check(peer: &UnixStream) -> io::Result<()> {
+        if owner(peer)? == me() {
+            Ok(())
+        } else {
+            Err(ErrorKind::PermissionDenied.into())
+        }
+    }
+
+    fn me() -> u32 {
+        unsafe { libc::geteuid() }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn owner(peer: &UnixStream) -> io::Result<u32> {
+        use std::os::fd::AsRawFd;
+        let mut peer_is: libc::ucred = unsafe { std::mem::zeroed() };
+        let mut size = size_of::<libc::ucred>() as libc::socklen_t;
+        let read = unsafe { libc::getsockopt(peer.as_raw_fd(), libc::SOL_SOCKET, libc::SO_PEERCRED, (&raw mut peer_is).cast(), &mut size) };
+        if read == 0 { Ok(peer_is.uid) } else { Err(io::Error::last_os_error()) }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn owner(peer: &UnixStream) -> io::Result<u32> {
+        use std::os::fd::AsRawFd;
+        let (mut user, mut group) = (0, 0);
+        let read = unsafe { libc::getpeereid(peer.as_raw_fd(), &mut user, &mut group) };
+        if read == 0 { Ok(user) } else { Err(io::Error::last_os_error()) }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod unix_tests {
+    use super::{Claim, LIMIT, unix::*};
+    use std::io::{Read, Write};
+    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::net::{UnixListener, UnixStream};
+    use std::path::{Path, PathBuf};
+    use std::sync::{Arc, Barrier, mpsc};
+    use std::time::Duration;
+
+    const SOON: Duration = Duration::from_secs(5);
+
+    struct Dir(PathBuf);
+    impl Dir {
+        // Socket paths are short; the per-user temporary directory of macOS takes half of one.
+        fn new(name: &str) -> Self {
+            let dir = Path::new("/tmp").join(format!("rokan-{name}-{}", std::process::id()));
+            std::fs::create_dir(&dir).unwrap();
+            Self(dir)
+        }
+        fn socket(&self) -> PathBuf {
+            self.0.join("rokan.sock")
+        }
+    }
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn first(path: &Path) -> (Guard, mpsc::Receiver<Vec<String>>) {
+        let (tx, rx) = mpsc::channel();
+        match start(path, &[], move |args| tx.send(args).unwrap()).unwrap() {
+            Claim::First(guard) => (guard, rx),
+            Claim::Forwarded => panic!("expected the first instance"),
+        }
+    }
+
+    fn second(path: &Path, args: &[&str]) {
+        let args: Vec<_> = args.iter().map(|arg| arg.to_string()).collect();
+        assert!(matches!(start(path, &args, |_| unreachable!()).unwrap(), Claim::Forwarded));
+    }
+
+    #[test]
+    fn second_claim_forwards_its_arguments() {
+        let dir = Dir::new("forward");
+        let (guard, received) = first(&dir.socket());
+        assert_eq!(std::fs::metadata(dir.socket()).unwrap().permissions().mode() & 0o777, 0o600);
+        for args in [&["rokan://login?code=1"][..], &[]] {
+            second(&dir.socket(), args);
+            assert_eq!(received.recv_timeout(SOON).unwrap(), args);
+        }
+        drop(guard);
+        first(&dir.socket());
+    }
+
+    #[test]
+    fn a_stale_socket_is_taken_over() {
+        let dir = Dir::new("stale");
+        drop(UnixListener::bind(dir.socket()).unwrap());
+        assert!(dir.socket().exists() && UnixStream::connect(dir.socket()).is_err());
+        let (_guard, received) = first(&dir.socket());
+        second(&dir.socket(), &["--hidden"]);
+        assert_eq!(received.recv_timeout(SOON).unwrap(), ["--hidden"]);
+    }
+
+    #[test]
+    fn claim_without_a_runtime_dir() {
+        let dir = Dir::new("data");
+        let data = dir.0.join("share");
+        for runtime in [None, Some(dir.0.join("missing"))] {
+            let path = socket(runtime, &data);
+            assert_eq!(path.parent().unwrap().parent(), Some(&*data));
+            let (_guard, received) = first(&path);
+            assert_eq!(std::fs::metadata(path.parent().unwrap()).unwrap().permissions().mode() & 0o777, 0o700);
+            second(&path, &[]);
+            assert!(received.recv_timeout(SOON).unwrap().is_empty());
+        }
+        assert_eq!(socket(Some(dir.0.clone()), &data).parent(), Some(&*dir.0));
+    }
+
+    #[test]
+    fn two_claims_at_once_leave_one_first() {
+        let dir = Dir::new("race");
+        for _ in 0..20 {
+            let barrier = Arc::new(Barrier::new(2));
+            let claims: Vec<_> = (0..2)
+                .map(|_| {
+                    let (barrier, path) = (barrier.clone(), dir.socket());
+                    std::thread::spawn(move || {
+                        barrier.wait();
+                        start(&path, &[], |_| {}).unwrap()
+                    })
+                })
+                .collect();
+            let claims: Vec<_> = claims.into_iter().map(|claim| claim.join().unwrap()).collect();
+            assert_eq!(claims.iter().filter(|claim| matches!(claim, Claim::First(_))).count(), 1);
+        }
+    }
+
+    #[test]
+    fn an_oversized_message_is_dropped() {
+        let dir = Dir::new("oversized");
+        let (_guard, received) = first(&dir.socket());
+        let mut message = vec![b' '; LIMIT + 1];
+        message[..2].copy_from_slice(b"[]");
+        let mut client = UnixStream::connect(dir.socket()).unwrap();
+        let _ = client.write_all(&message);
+        let _ = client.shutdown(std::net::Shutdown::Write);
+        assert!(!matches!(client.read(&mut [0]), Ok(1)));
+        let _stalled = UnixStream::connect(dir.socket()).unwrap();
+        second(&dir.socket(), &["--quit"]);
+        assert_eq!(received.recv_timeout(SOON).unwrap(), ["--quit"]);
+        assert!(received.try_recv().is_err());
+    }
+}
 
 #[cfg(windows)]
 mod windows {

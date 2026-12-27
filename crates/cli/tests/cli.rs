@@ -40,10 +40,11 @@ impl Fixture {
 
     fn connect(&self, args: &[&str], input: &[u8], default_path: bool) -> (Child, UnixStream, Request) {
         let path = if default_path {
-            self.0.join(if cfg!(debug_assertions) {
-                "Library/Application Support/Rokan Dev/tools.sock"
-            } else {
-                "Library/Application Support/Rokan/tools.sock"
+            self.0.join(match (cfg!(target_os = "macos"), cfg!(debug_assertions)) {
+                (true, true) => "Library/Application Support/Rokan Dev/tools.sock",
+                (true, false) => "Library/Application Support/Rokan/tools.sock",
+                (false, true) => ".local/share/rokan-dev/tools.sock",
+                (false, false) => ".local/share/rokan/tools.sock",
             })
         } else {
             self.0.join("test.sock")

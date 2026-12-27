@@ -9,7 +9,7 @@ use crate::format;
 use crate::i18n::Text;
 use crate::testing::{Recorder, make, settle, system};
 use rokan_core::connections::{AuthRef, ConnectionDraft, SecretChange};
-use rokan_core::keystore::{KeyStore, MemoryKeyStore};
+use rokan_core::keystore::{FileKeyStore, KeyStore, MemoryKeyStore};
 use rokan_core::vault::backup::{self, Header};
 use rokan_core::vault::kdf::{Purpose, derive_key, root_key_id};
 use rokan_core::vault::recovery;
@@ -97,13 +97,22 @@ impl Real {
     }
 
     async fn start(&self) -> Arc<App> {
+        self.start_with(self.main.clone(), self.item.clone()).await
+    }
+
+    async fn start_in_files(&self) -> Arc<App> {
+        let [main, item] = ["vault-slots.json", "vault-restore.json"].map(|name| Arc::new(FileKeyStore::new(self.file(name))));
+        self.start_with(main, item).await
+    }
+
+    async fn start_with(&self, main: Arc<dyn KeyStore>, item: Arc<dyn KeyStore>) -> Arc<App> {
         let config = RealConfig {
             tools_endpoint: self.data.path().join("tools.sock"),
             data_dir: self.data.path().to_owned(),
             home: self.home.path().to_owned(),
             agents: None,
-            keystore: Ok(self.main.clone()),
-            restore_item: Ok(self.item.clone()),
+            keystore: Ok(main),
+            restore_item: Ok(item),
             local_user: None,
             shell: "/bin/sh".into(),
             shell_args: Vec::new(),
@@ -260,7 +269,7 @@ async fn a_stale_token_is_refused() {
     let (orphaned, orphan_mock, _rec) = make(MockScenario::RootMissingRecoverable).await;
     let d = token(orphaned.inspect_backup(same, None, Some(mock_recovery_words())).await);
     assert!(orphaned.begin_reset().is_some());
-    orphaned.confirm_reset().await.unwrap();
+    orphaned.confirm_reset(None).await.unwrap();
     assert_eq!(orphan_mock.live_checks(), 0);
     assert_eq!(orphaned.restore_backup(d).await, Err(message("error-restore-stale")));
 
@@ -330,7 +339,7 @@ async fn root_missing_restore_stages_too() {
     assert_eq!((staged["scrollback"].as_u64(), staged["welcome_done"].as_bool()), (Some(20_000), Some(true)));
 
     let unavailable = message("error-unavailable");
-    assert_eq!(app.confirm_reset().await, Err(unavailable.clone()));
+    assert_eq!(app.confirm_reset(None).await, Err(unavailable.clone()));
     assert_eq!(app.recover(mock_recovery_words(), None).await, Err(unavailable.clone()));
     assert_eq!(app.inspect_backup(same, None, Some(mock_recovery_words())).await, Err(unavailable));
     assert!(app.state().restore_pending);
@@ -550,7 +559,7 @@ async fn undo_restores_previous_data() {
     let state = app.restore_state();
     assert_eq!(state.undo_at, Some(app.restore_record().unwrap().at));
     assert!(state.preview.is_none());
-    app.confirm_restore(state.presentation);
+    app.confirm_restore(state.presentation, None);
     app.settled().await;
     let app = env.restart(app).await;
     assert_eq!(names(&app).await, ["a", "b"]);
@@ -761,8 +770,8 @@ async fn a_replacement_waits_for_the_closed_inspection() {
     app.settled().await;
     assert_eq!(mock.live_checks(), 1);
     assert!(matches!(app.restore_state().step, Some(crate::app::RestoreStep::Confirm { .. })));
-    app.confirm_restore(app.restore_state().presentation);
-    app.confirm_restore(app.restore_state().presentation);
+    app.confirm_restore(app.restore_state().presentation, None);
+    app.confirm_restore(app.restore_state().presentation, None);
     assert!(app.restore_state().restoring);
     app.close_restore();
     app.settled().await;
@@ -786,14 +795,69 @@ async fn confirmation_consumes_the_token_even_when_staging_fails() {
         app.settled().await;
         let error = BackendError::Unavailable;
         mock.fail_next(method::STAGE_RESTORE, if staged { BackendError::Staged(Box::new(error)) } else { error });
-        app.confirm_restore(app.restore_state().presentation);
+        app.confirm_restore(app.restore_state().presentation, None);
         app.settled().await;
         let s = app.restore_state();
         assert_eq!(s.step, (!staged).then_some(crate::app::RestoreStep::Failed));
         assert!(s.problem.is_some() && !s.busy && !s.restoring);
         assert_eq!(app.state().restore_pending, staged);
-        app.confirm_restore(app.restore_state().presentation);
+        app.confirm_restore(app.restore_state().presentation, None);
         app.settled().await;
         assert_eq!(mock.calls().iter().filter(|c| *c == method::STAGE_RESTORE).count(), 1);
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_vault_with_its_key_in_a_file_creates_restores_and_resets() {
+    async fn reopen(env: &Real, app: Arc<App>, password: &str) -> Arc<App> {
+        app.shutdown();
+        drop(app);
+        let app = env.start_in_files().await;
+        assert!(app.state().lock.locked && app.state().lock.password_only);
+        app.unlock(password.into()).await;
+        assert_eq!(app.state().lock.error, None);
+        assert!(!app.state().lock.locked);
+        app
+    }
+    let (source, env) = (Real::new(), Real::new());
+    let file = text(&source.home.path().join("a.rokanbackup"));
+    let theirs = source.app().await;
+    add(&theirs, "theirs").await;
+    theirs.export_backup(file.clone(), None).await.unwrap();
+    let words = theirs.recovery_words(None).await.unwrap().words;
+
+    let app = env.start_in_files().await;
+    assert_eq!(app.state().boot, BootState::PasswordNeeded);
+    assert_eq!(
+        fs::read_dir(env.data.path())
+            .unwrap()
+            .filter(|e| e.as_ref().unwrap().file_name().to_str().unwrap().contains("vault"))
+            .count(),
+        0
+    );
+    app.create_vault("first".into()).await.unwrap();
+    assert!(app.state().lock.password && !app.state().lock.locked);
+    add(&app, "ours").await;
+    let app = reopen(&env, app, "first").await;
+    assert_eq!(names(&app).await, ["ours"]);
+    assert!(app.remove_password("first".into()).await.is_err());
+
+    app.inspect_file(app.begin_pick().unwrap(), file);
+    app.settled().await;
+    app.submit_restore(app.restore_state().presentation, None, Some(words));
+    app.settled().await;
+    app.confirm_restore(app.restore_state().presentation, Some("second".into()));
+    app.settled().await;
+    assert!(app.state().restore_pending, "{:?}", app.restore_state().problem);
+    let app = reopen(&env, app, "second").await;
+    assert_eq!(names(&app).await, ["theirs"]);
+
+    app.shutdown();
+    drop(app);
+    fs::remove_file(env.file("vault-slots.json")).unwrap();
+    let app = env.start_in_files().await;
+    assert!(matches!(app.state().boot, BootState::RootMissing { .. }));
+    assert!(app.begin_reset().is_some());
+    app.confirm_reset(Some("third".into())).await.unwrap();
+    reopen(&env, app, "third").await;
 }

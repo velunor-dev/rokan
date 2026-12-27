@@ -107,7 +107,7 @@ impl HostsView {
             .right_0()
             .h_full()
     }
-    pub(super) fn chooser(&self, theme: &Theme, popup: ui::motion::Popup, room: gpui_kit::Pixels, cx: &Context<Self>) -> AnyElement {
+    pub(super) fn chooser(&self, theme: &Theme, popup: ui::motion::Popup, w: &gpui_kit::Window, cx: &Context<Self>) -> AnyElement {
         let m = &theme.metrics;
         let s = self.store.read(cx);
         let open = self.chooser;
@@ -228,7 +228,7 @@ impl HostsView {
             .relative()
             .top(px(popup.offset))
             .opacity(popup.opacity)
-            .max_h(room - px(2. * m.spacing[2]))
+            .max_h(crate::frame::inner_size(w).height - px(2. * m.spacing[2]))
             .min_w(px((m.sidebar_width + 2. * m.spacing[1]) * popup.scale))
             .focus_trap("overview-columns-panel", &self.chooser_focus)
             .tab_group()
@@ -243,7 +243,7 @@ impl HostsView {
             .when(windows, |e| e.child(desktops))
             .child(list.child(group))
             .when(table, |e| e.child(div().flex().flex_none().justify_between().child(reset).child(fit)));
-        let place = gpui_kit::anchored().position(self.chooser_at).snap_to_window_with_margin(px(m.spacing[2]));
-        gpui_kit::deferred(place.child(panel)).into_any_element()
+        let place = crate::frame::popup(self.chooser_at, gpui_kit::Anchor::TopLeft, px(m.spacing[2]), panel, w);
+        gpui_kit::deferred(place).into_any_element()
     }
 }

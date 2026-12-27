@@ -73,7 +73,7 @@ fn key(store: &Entity<Store>, e: &KeyDownEvent, w: &mut Window, cx: &mut App) {
 pub(crate) fn width(w: &Window, cx: &App) -> f32 {
     crate::sheet::root(w, cx)
         .and_then(|root| root.read(cx).dock().map(|d| d.read(cx).center_width(w, cx)))
-        .unwrap_or_else(|| w.viewport_size().width.into())
+        .unwrap_or_else(|| crate::frame::inner_size(w).width.into())
 }
 fn empty(files: &Entity<FilesStore>, theme: &Theme, cx: &App) -> Option<gpui_kit::Stateful<Div>> {
     let snap = &files.read(cx).browser.snapshot;

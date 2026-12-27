@@ -8,6 +8,7 @@
 //!
 //! Init, reset and orphan recovery must create and read back the item, never overwrite
 //! a reappearing one. Stage reset before creation and archive only after confirmation.
+//! A store that only takes a password never initializes on open: the caller asks for one, then calls `create`.
 //! Recovery words select a readable database by root id. Confirm
 //! the item before discarding the alternative. Password slots reopen locked.
 //! Install the public audit recipient before publishing keys. Lock leaves that
@@ -64,6 +65,7 @@ pub struct Vault {
 pub enum OpenOutcome {
     Ready(Vault),
     RootMissing(OrphanedVault),
+    PasswordNeeded(DataDir),
 }
 
 pub struct OrphanedVault {
@@ -98,10 +100,14 @@ pub enum VaultError {
     Backup(BackupError),
     RestoreItemMissing,
     RestoreStaged,
+    PasswordRequired,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Step {
+    ItemCreated,
+    InitBuilt,
+    InitInstalled,
     TmpBuilt,
     SyncTmpFile,
     SyncTmpDir,
@@ -215,14 +221,11 @@ impl Vault {
                     primary_is_tmp: true,
                 }));
             }
-            if reset_tmp_exists(&dir)? || dir.path().join(ROOT_TMP).try_exists().map_err(StoreError::Io)? {
-                return Err(VaultError::RecoveryNeeded);
+            refuse_leftovers(&dir)?;
+            if keystore.password_only() {
+                return Ok(OpenOutcome::PasswordNeeded(dir));
             }
-            Store::remove_temp(&dir, TempDb::Init)?;
-            let (list, root) = new_slots()?;
-            write_keychain(&*keystore, &list)?;
-            build_db(&dir, &list)?;
-            return Vault::ready(dir, &list, Some(&root), keystore).map(OpenOutcome::Ready);
+            return Vault::initialize(dir, keystore, None).map(OpenOutcome::Ready);
         };
         let root = match list.password_slot() {
             Some(_) => None,
@@ -257,6 +260,23 @@ impl Vault {
             }
         }
         Vault::ready(dir, &list, root.as_ref(), keystore).map(OpenOutcome::Ready)
+    }
+
+    pub fn create(dir: DataDir, keystore: Arc<dyn KeyStore>, password: (&[u8], Params)) -> Result<Vault, VaultError> {
+        if dir.path().join(DB_FILE).try_exists().map_err(StoreError::Io)? {
+            return Err(VaultError::RecoveryNeeded);
+        }
+        refuse_leftovers(&dir)?;
+        Vault::initialize(dir, keystore, Some(password))
+    }
+
+    fn initialize(dir: DataDir, keystore: Arc<dyn KeyStore>, password: Option<(&[u8], Params)>) -> Result<Vault, VaultError> {
+        let (list, root) = new_slots(&*keystore, password)?;
+        Store::remove_temp(&dir, TempDb::Init)?;
+        write_keychain(&*keystore, &list)?;
+        reached(Step::ItemCreated)?;
+        build_db(&dir, &list)?;
+        Vault::ready(dir, &list, Some(&root), keystore)
     }
 
     pub fn vault_id(&self) -> Uuid {
@@ -338,13 +358,13 @@ impl Vault {
 }
 
 impl OrphanedVault {
-    pub fn reset(mut self) -> Result<Vault, VaultError> {
+    pub fn reset(mut self, password: Option<(&[u8], Params)>) -> Result<Vault, VaultError> {
+        let (list, root) = new_slots(&*self.keystore, password)?;
         if self.primary_is_tmp {
             self.store.close_for_rename()?;
             install_root(&self.dir)?;
             self.store = Store::open_at(&self.dir.path().join(DB_FILE))?;
         }
-        let (list, root) = new_slots()?;
         prepare_reset(&self.dir, &self.store, &list)?;
         write_keychain(&*self.keystore, &list)?;
         orphan_db(&self.dir, self.store)?;
@@ -375,7 +395,7 @@ impl OrphanedVault {
             return Err(VaultError::NotRecoverable);
         }
         let (meta, install_tmp) = self.matching_meta(root).ok_or(RecoveryError::OtherVault)?;
-        let list = list_for(meta.vault_id, root, password)?;
+        let list = list_for(&*self.keystore, meta.vault_id, root, password)?;
         let store = if install_tmp && !self.primary_is_tmp {
             self.store.close_for_rename()?;
             Store::open_at(&self.dir.path().join(ROOT_TMP))?
@@ -403,9 +423,9 @@ impl OrphanedVault {
     }
 }
 
-fn new_slots() -> Result<(SlotList, RootKey), VaultError> {
+fn new_slots(keystore: &dyn KeyStore, password: Option<(&[u8], Params)>) -> Result<(SlotList, RootKey), VaultError> {
     let root = RootKey::generate().map_err(|_| VaultError::Rng)?;
-    Ok((SlotList::new_direct(random_uuid()?, root.clone()), root))
+    Ok((list_for(keystore, random_uuid()?, &root, password)?, root))
 }
 
 pub fn random_uuid() -> Result<Uuid, VaultError> {
@@ -454,8 +474,9 @@ pub(super) fn read_back(keystore: &dyn KeyStore, written: &[u8]) -> Result<(), V
 
 fn build_db(dir: &DataDir, list: &SlotList) -> Result<(), VaultError> {
     Store::create_atomic(dir, TempDb::Init, &meta_of(list))?;
+    reached(Step::InitBuilt)?;
     rename_durable(&dir.path().join(TempDb::Init.file_name()), &dir.path().join(DB_FILE)).map_err(StoreError::Io)?;
-    Ok(())
+    reached(Step::InitInstalled)
 }
 
 fn prepare_reset(dir: &DataDir, store: &Store, list: &SlotList) -> Result<(), VaultError> {
@@ -464,6 +485,13 @@ fn prepare_reset(dir: &DataDir, store: &Store, list: &SlotList) -> Result<(), Va
     let mut tmp = Store::open_at(&path)?;
     tmp.wipe_vault(&meta_of(list))?;
     tmp.close_for_rename()?;
+    Ok(())
+}
+
+fn refuse_leftovers(dir: &DataDir) -> Result<(), VaultError> {
+    if reset_tmp_exists(dir)? || dir.path().join(ROOT_TMP).try_exists().map_err(StoreError::Io)? {
+        return Err(VaultError::RecoveryNeeded);
+    }
     Ok(())
 }
 
@@ -637,6 +665,7 @@ impl fmt::Display for VaultError {
             VaultError::NotRecoverable => f.write_str("the database's vault identity is damaged; it cannot be recovered"),
             VaultError::Backup(e) => e.fmt(f),
             VaultError::RestoreItemMissing => f.write_str("restore not finished: the keychain item for the restore is missing"),
+            VaultError::PasswordRequired => f.write_str("this computer has no system key service: a lock password is required"),
             VaultError::RestoreStaged => f.write_str("a restore is staged and finishes on the next start"),
             VaultError::RootChangeInterrupted => f.write_str("root change interrupted; restart required"),
         }

@@ -321,9 +321,9 @@ impl Render for Flow {
                 body
             }
         };
-        let max_h = (f32::from(w.viewport_size().height) - m.editor_footer_height - 3. * m.h44).max(m.h44);
+        let max_h = (f32::from(crate::frame::inner_size(w).height) - m.editor_footer_height - 3. * m.h44).max(m.h44);
         let fields = ui::scroll("bench-body", div().max_h(px(max_h)).child(body), ui::ScrollAxis::Vertical);
-        let width = width.min(f32::from(w.viewport_size().width) - 2. * m.spacing[3]);
+        let width = width.min(f32::from(crate::frame::inner_size(w).width) - 2. * m.spacing[3]);
         let dialog = ui::form_dialog(
             title,
             subtitle,

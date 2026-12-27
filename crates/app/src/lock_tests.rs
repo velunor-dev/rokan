@@ -1023,3 +1023,85 @@ async fn delivery_rechecks_the_latest_submission_and_both_lock_states() {
     assert!(!app.has_notices());
     assert_eq!(app.notice_delivery(id(), 3, false), Delivery::Skip);
 }
+
+#[tokio::test]
+async fn password_needed_leads_to_welcome() {
+    let (app, mock, rec) = make(MockScenario::PasswordNeeded).await;
+    let state = app.state();
+    assert_eq!((state.boot, state.screen), (BootState::PasswordNeeded, BootScreen::SetPassword));
+    assert_eq!(app.create_vault(String::new()).await, Err(message("error-password-empty")));
+    assert_eq!(calls(&mock, method::CREATE_VAULT), 0);
+
+    rec.reenter(&app);
+    mock.fail_next(method::CREATE_VAULT, BackendError::Unavailable);
+    app.create_vault("p".into()).await.unwrap_err();
+    let state = app.state();
+    assert_eq!(state.screen, BootScreen::SetPassword);
+    assert_eq!(state.failure.unwrap().action, BootAction::Create);
+
+    app.create_vault("p".into()).await.unwrap();
+    let state = app.state();
+    assert_eq!((state.boot, state.screen, state.failure), (BootState::Ready, BootScreen::Welcome, None));
+    assert!(state.lock.password && state.lock.password_only && !state.lock.locked);
+    settle(&app).await;
+    assert!(
+        rec.seen()
+            .iter()
+            .all(|seen| matches!(seen.screen, BootScreen::SetPassword | BootScreen::Welcome))
+    );
+    app.lock().await;
+    app.unlock("p".into()).await;
+    assert!(!app.state().lock.locked);
+}
+
+#[tokio::test]
+async fn reset_and_restore_need_a_password_here() {
+    let empty = Err(message("error-password-empty"));
+    let (app, mock, _rec) = make(MockScenario::RootMissingRecoverable).await;
+    mock.set_password_only();
+    for password in [None, Some(String::new())] {
+        assert!(app.begin_reset().is_some());
+        assert_eq!(app.confirm_reset(password).await, empty);
+    }
+    assert_eq!(app.recover(mock_recovery_words(), None).await, empty);
+    assert_eq!(calls(&mock, method::RESET_ORPHANED) + calls(&mock, method::RECOVER_ORPHANED), 0);
+    assert!(matches!(app.state().boot, BootState::RootMissing { .. }));
+    assert!(app.begin_reset().is_some());
+    app.confirm_reset(Some("p".into())).await.unwrap();
+    assert!(app.state().lock.password);
+
+    let dir = tempfile::tempdir().unwrap();
+    for other in [false, true] {
+        let (app, mock, _rec) = make(MockScenario::Populated { connections: 1, groups: 0 }).await;
+        app.set_password(None, "p".into()).await.unwrap();
+        mock.set_password_only();
+        let backup = mock_backup(other);
+        let file = dir.path().join("backup");
+        std::fs::write(&file, &backup.bytes).unwrap();
+        app.inspect_file(app.begin_pick().unwrap(), file.to_str().unwrap().into());
+        settle(&app).await;
+        app.submit_restore(app.restore_state().presentation, (!other).then(|| "p".into()), other.then_some(backup.words));
+        settle(&app).await;
+        let ticket = app.restore_state().presentation;
+        app.confirm_restore(ticket, None);
+        settle(&app).await;
+        if other {
+            assert_eq!(app.restore_state().problem, Some(crate::i18n::t("error-password-empty")));
+            assert_eq!(calls(&mock, method::STAGE_RESTORE), 0);
+            app.confirm_restore(ticket, Some("new".into()));
+            settle(&app).await;
+        }
+        assert!(app.state().restore_pending);
+        assert_eq!(calls(&mock, method::STAGE_RESTORE), 1);
+    }
+}
+
+#[tokio::test]
+async fn the_lock_password_cannot_be_removed_here() {
+    let (app, mock, _rec) = make(MockScenario::PasswordNeeded).await;
+    app.create_vault("p".into()).await.unwrap();
+    assert_eq!(app.remove_password("p".into()).await, Err(message("error-vault-password-required")));
+    assert_eq!(calls(&mock, method::WRITE_KEYCHAIN), 0);
+    assert!(app.state().lock.password);
+    app.set_password(Some("p".into()), "q".into()).await.unwrap();
+}

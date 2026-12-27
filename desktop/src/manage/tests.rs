@@ -87,6 +87,28 @@ impl Scene {
         wait_until(cx, |cx| self.store.read_with(cx, |m, _| f(m)));
     }
 }
+#[cfg(not(windows))]
+#[gpui_kit::test]
+fn the_next_window_shows_the_same_host_and_section(cx: &mut TestAppContext) {
+    let (s, cx) = Scene::ready(cx, 6, Sites);
+    let (root, core) = (s.root.clone(), s.core.clone());
+    core.sessions().connect(host(0)); // the terminal in front is of another host
+    wait_until(cx, |_| core.sessions().state().sessions.len() == 2);
+    core.navigate(AppPage::Manage);
+    s.wait(cx, |m| m.snapshot.connection == host(6));
+    let targets = s.store.read_with(cx, |m, _| m.targets.len());
+    crate::main_window::tests::own(&root, cx);
+    drop(s);
+    cx.update(|w, cx| crate::shell::close_with_tray(true, w, cx));
+    cx.run_until_parked();
+    assert!(cx.windows().is_empty());
+    crate::main_window::tests::show(&root, cx);
+    let store = root.read_with(cx, |s, _| s.features.manage.clone());
+    store.read_with(cx, |m, _| {
+        assert_eq!((m.targets.len(), &m.snapshot.connection, m.section()), (targets, &host(6), Sites));
+    });
+    core.shutdown()
+}
 #[gpui_kit::test]
 fn manage_page_routes_and_watches(cx: &mut TestAppContext) {
     let (s, cx) = Scene::open(cx, MockScenario::Management);

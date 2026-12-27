@@ -41,6 +41,7 @@ impl TempDb {
     }
 }
 
+#[derive(Debug)]
 pub struct DataDir {
     path: PathBuf,
     lock: File,

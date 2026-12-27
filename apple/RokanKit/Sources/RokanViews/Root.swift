@@ -33,6 +33,7 @@ public struct Root: View {
             case .starting: BootView(model: model, problem: nil, quit: quit, confirm: confirm)
             case .keyStoreWaiting: BootView(model: model, problem: nil, waiting: true, quit: quit, confirm: confirm)
             case .problem(let state): BootView(model: model, problem: state, quit: quit, confirm: confirm)
+            case .setPassword: EmptyView() // The macOS keychain always takes the key, so this never appears here.
             case .locked: LockPage(model: model)
             case .needsRestart: BootView(model: model, problem: .needsRestart, quit: quit, confirm: confirm)
             case .restorePending: RestorePendingPage(model: model, quit: quit)

@@ -8,7 +8,7 @@
 
 Rokan is an SSH client that puts terminals, file transfers and server management in one window.
 
-The Mac app is native, built with SwiftUI and AppKit. The Windows app draws its interface with [GPUI](https://www.gpui.rs). Both run on the same Rust core.
+The Mac app is native, built with SwiftUI and AppKit. The Windows and Linux apps draw their interface with [GPUI](https://www.gpui.rs). All of them run on the same Rust core.
 
 Website: [rokan.dev](https://rokan.dev)
 
@@ -29,7 +29,7 @@ Website: [rokan.dev](https://rokan.dev)
 
 Looking after a few servers usually means keeping a terminal, a file transfer client and a server panel open side by side. Rokan began with the wish for one tool that does all of it and stays:
 
-- **Light.** The core is written in Rust, and neither app embeds a browser.
+- **Light.** The core is written in Rust, and none of the apps embeds a browser.
 - **Secure.** Passwords and private keys are encrypted on your computer, cloud backups are encrypted before they leave it, and the client is open source.
 - **Complete.** Terminals, files, monitoring, sites, firewalls and containers are all in one window.
 
@@ -39,9 +39,10 @@ Looking after a few servers usually means keeping a terminal, a file transfer cl
 - Transfer files over SFTP, edit remote files locally and forward ports.
 - Run saved commands across multiple hosts.
 - Monitor resources and the latency between servers, test routes, compare benchmarks and manage Docker containers.
-- Manage Linux services, firewalls, nginx sites and certificates, and install Redis or PostgreSQL as plugins.
+- Manage Linux services, firewalls, nginx sites and certificates, and install plugins such as Redis or PostgreSQL from an online catalog.
 - Forward ports from one server to another over TLS or WireGuard.
 - Add Windows hosts with one command, preview their desktops in the overview and see their resources, processes and services.
+- Keep track of what servers and domains cost and when they expire, with reminders before they run out.
 - Save encrypted backups of hosts and settings to a file or a Rokan account.
 - Give local AI tools scoped access through MCP or the `rokan` CLI, including the desktop of a Windows host if you allow it.
 
@@ -49,6 +50,7 @@ Looking after a few servers usually means keeping a terminal, a file transfer cl
 
 - macOS 14 or later on Apple silicon or Intel.
 - Windows 10 version 1809 or later on x64.
+- Linux on x86-64 or ARM64, with GNOME or KDE: Ubuntu 22.04, Debian 12, Fedora 40 or later.
 
 The optional agent runs on these servers.
 
@@ -62,15 +64,20 @@ Rokan works without an account. Signing in and cloud backup use the service at r
 
 ## Install
 
-[![Download for macOS](https://img.shields.io/badge/macOS-Download-0969DA?style=for-the-badge&logo=apple&logoColor=white)](https://rokan.dev/releases/macos/latest) [![Download for Windows](https://img.shields.io/badge/Windows-Download-0969DA?style=for-the-badge)](https://rokan.dev/releases/windows/latest)
+[![Download for macOS](https://img.shields.io/badge/macOS-Download-0969DA?style=for-the-badge&logo=apple&logoColor=white)](https://rokan.dev/releases/macos/latest) [![Download for Windows](https://img.shields.io/badge/Windows-Download-0969DA?style=for-the-badge)](https://rokan.dev/releases/windows/latest) [![Download for Linux](https://img.shields.io/badge/Linux-Download-0969DA?style=for-the-badge&logo=linux&logoColor=white)](https://rokan.dev/releases/linux/latest)
 
-Every version is on [GitHub Releases](https://github.com/velunor-dev/rokan/releases). On a Mac, you can also install from the terminal:
+Every version is on [GitHub Releases](https://github.com/velunor-dev/rokan/releases). On a Mac or on Linux, you can also install from the terminal:
 
 ```sh
+# macOS
 curl -fsSL https://rokan.dev/install.sh | sh
+# Linux
+curl -fsSL https://rokan.dev/releases/linux/install.sh | sh
 ```
 
-The macOS app is self-signed and has not been notarized by Apple, and neither installer is signed, so macOS and Windows warn when you open a downloaded installer. To continue:
+On Linux, the command installs Rokan in your home folder, and the app updates itself. The deb and rpm packages install it for all users and add a software source, so Rokan is updated together with your system.
+
+The macOS app is self-signed and has not been notarized by Apple, and neither the macOS nor the Windows installer is signed, so macOS and Windows warn when you open a downloaded installer. To continue:
 
 - macOS: open System Settings → Privacy & Security and click “Open Anyway”.
 - Windows: click “More info”, then “Run anyway”.
@@ -79,13 +86,10 @@ The macOS app is self-signed and has not been notarized by Apple, and neither in
 
 Next version:
 
-- A Linux desktop client.
 - Faster and lighter: quicker startup and response, and less memory in use.
-- Costs and expiry dates of servers and domains, with reminders before they run out.
 
 Later:
 
-- An online catalog of plugins.
 - More server management tools, including visual configuration for Apache.
 - Cloud monitoring and alert notifications.
 - A mobile app and sync across devices.

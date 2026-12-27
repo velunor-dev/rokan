@@ -71,6 +71,18 @@ impl SettingsView {
         cx.notify();
     }
 
+    #[cfg(not(windows))]
+    pub(crate) fn unsaved_command(&self, cx: &App) -> bool {
+        self.editor.as_ref().is_some_and(|e| {
+            let (name, group) = (ui::input_value(&e.name, cx), ui::input_value(&e.group, cx));
+            let command = ui::input_value(&e.command, cx);
+            match &e.original {
+                Some(q) => q.name != name.trim() || q.group != group.trim() || command != q.command || q.click != e.click,
+                None => ![name, group, command].iter().all(|text| text.is_empty()),
+            }
+        })
+    }
+
     fn write_quick(&mut self, close: bool, work: impl Future<Output = Result<(), AppError>> + 'static, cx: &mut Context<Self>) {
         if self.quick_busy {
             return;

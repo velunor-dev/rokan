@@ -14,7 +14,7 @@ use windows::{
 };
 use windows_registry::{Key, Result};
 
-pub const AUMID: &str = if cfg!(debug_assertions) { "dev.rokan.Rokan.Dev" } else { "dev.rokan.Rokan" };
+pub use crate::launch::APP_ID as AUMID;
 pub const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 pub const PROTOCOL: &str = r"Software\Classes\rokan";
 pub const COMMAND: &str = r"shell\open\command";

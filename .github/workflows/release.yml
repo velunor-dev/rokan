@@ -2,7 +2,11 @@
 # The self-signed Rokan Release identity may be absent from the valid-only identity list.
 # The GitHub release stays a draft until its packages have been tried. Publish it before the version on rokan.dev, whose
 # download links point at it.
-# The signing keys are secrets of the `release` environment, so each job waits for an approval.
+# The signing keys are secrets of the `release` environment, so each job that uses them waits for an approval. The linux
+# jobs only build, package and try the packages and need none; linux-release signs, uploads and registers what they made.
+# The Linux agents contain Mac programs, which only the macos job can build, and the release notes are compiled into the
+# Linux app, so that job also fetches them.
+# Linux builds on Ubuntu 22.04, because a program needs the glibc of its build system or a later one.
 name: Release
 
 on:
@@ -46,7 +50,17 @@ jobs:
         env:
           ROKAN_RELEASE_TOKEN: ${{ secrets.ROKAN_RELEASE_TOKEN }}
         shell: bash
-        run: printf '%s' "$ROKAN_RELEASE_TOKEN" | apple/scripts/fetch-release-notes.sh "$VERSION"
+        run: |
+          printf '%s' "$ROKAN_RELEASE_TOKEN" | apple/scripts/fetch-release-notes.sh "$VERSION" linux
+          mv target/release-notes "$RUNNER_TEMP/linux-notes"
+          printf '%s' "$ROKAN_RELEASE_TOKEN" | apple/scripts/fetch-release-notes.sh "$VERSION"
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: linux-notes
+          path: ${{ runner.temp }}/linux-notes/
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Prepare build tools
         run: |
@@ -227,3 +241,143 @@ jobs:
           Invoke-RestMethod -Method Put -ContentType 'application/json' -InFile "$env:RUNNER_TEMP/out/artifact.json" `
             -Headers @{ Authorization = "Bearer $env:ROKAN_RELEASE_TOKEN" } `
             -Uri "https://rokan.dev/api/admin/releases/windows/$env:VERSION/artifact"
+
+  linux:
+    needs: macos
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-22.04
+          - arch: aarch64
+            runner: ubuntu-22.04-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+
+      - name: Check release tag and install Rust
+        run: |
+          version=$(sed -nE 's/^version = "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' desktop/Cargo.toml)
+          if [[ -z "$version" || "$TAG" != "v$version" ]]; then
+            echo "Expected the tag for rokan-desktop version $version" >&2
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          rustup toolchain install "$(sed -nE 's/^channel = "([^"]+)".*/\1/p' rust-toolchain.toml)" --profile minimal
+
+      - name: Install libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libfontconfig-dev libxkbcommon-x11-dev
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: agents
+          path: target/agent
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: linux-notes
+          path: target/release-notes
+
+      - name: Build
+        env:
+          CARGO_PROFILE_RELEASE_STRIP: symbols
+          ROKAN_FEED_URL: https://rokan.dev/releases/linux/appcast.xml
+          ROKAN_RELEASE_NOTES_DIR: ${{ github.workspace }}/target/release-notes
+        run: |
+          key=$(sed -nE 's/^ +ROKAN_ED_PUBLIC_KEY: ([A-Za-z0-9+/]+=)$/\1/p' apple/project.yml)
+          export ROKAN_ED_PUBLIC_KEY="${key:?}" ROKAN_VERSION="$VERSION"
+          cargo build --locked --release --manifest-path desktop/Cargo.toml -p rokan-desktop --target-dir target
+          cargo build --locked --release -p rokan-cli
+
+      - name: Package
+        run: |
+          desktop/scripts/package-linux.sh "$VERSION" ${{ matrix.arch }} target/release target/agent \
+            desktop/linux/repo-key.asc "$RUNNER_TEMP/out"
+          scripts/check-release.sh "$RUNNER_TEMP/out/Rokan-$VERSION-linux-${{ matrix.arch }}.tar.gz"
+
+      - name: Try the packages
+        run: desktop/scripts/tests/package-linux.sh "$RUNNER_TEMP/out"
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Rokan-${{ env.VERSION }}-linux-${{ matrix.arch }}
+          path: ${{ runner.temp }}/out/
+          if-no-files-found: error
+          retention-days: 7
+
+  linux-release:
+    needs: linux
+    runs-on: ubuntu-24.04
+    environment: release
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+
+      - name: Install Rust
+        run: |
+          echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+          rustup toolchain install "$(sed -nE 's/^channel = "([^"]+)".*/\1/p' rust-toolchain.toml)" --profile minimal
+
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: Rokan-*-linux-*
+          path: target/linux
+          merge-multiple: true
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: linux-notes
+          path: target/release-notes
+
+      - name: Build the signing tool before the key is there
+        run: cargo build --locked --release -p rokan-update --bin rokan-release
+
+      - name: Sign the update feed
+        env:
+          SPARKLE_ED_KEY: ${{ secrets.SPARKLE_ED_KEY }}
+        run: |
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/sparkle.key"' EXIT
+          printf '%s' "$SPARKLE_ED_KEY" > "$RUNNER_TEMP/sparkle.key"
+          unset SPARKLE_ED_KEY
+          key=$(sed -nE 's/^ +ROKAN_ED_PUBLIC_KEY: ([A-Za-z0-9+/]+=)$/\1/p' apple/project.yml)
+          desktop/scripts/release-linux.sh "$VERSION" target/linux target/release-notes "$RUNNER_TEMP/sparkle.key" \
+            "${key:?}" "$RUNNER_TEMP/out"
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Rokan-${{ env.VERSION }}-linux
+          path: ${{ runner.temp }}/out/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # --clobber lets a failed upload run again. Only a draft can change: the files of a published release are fixed.
+        run: gh release upload "$TAG" --clobber target/linux/*
+
+      - name: Backfill release
+        env:
+          ROKAN_RELEASE_TOKEN: ${{ secrets.ROKAN_RELEASE_TOKEN }}
+        run: |
+          status=$(printf 'Authorization: Bearer %s\n' "$ROKAN_RELEASE_TOKEN" | curl -q -sS --fail-with-body -H @- \
+            -X PUT -H 'Content-Type: application/json' --data-binary "@$RUNNER_TEMP/out/artifact.json" \
+            -o /dev/null -w '%{http_code}' "https://rokan.dev/api/admin/releases/linux/$VERSION/artifact")
+          if [[ "$status" != 2?? ]]; then
+            echo "Unexpected HTTP $status for release artifact" >&2
+            exit 1
+          fi

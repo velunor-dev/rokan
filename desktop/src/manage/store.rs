@@ -30,7 +30,7 @@ pub struct ManageStore {
     page: bool,
     lock_epoch: u64,
     pub(super) targets: Vec<rokan_app::batch::BatchTarget>,
-    last_host: Option<String>,
+    pub(crate) last_host: Option<String>,
     jump: Option<(String, ManageSection)>,
     pub(super) sample_time: Option<u64>,
     pub(super) searches: HashMap<&'static str, common::PendingSearch>,

@@ -489,7 +489,7 @@ impl RenderOnce for Modal {
         }
         cx.global::<Triggers>().0.borrow_mut().insert(depth, (focus.downgrade(), previous, closing));
         let cancel = self.reply.clone();
-        let viewport = room(w, self.top);
+        let (viewport, insets) = (room(w, self.top), crate::frame::insets(w));
         let axis = self.fit.and_then(|min| match (viewport.width < min.width, viewport.height < min.height) {
             (true, true) => Some(ScrollAxis::Both),
             (true, false) => Some(ScrollAxis::Horizontal),
@@ -503,17 +503,22 @@ impl RenderOnce for Modal {
             None => popup.into_any_element(),
         };
         let dialog = base::Dialog::new(cx)
-            .pt(px(self.top))
+            .pt(insets.top + px(self.top))
+            .pb(insets.bottom)
             .layer(index + self.layer, top && !self.covered)
             .focus_handle(focus)
             .accessibility_label(self.title)
             .backdrop(
-                if self.dimmed {
-                    sheet_backdrop(self.scrim * sample.opacity)
-                } else {
-                    div().size_full()
-                }
-                .occlude(),
+                div()
+                    .size_full()
+                    .pt(insets.top)
+                    .pr(insets.right)
+                    .pb(insets.bottom)
+                    .pl(insets.left)
+                    .when(self.dimmed, |e| {
+                        e.child(crate::frame::round(sheet_backdrop(self.scrim * sample.opacity), crate::frame::corners(w)))
+                    })
+                    .occlude(),
             )
             .close_on_backdrop_press(false)
             .on_ok(move |_, w, cx| {
@@ -571,7 +576,7 @@ pub(crate) fn dialog_room(w: &Window, t: &Theme) -> gpui_kit::Size<gpui_kit::Pix
     room(w, t.metrics.h44 - t.metrics.spacing[4])
 }
 fn room(w: &Window, title: f32) -> gpui_kit::Size<gpui_kit::Pixels> {
-    let viewport = w.viewport_size();
+    let viewport = crate::frame::inner_size(w);
     gpui_kit::size(viewport.width, viewport.height - px(title))
 }
 pub(crate) fn any_dialog(window: gpui_kit::WindowId, cx: &App) -> bool {

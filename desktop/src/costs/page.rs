@@ -98,7 +98,7 @@ impl Render for Page {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let width = crate::sheet::root(w, cx)
             .and_then(|r| r.read(cx).dock().map(|d| d.read(cx).center_width(w, cx)))
-            .unwrap_or_else(|| w.viewport_size().width.into());
+            .unwrap_or_else(|| crate::frame::inner_size(w).width.into());
         let s = self.store.read(cx);
         let theme = s.theme();
         let m = &theme.metrics;

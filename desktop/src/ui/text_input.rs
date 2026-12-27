@@ -492,7 +492,7 @@ impl RenderOnce for FieldView {
         let copies = reveal.as_ref().map(|(state, _)| (state.clone(), input.clone()));
         self.input.update(cx, |state, _| state.set_editor_style(self.style));
         self.field
-            .when_some(self.dots.filter(|_| masked), dots)
+            .when_some(self.dots.filter(|_| masked && !input_is_empty(&input, cx)), dots)
             .id(("field", self.input.entity_id()))
             .when_some(self.focus_line, |e, line| focus::focus_style(e, |s| s.border_color(accent).border(px(line))))
             .map(|e| composition_keys(e, &self.input))

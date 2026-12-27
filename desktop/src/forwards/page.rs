@@ -124,7 +124,7 @@ impl Render for Page {
         let s = self.store.read(cx);
         let width = crate::sheet::root(w, cx)
             .and_then(|r| r.read(cx).dock().map(|d| d.read(cx).center_width(w, cx)))
-            .unwrap_or_else(|| w.viewport_size().width.into());
+            .unwrap_or_else(|| crate::frame::inner_size(w).width.into());
         let f = s.features.forwards.read(cx);
         let snap = &f.snapshot;
         let loading = snap.loading;

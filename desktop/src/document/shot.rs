@@ -30,18 +30,18 @@ pub(crate) fn title(page: ShotPage) -> &'static str {
 
 pub(crate) fn prepare(page: ShotPage, shell: Entity<Shell>, w: &mut Window, cx: &mut App) {
     w.set_window_title("Rokan (main)");
-    let (store, main) = (shell.read(cx).store.clone(), w.window_handle());
+    let store = shell.read(cx).store.clone();
     cx.spawn(async move |cx| {
-        if let Err(error) = show(page, store, main, cx).await {
+        if let Err(error) = show(page, store, cx).await {
             eprintln!("SHOT {}: {error}", page.name())
         }
     })
     .detach()
 }
 
-async fn show(page: ShotPage, store: Entity<Store>, main: AnyWindowHandle, cx: &mut AsyncApp) -> Result<(), String> {
+async fn show(page: ShotPage, store: Entity<Store>, cx: &mut AsyncApp) -> Result<(), String> {
     let (core, motion) = store.read_with(cx, |s, _| (s.core().clone(), s.theme().motion));
-    let window = opened(page, &core, store, main, cx).await?;
+    let window = opened(page, &core, store, cx).await?;
     until(window, cx, |s, _, _| {
         s.state.status == DocumentStatus::Binary || s.state.editable || !s.loaded.parts.is_empty()
     })
@@ -103,7 +103,7 @@ async fn show(page: ShotPage, store: Entity<Store>, main: AnyWindowHandle, cx: &
     ready.map_err(|error| error.to_string())
 }
 
-async fn opened(page: ShotPage, core: &Core, store: Entity<Store>, main: AnyWindowHandle, cx: &mut AsyncApp) -> Result<AnyWindowHandle, String> {
+async fn opened(page: ShotPage, core: &Core, store: Entity<Store>, cx: &mut AsyncApp) -> Result<AnyWindowHandle, String> {
     let (dir, name) = file(page);
     let session = crate::files::shot::connect(core, &cx.background_executor().clone()).await?;
     let files = core.files();
@@ -114,7 +114,7 @@ async fn opened(page: ShotPage, core: &Core, store: Entity<Store>, main: AnyWind
         return Err(format!("no {name}"));
     };
     let document = core.documents().open(place.clone(), row.id.clone()).map_err(|error| error.to_string())?;
-    cx.update(|cx| open(place, row.id, store, main, cx)).map_err(|error| error.to_string())?;
+    cx.update(|cx| open(place, row.id, store, cx)).map_err(|error| error.to_string())?;
     for _ in 0..800 {
         if let Some(window) = cx.update(|cx| cx.global::<Windows>().0.get(&document.id()).copied().flatten()) {
             return Ok(window);

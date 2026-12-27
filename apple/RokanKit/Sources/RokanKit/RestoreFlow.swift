@@ -94,7 +94,7 @@ import UniformTypeIdentifiers
     }
 
     public func confirm() {
-        app.confirmRestore(ticket: snapshot.presentation)
+        app.confirmRestore(ticket: snapshot.presentation, password: nil)
         sync()
     }
 

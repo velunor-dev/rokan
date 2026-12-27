@@ -74,23 +74,18 @@ impl FilesStore {
         })
         .detach()
     }
-    pub(crate) fn edit(&self, p: FilesPlace, row: String, editor: String, cx: &Context<Self>) -> impl Future<Output = Result<(), AppError>> + use<> {
+    pub(crate) fn edit(&self, p: FilesPlace, row: String, editor: String) -> impl Future<Output = Result<(), AppError>> + use<> {
         let guard = crate::lock::Guard::at(&self.core, self.epoch);
         let tr = self.core.transfers();
-        let owner = cx.weak_entity();
-        let mut app = cx.to_async();
         async move {
             let path = tr.edit(p.session, p.dir, p.visit, row).await?;
             if guard.valid() {
-                crate::os::open::edit(&path, &editor).map_err(|_| AppError::Failed {
+                crate::os::open::edit(&path, &editor).await.map_err(|_| AppError::Failed {
                     message: t("ui-files-editor-failed"),
                 })?;
-                let _ = owner.update(&mut app, |s, _| {
-                    if !s.watching {
-                        s.watching = true;
-                        tr.watch_edits()
-                    }
-                });
+            }
+            if guard.valid() {
+                tr.watch_edits() // the window may be gone by now
             }
             Ok(())
         }
@@ -128,8 +123,7 @@ impl FilesStore {
                     a => a == OpenBuiltIn,
                 };
                 let guard = crate::lock::Guard::at(&self.core, self.epoch);
-                let editor = self.edit(p.clone(), row.clone(), settings.editor_app.clone(), cx);
-                let main = w.window_handle();
+                let editor = self.edit(p.clone(), row.clone(), settings.editor_app.clone());
                 let app = cx.to_async();
                 self.run(
                     async move {
@@ -138,7 +132,7 @@ impl FilesStore {
                         } else if !built_in {
                             editor.await
                         } else if guard.valid() {
-                            app.update(|cx| crate::document::open(p, row, store, main, cx))
+                            app.update(|cx| crate::document::open(p, row, store, cx))
                         } else {
                             Ok(())
                         }

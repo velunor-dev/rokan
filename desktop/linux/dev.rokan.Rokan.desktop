@@ -1,0 +1,20 @@
+[Desktop Entry]
+Type=Application
+Name=Rokan
+GenericName=SSH Client
+GenericName[zh_CN]=SSH 客户端
+GenericName[ja]=SSH クライアント
+GenericName[ko]=SSH 클라이언트
+GenericName[ru]=SSH-клиент
+Comment=Terminals, file transfers and server management in one window
+Comment[zh_CN]=终端、文件传输和服务器管理集中在一个窗口
+Comment[ja]=ターミナル、ファイル転送、サーバー管理を 1 つのウインドウで
+Comment[ko]=터미널, 파일 전송, 서버 관리를 하나의 창에서
+Comment[ru]=Терминалы, передача файлов и управление серверами в одном окне
+Exec=/opt/rokan/rokan-desktop %u
+Icon=dev.rokan.Rokan
+Terminal=false
+Categories=Network;RemoteAccess;
+Keywords=ssh;sftp;terminal;server;
+MimeType=x-scheme-handler/rokan;
+StartupWMClass=dev.rokan.Rokan

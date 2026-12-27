@@ -64,6 +64,30 @@ pub struct Features {
     pub costs: Entity<crate::costs::store::CostsStore>,
     pub plugins: Entity<crate::plugins::store::PluginsStore>,
 }
+impl Features {
+    fn new(core: &Arc<Core>, pulses: &HashMap<ModelId, Entity<Pulse>>, real: bool, cx: &mut Context<Store>) -> Self {
+        let pulse = |model| pulses[&model].clone();
+        Self {
+            files: crate::files::store::new(core.clone(), pulse(ModelId::Files), cx),
+            transfers: crate::transfers::store::new(core.clone(), pulse(ModelId::Transfers), cx),
+            forwards: crate::forwards::store::new(core.clone(), pulse(ModelId::Forwards), cx),
+            editor: crate::editor::store::new(core.clone(), pulse(ModelId::Editor), cx),
+            monitor: crate::monitor::store::new(core.clone(), pulse(ModelId::Monitor), cx),
+            processes: crate::processes::store::new(core.clone(), pulse(ModelId::Processes), cx),
+            bench: crate::bench::store::new(core.clone(), pulse(ModelId::Monitor), cx),
+            manage: crate::manage::store::new(core.clone(), [ModelId::Manage, ModelId::Tunnels].map(pulse), &cx.entity(), cx),
+            containers: crate::containers::store::new(core.clone(), pulse(ModelId::Containers), cx),
+            cloud: crate::cloud::store::new(core.clone(), pulse(ModelId::Cloud), real, cx),
+            ai: crate::ai::store::new(core.clone(), pulse(ModelId::Ai), cx),
+            costs: crate::costs::store::new(core.clone(), pulse(ModelId::Costs), cx),
+            plugins: crate::plugins::store::new(core.clone(), pulse(ModelId::Plugins), &cx.entity(), cx),
+        }
+    }
+}
+fn actions(core: &Arc<Core>, cx: &mut Context<Store>) -> Entity<crate::overview::actions::Actions> {
+    let store = cx.weak_entity();
+    cx.new(|_| crate::overview::actions::Actions::new(store, core.clone()))
+}
 pub struct Store {
     pub(crate) features: Features,
     pulses: HashMap<ModelId, Entity<Pulse>>,
@@ -114,12 +138,28 @@ impl Store {
             }
         }
     }
+    /// The fields kept here belong to the window that made them, so the next window starts without them.
+    #[cfg(not(windows))]
+    pub(crate) fn leave_window(&mut self, cx: &mut Context<Self>) {
+        self.set_visible(false, cx);
+        let host = self.features.manage.read(cx).last_host.clone();
+        self.features = Features::new(&self.core, &self.pulses, true, cx); // only Windows looks at `real`
+        self.features.manage.update(cx, |m, _| m.last_host = host);
+        self.overview = actions(&self.core, cx);
+        self.dirty.extend(self.pulses.keys());
+    }
     pub fn core(&self) -> &Arc<Core> {
         &self.core
     }
 
     pub fn boot(&self) -> &AppSnapshot {
         &self.boot
+    }
+
+    #[cfg(test)]
+    pub(crate) fn show_screen(&mut self, screen: BootScreen, cx: &mut Context<Self>) {
+        self.boot.screen = screen;
+        cx.notify()
     }
 
     pub fn settings(&self) -> &SettingsSnapshot {
@@ -321,13 +361,14 @@ pub fn attach(source: Source, system: SystemInfo, cx: &mut gpui_kit::App) -> Ent
     let real = matches!(source, Source::Real { .. });
     let core = match source {
         Source::Mock(scenario) => Core::mock(scenario, Arc::new(bridge)),
-        #[cfg(not(windows))]
-        Source::Real { .. } => panic!("real backend is Windows only"),
-        #[cfg(windows)]
+        #[cfg(target_os = "macos")]
+        Source::Real { .. } => panic!("real backend runs on Windows and Linux"),
+        #[cfg(not(target_os = "macos"))]
         Source::Real { development, home, agents } => {
             let home = home.to_string_lossy().into_owned();
             let dir = rokan_app::diag::log_default_dir(home.clone(), development);
-            if let Err(e) = rokan_app::diag::log_install(dir, format!("Rokan {} Windows", rokan_app::VERSION)) {
+            let os = if cfg!(windows) { "Windows" } else { "Linux" };
+            if let Err(e) = rokan_app::diag::log_install(dir, format!("Rokan {} {os}", rokan_app::VERSION)) {
                 eprintln!("{e}");
             }
             Core::new(development, home, agents.to_string_lossy().into_owned(), Arc::new(bridge))
@@ -357,26 +398,7 @@ pub fn attach(source: Source, system: SystemInfo, cx: &mut gpui_kit::App) -> Ent
     .map(|id| (id, cx.new(|_| Pulse)))
     .collect();
     let store = cx.new(|cx| Store {
-        features: Features {
-            files: crate::files::store::new(core.clone(), pulses[&ModelId::Files].clone(), cx),
-            transfers: crate::transfers::store::new(core.clone(), pulses[&ModelId::Transfers].clone(), cx),
-            forwards: crate::forwards::store::new(core.clone(), pulses[&ModelId::Forwards].clone(), cx),
-            editor: crate::editor::store::new(core.clone(), pulses[&ModelId::Editor].clone(), cx),
-            monitor: crate::monitor::store::new(core.clone(), pulses[&ModelId::Monitor].clone(), cx),
-            processes: crate::processes::store::new(core.clone(), pulses[&ModelId::Processes].clone(), cx),
-            bench: crate::bench::store::new(core.clone(), pulses[&ModelId::Monitor].clone(), cx),
-            manage: crate::manage::store::new(
-                core.clone(),
-                [ModelId::Manage, ModelId::Tunnels].map(|id| pulses[&id].clone()),
-                &cx.entity(),
-                cx,
-            ),
-            containers: crate::containers::store::new(core.clone(), pulses[&ModelId::Containers].clone(), cx),
-            cloud: crate::cloud::store::new(core.clone(), pulses[&ModelId::Cloud].clone(), real, cx),
-            ai: crate::ai::store::new(core.clone(), pulses[&ModelId::Ai].clone(), cx),
-            costs: crate::costs::store::new(core.clone(), pulses[&ModelId::Costs].clone(), cx),
-            plugins: crate::plugins::store::new(core.clone(), pulses[&ModelId::Plugins].clone(), &cx.entity(), cx),
-        },
+        features: Features::new(&core, &pulses, real, cx),
         pulses,
         visible: true,
         local_readings: std::cell::Cell::new(false),
@@ -384,10 +406,7 @@ pub fn attach(source: Source, system: SystemInfo, cx: &mut gpui_kit::App) -> Ent
         sliding: cx.new(|_| false),
         pins: core.pins().state(),
         dirty: HashSet::new(),
-        overview: {
-            let store = cx.weak_entity();
-            cx.new(|_| crate::overview::actions::Actions::new(store, core.clone()))
-        },
+        overview: actions(&core, cx),
         boot: core.state(),
         restore: core.restore_state(),
         #[allow(clippy::disallowed_methods)]
@@ -441,6 +460,7 @@ pub(crate) fn lock_hidden(store: &Entity<Store>, cx: &mut gpui_kit::VisualTestCo
 }
 
 #[cfg(test)]
+#[track_caller]
 pub fn wait_until(cx: &mut gpui_kit::TestAppContext, mut done: impl FnMut(&mut gpui_kit::TestAppContext) -> bool) {
     poll_until(|| {
         cx.run_until_parked();
@@ -449,11 +469,13 @@ pub fn wait_until(cx: &mut gpui_kit::TestAppContext, mut done: impl FnMut(&mut g
 }
 
 #[cfg(test)]
+#[track_caller]
 pub(crate) fn poll_until(done: impl FnMut() -> bool) {
     poll_within(std::time::Duration::from_secs(30), done)
 }
 
 #[cfg(test)]
+#[track_caller]
 pub(crate) fn poll_within(limit: std::time::Duration, mut done: impl FnMut() -> bool) {
     let start = std::time::Instant::now();
     loop {

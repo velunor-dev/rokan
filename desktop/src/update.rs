@@ -1,12 +1,13 @@
 //! Mirror Updates.swift. Only the signed download is launched. The installed setup.exe
-//! distinguishes an installation from a portable build. A single owner serializes downloads.
+//! distinguishes an installation from a portable build; update/linux.rs says how Linux does it. A single owner
+//! serializes downloads.
 //! Mock recording runs an immediate check and uses the same relaunch gate as the About button.
 //! `newer` is the last newer version found. It outlives a check or a failure, which carry no version, so the top bar
 //! button stays while either is on screen; only a check that finds nothing newer clears it.
 //! Before a download the installers of other versions are deleted. One that is still running stays until the next time.
 //! A request ends when the server stays silent for a minute, however long the whole download takes.
 use crate::{overview::arg, settings::SettingsView};
-use gpui_kit::{Context, Window};
+use gpui_kit::{App, Context, Window};
 use rokan_app::{
     i18n::{current_language, t},
     update::{HiddenUpdate, UpdateButton, UpdateStage, update_button},
@@ -20,17 +21,25 @@ use std::{
     time::Duration,
 };
 
+#[cfg(target_os = "linux")]
+mod linux;
+
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 trait Backend: Send + Sync {
     fn check(&self) -> Result<Option<FeedItem>, UpdateError>;
     fn download(&self, item: &FeedItem, progress: &dyn Fn(u64, u64)) -> Result<PathBuf, UpdateError>;
     fn install(&self, path: &Path, relaunch: bool) -> std::io::Result<()>;
+    /// What the user runs to update when the system's package manager does it. Then nothing is downloaded here.
+    fn command(&self) -> Option<&str> {
+        None
+    }
 }
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 mod source {
     use super::*;
+    #[cfg(any(windows, test))]
     use crate::launch;
     #[cfg(windows)]
     use crate::os::installation::{install_dir, local_data};
@@ -44,6 +53,11 @@ mod source {
     }
 
     impl Source {
+        #[cfg(any(windows, target_os = "linux"))]
+        pub(super) fn embedded() -> Option<Self> {
+            Self::new(option_env!("ROKAN_ED_PUBLIC_KEY")?, option_env!("ROKAN_FEED_URL")?, true)
+        }
+
         pub(super) fn new(key: &str, feed: &str, installed: bool) -> Option<Self> {
             if !installed {
                 return None;
@@ -84,16 +98,20 @@ mod source {
             }
             let xml = rokan_update::verify_feed(&response.body, &self.key)?;
             let items = rokan_update::parse_feed(xml)?;
-            Ok(rokan_update::newest(&items, &VERSION.parse()?, system).cloned())
+            let os = cfg!(target_os = "linux").then(|| format!("linux-{}", std::env::consts::ARCH));
+            Ok(rokan_update::newest(&items, &VERSION.parse()?, system, os.as_deref()).cloned())
+        }
+
+        #[cfg(any(windows, target_os = "linux"))]
+        pub(super) fn fetch(&self, item: &FeedItem, dir: &Path, progress: &dyn Fn(u64, u64)) -> Result<PathBuf, UpdateError> {
+            remove_old_installers(dir, &item.url);
+            rokan_update::download(&self.client, item, &self.key, dir, progress, &Default::default())
         }
     }
 
     #[cfg(windows)]
     pub(super) fn installed() -> Result<Arc<dyn Backend>, &'static str> {
-        let off = rokan_app::update::update_reason(false, false);
-        let key = option_env!("ROKAN_ED_PUBLIC_KEY").ok_or(off)?;
-        let feed = option_env!("ROKAN_FEED_URL").ok_or(off)?;
-        let source = Source::new(key, feed, true).ok_or(off)?;
+        let source = Source::embedded().ok_or(rokan_app::update::update_reason(false, false))?;
         let installed = || {
             let dir = install_dir(&local_data().ok()?);
             let exe = std::env::current_exe().ok()?;
@@ -105,6 +123,7 @@ mod source {
         Ok(Arc::new(source))
     }
 
+    #[cfg(any(windows, test))]
     pub(super) fn installer(path: &Path, relaunch: bool) -> std::process::Command {
         let mut setup = std::process::Command::new(path);
         setup.args([launch::UPDATE, launch::WAIT]).arg(std::process::id().to_string());
@@ -119,7 +138,7 @@ mod source {
             let name = file.file_name();
             let name = name.to_string_lossy();
             let name = name.strip_suffix(".part").unwrap_or(&name);
-            if name.starts_with("Rokan-") && name.ends_with("-setup.exe") && !url.ends_with(name) {
+            if name.starts_with("Rokan-") && (name.ends_with("-setup.exe") || name.ends_with(".tar.gz")) && !url.ends_with(name) {
                 let _ = std::fs::remove_file(file.path());
             }
         }
@@ -142,8 +161,7 @@ mod source {
                 .map_err(|_| UpdateError::File)?
                 .join(if cfg!(debug_assertions) { "Rokan Dev" } else { "Rokan" })
                 .join("updates");
-            remove_old_installers(&dir, &item.url);
-            rokan_update::download(&self.client, item, &self.key, &dir, progress, &Default::default())
+            self.fetch(item, &dir, progress)
         }
 
         fn install(&self, path: &Path, relaunch: bool) -> std::io::Result<()> {
@@ -186,6 +204,7 @@ pub struct Updates {
     backend: Option<Arc<dyn Backend>>,
     item: Option<Arc<FeedItem>>,
     download_error: Option<&'static str>,
+    setup_error: Option<String>,
     newer: Option<String>,
     #[cfg(feature = "e2e")]
     record: Option<PathBuf>,
@@ -221,7 +240,10 @@ impl Updates {
 
     pub fn error(&self) -> Option<String> {
         match self.state {
-            State::Failed(id) => Some(t(id)),
+            State::Failed(id) => Some(match &self.setup_error {
+                Some(said) => format!("{}\n{said}", t(id)),
+                None => t(id),
+            }),
             _ => self.download_error.map(t),
         }
     }
@@ -229,6 +251,7 @@ impl Updates {
     pub fn preview(&mut self, downloading: bool) {
         self.item = Some(Arc::new(FeedItem {
             version: "0.1.1".parse().unwrap(),
+            os: None,
             url: String::new(),
             length: 32 * 1024 * 1024,
             signature: [0; 64],
@@ -283,6 +306,16 @@ impl Updates {
         Some((label, self.waiting_for_import || running))
     }
 
+    /// Shown instead of the button once there is an update that the system installs.
+    pub(crate) fn command(&self) -> Option<&str> {
+        let backend = self.backend.as_ref().filter(|_| matches!(self.state, State::Available { .. }))?;
+        backend.command()
+    }
+
+    pub(crate) fn downloads(&self) -> bool {
+        self.action().is_some() && self.backend.as_ref().is_none_or(|b| b.command().is_none())
+    }
+
     pub fn notes(&self) -> Option<&str> {
         if let Some(item) = &self.item {
             let lang = current_language();
@@ -324,13 +357,19 @@ impl Updates {
         }
     }
 
+    /// What the package's own installer said when it refused, shown on the About page below the failure.
+    pub(crate) fn explained(&self) -> bool {
+        self.setup_error.is_some()
+    }
+
     pub fn install(&mut self, relaunch: bool) -> bool {
         let State::Ready { path, .. } = &self.state else {
             return true;
         };
-        if let Err(_error) = self.backend.as_ref().unwrap().install(path, relaunch) {
+        if let Err(error) = self.backend.as_ref().unwrap().install(path, relaunch) {
             #[cfg(feature = "e2e")]
-            self.note(format_args!("cycle {} {_error}", _error.raw_os_error().unwrap_or(1)));
+            self.note(format_args!("cycle {} {error}", error.raw_os_error().unwrap_or(1)));
+            self.setup_error = error.get_ref().map(|said| said.to_string());
             self.state = State::Failed("ui-package-update-error");
             self.item = None;
             return false;
@@ -341,8 +380,17 @@ impl Updates {
     }
 }
 
+/// Opens the About page.
+pub(crate) fn show(w: &mut Window, cx: &mut App) {
+    let Some(shell) = crate::sheet::root(w, cx) else { return };
+    shell.update(cx, |s, cx| {
+        s.settings.update(cx, |s, cx| s.select("about", cx));
+        s.show(Some(rokan_app::app::AppPage::Settings), w, cx);
+    })
+}
+
 impl SettingsView {
-    pub(crate) fn init_updates(&mut self, real: bool, w: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn init_updates(&mut self, real: bool, cx: &mut Context<Self>) {
         #[cfg(not(feature = "e2e"))]
         let record: Option<PathBuf> = None;
         #[cfg(feature = "e2e")]
@@ -354,21 +402,25 @@ impl SettingsView {
         if !real && record.is_none() {
             return;
         }
+        #[cfg(target_os = "linux")]
+        use linux::installed;
         #[cfg(windows)]
-        let backend = match source::installed() {
+        use source::installed;
+        #[cfg(any(windows, target_os = "linux"))]
+        let backend = match installed() {
             Ok(source) => Some(source),
             Err(reason) => {
                 self.updates.unsupported_reason = Some(reason);
                 return;
             }
         };
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
         let backend = None;
         self.updates = Updates::new(backend, record);
-        self.start_updates(w, cx);
+        self.start_updates(cx);
     }
 
-    fn start_updates(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    fn start_updates(&mut self, cx: &mut Context<Self>) {
         if self.updates.backend.is_none() {
             #[cfg(feature = "e2e")]
             self.updates.note(format_args!("launched {VERSION} unsupported"));
@@ -378,16 +430,14 @@ impl SettingsView {
         self.updates.note(format_args!("launched {VERSION} idle"));
         #[cfg(feature = "e2e")]
         if self.updates.record.is_some() {
-            self.check_updates(w, cx);
+            self.check_updates(cx);
             return;
         }
-        let view = cx.weak_entity();
-        w.spawn(cx, async move |cx| {
+        cx.spawn(async move |view, cx| {
             let mut delay = Duration::from_secs(60);
             loop {
                 cx.background_executor().timer(delay).await;
-                let Some(view) = view.upgrade() else { break };
-                if view.update_in(cx, |s, w, cx| s.check_updates(w, cx)).is_err() {
+                if view.update(cx, |s, cx| s.check_updates(cx)).is_err() {
                     break;
                 }
                 delay = Duration::from_secs(rokan_app::update::update_interval());
@@ -398,13 +448,14 @@ impl SettingsView {
 
     pub(crate) fn advance_update(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         match self.updates.state {
-            State::Available { .. } => self.download_update(w, cx),
+            State::Available { .. } if self.updates.command().is_some() => w.defer(cx, show),
+            State::Available { .. } => self.download_update(cx),
             State::Ready { .. } => w.defer(cx, crate::quit::relaunch),
-            _ => self.check_updates(w, cx),
+            _ => self.check_updates(cx),
         }
     }
 
-    pub(crate) fn check_updates(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn check_updates(&mut self, cx: &mut Context<Self>) {
         if !matches!(self.updates.state, State::Idle | State::UpToDate | State::Failed(_) | State::Available { .. }) {
             return;
         }
@@ -413,13 +464,13 @@ impl SettingsView {
         };
         self.updates.state = State::Checking;
         self.updates.download_error = None;
+        self.updates.setup_error = None;
         self.updates.item = None;
         cx.notify();
         let work = cx.background_executor().spawn(async move { backend.check() });
-        let view = cx.entity();
-        w.spawn(cx, async move |cx| {
+        cx.spawn(async move |view, cx| {
             let result = work.await;
-            let _ = view.update_in(cx, |s, w, cx| {
+            let _ = view.update(cx, |s, cx| {
                 match result {
                     Ok(Some(item)) => {
                         s.updates.item = Some(Arc::new(item));
@@ -427,8 +478,8 @@ impl SettingsView {
                         let auto = s.store.read(cx).settings().update_auto_download;
                         #[cfg(feature = "e2e")]
                         let auto = auto || s.updates.record.is_some();
-                        if auto {
-                            s.download_update(w, cx);
+                        if auto && s.updates.downloads() {
+                            s.download_update(cx);
                         }
                     }
                     Ok(None) => {
@@ -445,7 +496,7 @@ impl SettingsView {
         .detach();
     }
 
-    pub(crate) fn download_update(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn download_update(&mut self, cx: &mut Context<Self>) {
         use futures::{StreamExt as _, channel::mpsc};
         use std::cell::Cell;
         let State::Available { version, .. } = &self.updates.state else { return };
@@ -466,11 +517,10 @@ impl SettingsView {
                 }
             })
         });
-        let view = cx.entity();
-        w.spawn(cx, async move |cx| {
+        cx.spawn(async move |view, cx| {
             while let Some((done, total)) = rx.next().await {
                 if view
-                    .update_in(cx, |s, _, cx| {
+                    .update(cx, |s, cx| {
                         s.updates.state = State::Downloading { done, total };
                         cx.notify();
                     })
@@ -480,7 +530,7 @@ impl SettingsView {
                 }
             }
             let result = work.await;
-            let _ = view.update_in(cx, |s, _w, cx| {
+            let _ = view.update(cx, |s, cx| {
                 match result {
                     Ok(path) => {
                         #[cfg(feature = "e2e")]
@@ -488,7 +538,7 @@ impl SettingsView {
                         s.updates.state = State::Ready { version, path };
                         #[cfg(feature = "e2e")]
                         if s.updates.record.is_some() {
-                            _w.defer(cx, crate::quit::relaunch);
+                            cx.defer(|cx| crate::main_window::with(cx, crate::quit::relaunch));
                         }
                     }
                     Err(error) => s.updates.failed(error),
@@ -501,7 +551,7 @@ impl SettingsView {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::source::Source;
     use super::*;
     use crate::{
@@ -522,7 +572,9 @@ mod tests {
         installs: Mutex<Vec<bool>>,
         download_error: bool,
         spawn_error: bool,
+        setup_error: Option<&'static str>,
         current: bool,
+        command: Option<&'static str>,
     }
 
     impl Backend for Fake {
@@ -530,6 +582,7 @@ mod tests {
             self.checks.fetch_add(1, SeqCst);
             Ok((!self.current).then_some(FeedItem {
                 version: "9.0.0".parse().unwrap(),
+                os: None,
                 url: "https://example.org/setup.exe".into(),
                 length: 100,
                 signature: [0; 64],
@@ -549,12 +602,51 @@ mod tests {
         fn install(&self, path: &Path, relaunch: bool) -> std::io::Result<()> {
             assert_eq!(path, Path::new("setup.exe"));
             self.installs.lock().unwrap().push(relaunch);
-            if self.spawn_error {
+            if let Some(said) = self.setup_error {
+                Err(std::io::Error::other(said))
+            } else if self.spawn_error {
                 Err(std::io::ErrorKind::PermissionDenied.into())
             } else {
                 Ok(())
             }
         }
+        fn command(&self) -> Option<&str> {
+            self.command
+        }
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn keys() -> ([u8; 32], String) {
+        use std::io::Read;
+        let mut seed = [0; 32];
+        std::fs::File::open("/dev/urandom").unwrap().read_exact(&mut seed).unwrap();
+        (seed, rokan_update::public_key(&seed))
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn reply(body: &[u8]) -> Vec<u8> {
+        [format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len()).as_bytes(), body].concat()
+    }
+
+    /// Answers one connection with each reply, whatever it asks for.
+    #[cfg(unix)]
+    pub(crate) fn serve(replies: impl FnOnce(&str) -> Vec<Vec<u8>>) -> (String, std::thread::JoinHandle<()>) {
+        use std::io::{BufRead, BufReader};
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let replies = replies(&base);
+        let server = std::thread::spawn(move || {
+            for reply in replies {
+                let (mut stream, _) = listener.accept().unwrap();
+                for line in BufReader::new(&stream).lines() {
+                    if line.unwrap().is_empty() {
+                        break;
+                    }
+                }
+                let _ = stream.write_all(&reply); // a client that refuses the length hangs up early
+            }
+        });
+        (base, server)
     }
 
     #[test]
@@ -591,10 +683,13 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("rokan-installers-{}", std::process::id()));
         std::fs::create_dir(&dir).unwrap();
         let kept = ["Rokan-0.1.2-setup.exe", "Rokan-0.1.2-setup.exe.part", "other-setup.exe", "setup.log"];
-        for name in kept
-            .iter()
-            .chain(&["Rokan-0.1.0-setup.exe", "Rokan-0.1.1-setup.exe", "Rokan-0.1.1-setup.exe.part"])
-        {
+        let old = [
+            "Rokan-0.1.0-setup.exe",
+            "Rokan-0.1.1-setup.exe",
+            "Rokan-0.1.1-setup.exe.part",
+            "Rokan-0.1.1-linux-x86_64.tar.gz",
+        ];
+        for name in kept.iter().chain(&old) {
             std::fs::write(dir.join(name), "x").unwrap();
         }
         std::fs::create_dir(dir.join("Rokan-0.0.9-setup.exe")).unwrap();
@@ -612,31 +707,12 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn loopback_feed_requires_valid_signature_before_parsing() {
-        use std::{
-            io::{BufRead, BufReader, Read},
-            net::TcpListener,
-        };
-        let mut seed = [0; 32];
-        std::fs::File::open("/dev/urandom").unwrap().read_exact(&mut seed).unwrap();
-        let key = rokan_update::public_key(&seed);
-        let xml = b"<rss><channel/></rss>";
-        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let url = format!("http://{}/feed", listener.local_addr().unwrap());
-        let source = Source::new(&key, &url, true).unwrap();
-        let server = std::thread::spawn(move || {
-            let mut body = rokan_update::sign_feed(&seed, xml);
-            for _ in 0..2 {
-                let (mut stream, _) = listener.accept().unwrap();
-                for line in BufReader::new(&stream).lines() {
-                    if line.unwrap().is_empty() {
-                        break;
-                    }
-                }
-                write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len()).unwrap();
-                stream.write_all(&body).unwrap();
-                body[0] ^= 1;
-            }
-        });
+        let (seed, key) = keys();
+        let signed = rokan_update::sign_feed(&seed, b"<rss><channel/></rss>");
+        let mut tampered = signed.clone();
+        tampered[0] ^= 1;
+        let (base, server) = serve(|_| vec![reply(&signed), reply(&tampered)]);
+        let source = Source::new(&key, &format!("{base}/feed"), true).unwrap();
         assert!(source.latest("10.0.17763").unwrap().is_none());
         assert!(matches!(source.latest("10.0.17763"), Err(UpdateError::Signature)));
         server.join().unwrap();
@@ -659,7 +735,7 @@ mod tests {
                 ..Default::default()
             },
         );
-        view.update_in(cx, |s, w, cx| s.start_updates(w, cx));
+        view.update(cx, |s, cx| s.start_updates(cx));
         cx.run_until_parked();
         for (seconds, checks) in [(59, 0), (1, 1), (21599, 1), (1, 2), (21600, 3)] {
             cx.executor().advance_clock(Duration::from_secs(seconds));
@@ -672,9 +748,9 @@ mod tests {
     #[gpui_kit::test]
     fn manual_check_while_checking_is_ignored(cx: &mut TestAppContext) {
         let (store, view, fake, cx) = fixture(cx, Fake::default());
-        view.update_in(cx, |s, w, cx| {
-            s.check_updates(w, cx);
-            s.check_updates(w, cx);
+        view.update(cx, |s, cx| {
+            s.check_updates(cx);
+            s.check_updates(cx);
             assert!(matches!(s.updates.state, State::Checking));
         });
         cx.run_until_parked();
@@ -691,9 +767,37 @@ mod tests {
         let model = store.read_with(cx, |s, _| s.core().settings());
         futures::executor::block_on(model.set_update_auto_download(true)).unwrap();
         wait_until(cx, |cx| store.read_with(cx, |s, _| s.settings().update_auto_download));
-        view.update_in(cx, |s, w, cx| s.check_updates(w, cx));
+        view.update(cx, |s, cx| s.check_updates(cx));
         cx.run_until_parked();
         view.read_with(cx, |s, _| assert!(matches!(s.updates.state, State::Ready { .. })));
+        shutdown(&store, cx);
+    }
+
+    #[gpui_kit::test]
+    fn a_system_package_shows_the_command_instead_of_downloading(cx: &mut TestAppContext) {
+        const COMMAND: &str = "sudo dnf upgrade --refresh rokan";
+        let (store, view, _, cx) = fixture(
+            cx,
+            Fake {
+                command: Some(COMMAND),
+                ..Default::default()
+            },
+        );
+        let model = store.read_with(cx, |s, _| s.core().settings());
+        futures::executor::block_on(model.set_update_auto_download(true)).unwrap();
+        wait_until(cx, |cx| store.read_with(cx, |s, _| s.settings().update_auto_download));
+        view.update(cx, |s, cx| s.check_updates(cx));
+        settle(cx);
+        view.read_with(cx, |s, _| assert!(matches!(s.updates.state, State::Available { .. })));
+        cx.update(|w, cx| w.click("update", cx));
+        settle(cx);
+        assert_eq!(store.read_with(cx, |s, _| s.boot().page), rokan_app::app::AppPage::Settings);
+        assert!(shown(cx, "about-notes-new") && !shown(cx, "about-update"));
+        assert!(cx.update(|w, _| w.try_find(t("ui-update-auto-download")).is_none()));
+        cx.update(|w, cx| w.click("about-update-command", cx));
+        cx.run_until_parked();
+        assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some(COMMAND));
+        view.read_with(cx, |s, _| assert!(matches!(s.updates.state, State::Available { .. })));
         shutdown(&store, cx);
     }
 
@@ -706,9 +810,9 @@ mod tests {
                 ..Default::default()
             },
         );
-        view.update_in(cx, |s, w, cx| s.check_updates(w, cx));
+        view.update(cx, |s, cx| s.check_updates(cx));
         cx.run_until_parked();
-        view.update_in(cx, |s, w, cx| s.download_update(w, cx));
+        view.update(cx, |s, cx| s.download_update(cx));
         cx.run_until_parked();
         view.read_with(cx, |s, _| {
             assert!(matches!(s.updates.state, State::Available { .. }));
@@ -744,7 +848,7 @@ mod tests {
     fn the_top_bar_button_follows_the_update(cx: &mut TestAppContext) {
         let (store, view, fake, cx) = fixture(cx, Fake::default());
         assert!(!shown(cx, "update"));
-        view.update_in(cx, |s, w, cx| s.check_updates(w, cx));
+        view.update(cx, |s, cx| s.check_updates(cx));
         settle(cx);
         cx.update(|w, cx| w.click("update", cx));
         cx.run_until_parked();
@@ -828,9 +932,9 @@ mod tests {
             },
         );
         let help = |cx: &mut VisualTestContext| view.read_with(cx, |s, _| s.updates.button(None).map(|b| b.help));
-        view.update_in(cx, |s, w, cx| s.check_updates(w, cx));
+        view.update(cx, |s, cx| s.check_updates(cx));
         cx.run_until_parked();
-        view.update_in(cx, |s, w, cx| s.download_update(w, cx));
+        view.update(cx, |s, cx| s.download_update(cx));
         cx.run_until_parked();
         let failed = rokan_app::i18n::label_args("ui-update-failed".into(), [("version".into(), "9.0.0".into())].into());
         assert_eq!(help(cx), Some(failed.clone()));
@@ -858,7 +962,7 @@ mod tests {
     #[gpui_kit::test]
     fn hiding_the_button_says_so_and_keeps_the_update_in_settings(cx: &mut TestAppContext) {
         let (store, view, _, cx) = fixture(cx, Fake::default());
-        view.update_in(cx, |s, w, cx| s.check_updates(w, cx));
+        view.update(cx, |s, cx| s.check_updates(cx));
         settle(cx);
         let focused = |cx: &mut VisualTestContext, id: &'static str| cx.update(|w, _| w.find(id).focused() == Some(true));
         for _ in 0..40 {
@@ -898,7 +1002,7 @@ mod tests {
         use rokan_app::backend::mock::method::SAVE_SETTINGS;
         let (store, view, _, cx) = fixture(cx, Fake::default());
         let core = store.read_with(cx, |s, _| s.core().clone());
-        view.update_in(cx, |s, w, cx| s.check_updates(w, cx));
+        view.update(cx, |s, cx| s.check_updates(cx));
         settle(cx);
         assert!(core.mock_hold(SAVE_SETTINGS.into()));
         core.mock_fail_next(SAVE_SETTINGS.into());
@@ -937,8 +1041,11 @@ mod tests {
 
     #[gpui_kit::test]
     fn the_overflow_menu_closes_when_the_button_changes_its_entries(cx: &mut TestAppContext) {
+        use gpui_kit::VisualContext as _;
         let (store, view, _, cx) = fixture(cx, Fake::default());
         cx.update(|w, _| w.activate_window());
+        let tiling = gpui_kit::Tiling::tiled(); // caption buttons on every platform, and no frame
+        cx.simulate_window_decorations_change(cx.window_handle(), gpui_kit::Decorations::Client { tiling });
         cx.simulate_resize(gpui_kit::size(gpui_kit::px(1036.), gpui_kit::px(640.)));
         settle(cx);
         cx.update(|w, cx| w.click("nav-more", cx));
@@ -953,7 +1060,7 @@ mod tests {
             })
         };
         assert!(items(cx) > 0);
-        view.update_in(cx, |s, w, cx| s.check_updates(w, cx));
+        view.update(cx, |s, cx| s.check_updates(cx));
         settle(cx);
         assert_eq!(items(cx), 0);
         shutdown(&store, cx);
@@ -973,7 +1080,7 @@ mod tests {
         cx.update(|w, _| w.activate_window());
         cx.simulate_resize(gpui_kit::size(gpui_kit::px(1800.), gpui_kit::px(900.)));
         draw(cx);
-        view.update_in(cx, |s, w, cx| s.check_updates(w, cx));
+        view.update(cx, |s, cx| s.check_updates(cx));
         draw(cx);
         cx.executor().advance_clock(Duration::from_millis(60));
         draw(cx);
@@ -994,7 +1101,7 @@ mod tests {
     fn reduced_motion_opens_the_button_at_its_full_width(cx: &mut TestAppContext) {
         let (store, view, _, cx) = fixture(cx, Fake::default());
         cx.update(|_, cx| gpui_kit::base::set_reduce_motion_preference(gpui_kit::base::ReduceMotionPreference::Reduce, cx));
-        view.update_in(cx, |s, w, cx| s.check_updates(w, cx));
+        view.update(cx, |s, cx| s.check_updates(cx));
         draw(cx);
         draw(cx);
         let first = cx.debug_bounds("update-slot").unwrap().size.width;
@@ -1113,13 +1220,40 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn what_a_refusing_installer_said_is_shown_until_the_next_check(cx: &mut TestAppContext) {
+        const SAID: &str = "Rokan is installed as a system package in /opt/rokan. Update it with:\n  sudo dnf upgrade --refresh rokan";
+        for request in [crate::quit::request, crate::quit::relaunch] {
+            let (store, view, _, cx) = fixture(
+                cx,
+                Fake {
+                    setup_error: Some(SAID),
+                    ..Default::default()
+                },
+            );
+            ready(&view, cx);
+            cx.update(request);
+            settle(cx);
+            assert_eq!(store.read_with(cx, |s, _| s.boot().page), rokan_app::app::AppPage::Settings);
+            assert!(cx.debug_bounds("ui-about-software-error").is_some());
+            let error = view.read_with(cx, |s, _| s.updates.error());
+            assert_eq!(error, Some(format!("{}\n{SAID}", t("ui-package-update-error"))));
+            view.update(cx, |s, cx| s.check_updates(cx));
+            cx.run_until_parked();
+            view.read_with(cx, |s, _| {
+                assert!(matches!(s.updates.state, State::Available { .. }) && s.updates.error().is_none())
+            });
+            shutdown(&store, cx);
+        }
+    }
+
+    #[gpui_kit::test]
     fn test_record_requires_e2e_feature(cx: &mut TestAppContext) {
         let (store, view, fake, cx) = fixture(cx, Fake::default());
         let path = std::env::temp_dir().join(format!("rokan-update-{}.log", std::process::id()));
         std::fs::write(&path, "previous\n").unwrap();
-        view.update_in(cx, |s, w, cx| {
+        view.update(cx, |s, cx| {
             s.updates = Updates::new(Some(fake.clone()), Some(path.clone()));
-            s.start_updates(w, cx);
+            s.start_updates(cx);
         });
         cx.run_until_parked();
         let lines = std::fs::read_to_string(&path).unwrap();

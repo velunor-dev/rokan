@@ -11,8 +11,10 @@
 //! the retired wording out. Allowed uses: the agent note is about the open SSH link, a duplicated
 //! session repeats its link, the SSH server software decides where a remote forward listens, and
 //! the Russian firewall note is about a new SSH link.
-//! A message that names the Return key needs a `.windows` variant that names Enter. In English,
+//! A message that names the Return key needs `.windows` and `.linux` variants that name Enter. In English,
 //! "Return to Rokan" and the return route are not the key.
+//! Linux shows the value of a message without a `.linux` variant, which is the Mac one. Tests keep words that belong to
+//! macOS or Windows out of what Linux shows, unless the message is about such a host or never shows on Linux.
 
 use fluent_bundle::{FluentArgs, FluentResource, concurrent::FluentBundle};
 use std::collections::HashMap;
@@ -508,16 +510,23 @@ pub(crate) mod tests {
         }
     }
 
-    fn locale_lines(tag: &str) -> impl Iterator<Item = (&'static str, bool, &'static str)> {
+    fn locale_lines(tag: &str) -> impl Iterator<Item = (&'static str, &'static str, &'static str)> {
         let source = LOCALES.iter().find(|(name, _)| *name == tag).unwrap().1;
-        source.lines().scan(("", false), |(id, windows), line| {
+        source.lines().scan(("", ""), |(id, os), line| {
             if line.starts_with(|c: char| c.is_ascii_alphabetic()) {
-                (*id, *windows) = (line.split_once('=').unwrap().0.trim_end(), false);
-            } else if line.trim_start().starts_with(".windows") {
-                *windows = true;
+                (*id, *os) = (line.split_once('=').unwrap().0.trim_end(), "");
+            } else if let Some((name, _)) = line.trim_start().strip_prefix('.').and_then(|line| line.split_once(' ')) {
+                *os = name;
             }
-            Some((*id, *windows, line))
+            Some((*id, *os, line))
         })
+    }
+
+    fn lines_on(tag: &str, os: &'static str) -> impl Iterator<Item = (&'static str, &'static str)> {
+        let own: BTreeSet<_> = locale_lines(tag).filter(|(_, own, _)| *own == os).map(|(id, ..)| id).collect();
+        locale_lines(tag)
+            .filter(move |(id, line_os, _)| *line_os == if own.contains(id) { os } else { "" })
+            .map(|(id, _, line)| (id, line))
     }
 
     fn retired_wording(phrases: &[(&str, &[&str])], allowed: &[(&str, &str, &str)]) -> Vec<String> {
@@ -695,21 +704,45 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn return_key_is_enter_on_windows() {
-        let allowed = [("en", "route-back"), ("en", "transfer-edit-changed")];
-        let mut missing = Vec::new();
-        for tag in ["en", "ja", "ko", "ru"] {
-            let returns = |windows| -> BTreeSet<_> {
-                locale_lines(tag)
-                    .filter(|(_, own, line)| *own == windows && line.contains("Return"))
-                    .map(|(id, ..)| id)
-                    .collect()
-            };
-            let variants: BTreeSet<_> = locale_lines(tag).filter(|(_, own, _)| *own).map(|(id, ..)| id).collect();
-            missing.extend(returns(true).into_iter().map(|id| (tag, id)));
-            missing.extend(returns(false).difference(&variants).map(|id| (tag, *id)));
+    fn return_key_is_enter_off_the_mac() {
+        for os in ["windows", "linux"] {
+            let named = |tag| lines_on(tag, os).filter(|(_, line)| line.contains("Return")).map(move |(id, _)| (tag, id));
+            let found: BTreeSet<_> = ["en", "ja", "ko", "ru"].into_iter().flat_map(named).collect();
+            assert_eq!(found, [("en", "route-back"), ("en", "transfer-edit-changed")].into(), "{os}");
         }
-        assert_eq!(missing, allowed);
+    }
+
+    #[test]
+    fn linux_shows_no_words_of_other_systems() {
+        let shared = "Mac macOS Windows Finder PowerShell WSL Option ⌘ ⌥ ⌃ ⇧";
+        let own = [
+            ("zh-Hans", "访达 钥匙串 资源管理器 凭据管理器 通知区域 任务栏 菜单栏 程序坞 废纸篓 记事本"),
+            (
+                "en",
+                "eychain Explorer Credential_Manager notification_area askbar enu_Bar menu_bar Recycle_Bin Notepad _PC",
+            ),
+            (
+                "ja",
+                "キーチェーン エクスプローラー 資格情報マネージャー 通知領域 タスクバー メニューバー メモ帳 PC",
+            ),
+            ("ko", "키체인 탐색기 자격_증명_관리자 알림_영역 작업_표시줄 메뉴_막대 메모장 PC"),
+            (
+                "ru",
+                "роводник испетчер_учётных области_уведомлений анели_задач трок_меню троке_меню Блокнот ПК",
+            ),
+        ];
+        let about_other_hosts = ["win-", "desktop-agent-", "manage-mac-", "ui-files-follow-windows", "monitor-info-macos-vm"];
+        let about_other_hosts = [&about_other_hosts[..], &["monitor-status-needs-agent", "processes-status-needs-agent"]].concat();
+        let never_shown = ["ui-local-shell", "ui-settings-menubar"];
+        let mut found = Vec::new();
+        for (tag, own) in own {
+            let words: Vec<_> = shared.split(' ').chain(own.split(' ')).map(|word| word.replace('_', " ")).collect();
+            for (id, line) in lines_on(tag, "linux").filter(|(id, _)| !about_other_hosts.iter().chain(&never_shown).any(|skip| id.starts_with(skip))) {
+                let line = line.replace("Optional", "");
+                found.extend(words.iter().filter(|word| line.contains(*word)).map(|word| format!("{tag}: {id}: {word}")));
+            }
+        }
+        assert_eq!(found, Vec::<String>::new(), "add a .linux variant");
     }
 
     #[test]

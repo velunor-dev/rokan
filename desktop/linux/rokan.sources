@@ -1,0 +1,6 @@
+Types: deb
+URIs: https://dl.rokan.dev/linux/apt
+Suites: stable
+Components: main
+Architectures: @ARCH@
+Signed-By: /etc/apt/keyrings/rokan.asc

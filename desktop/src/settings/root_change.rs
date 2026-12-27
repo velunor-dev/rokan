@@ -59,7 +59,11 @@ impl Vault {
             .border_color(theme.color(Separator))
             .child(card(
                 "ui-keys-root",
-                format!("{} · {note}", t("ui-keys-root-stored")),
+                if lock.password_only {
+                    note
+                } else {
+                    format!("{} · {note}", t("ui-keys-root-stored"))
+                },
                 self.opener(Sheet::Root, "keys-change-root", "ui-root-change-title", cx),
             ))
             .child(div().w(px(m.separator)).bg(theme.color(Separator)))

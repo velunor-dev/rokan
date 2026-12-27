@@ -17,6 +17,30 @@ pub fn relaunch(w: &mut Window, cx: &mut App) {
     begin(true, w, cx)
 }
 
+/// For the tray, `--quit` and the editor windows: without a main window one opens only to ask or to show a failure.
+pub(crate) fn exit(cx: &mut App) {
+    let Some((store, settings)) = crate::main_window::closed(cx) else {
+        return crate::main_window::with(cx, request);
+    };
+    let core = store.read(cx).core().clone();
+    if !core.import().busy() {
+        match core.tray().request_quit(false) {
+            QuitStep::Go if install(&settings, false, cx) => return crate::quit(&store, cx),
+            QuitStep::Go => {
+                return crate::main_window::with(cx, move |w, cx| {
+                    crate::shell::raise(None, w, cx);
+                    if settings.read(cx).updates.explained() {
+                        crate::update::show(w, cx);
+                    }
+                });
+            }
+            QuitStep::Ask(_) => core.tray().answer_quit(false),
+            QuitStep::Refuse | QuitStep::Wait => {}
+        }
+    }
+    crate::main_window::with(cx, request)
+}
+
 fn begin(relaunch: bool, w: &mut Window, cx: &mut App) {
     let Some(root) = sheet::root(w, cx) else { return };
     let shell = root.read(cx);
@@ -70,6 +94,8 @@ fn finish(step: QuitStep, relaunch: bool, w: &mut Window, cx: &mut App) {
                 let settings = root.read(cx).settings.clone();
                 if install(&settings, relaunch, cx) {
                     close(w, cx);
+                } else if settings.read(cx).updates.explained() {
+                    crate::update::show(w, cx);
                 }
             }
         }

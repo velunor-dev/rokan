@@ -243,7 +243,7 @@ impl DockArea {
             self.shown[if d == Leading { 2 } else { 0 }] = false
         }
     }
-    #[cfg(any(windows, test))]
+    #[cfg(any(not(target_os = "macos"), test))]
     pub(crate) fn make_room(&mut self, panel: &str, cx: &mut Context<Self>) {
         if let Some(d) = self.home(panel) {
             self.prefer(d);
@@ -282,7 +282,7 @@ impl DockArea {
     fn fit(&self, w: &Window, cx: &App) -> Fit {
         let store = self.store.read(cx);
         let m = &store.theme().metrics;
-        let size = w.viewport_size();
+        let size = crate::frame::inner_size(w);
         let footer = if self.page == "overview" && store.overview.read(cx).batch.active() {
             m.h40
         } else {
@@ -389,7 +389,7 @@ impl DockArea {
         let store = self.store.read(cx);
         let (motion, sliding) = (store.theme().motion, store.sliding.clone());
         self.targets = DOCKS.map(|d| self.extent(d, fit, &store.theme().metrics));
-        let viewport = w.viewport_size();
+        let viewport = crate::frame::inner_size(w);
         if self.preview.is_some() || std::mem::replace(&mut self.viewport, viewport) != viewport {
             self.slide = Slide::Rest
         }

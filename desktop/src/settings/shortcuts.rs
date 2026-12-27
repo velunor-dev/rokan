@@ -1,7 +1,9 @@
 //! Mirrors ShortcutsSection.swift. GPUI resolves bound keys before on_key_down, so
 //! intercept those strokes only while the recorder owns focus. Both paths share validation.
 use super::*;
-use rokan_app::shortcuts::{Modifier, Shortcut, ShortcutCheck, ShortcutContext, ShortcutGroup, ShortcutKey, normalize_key, shortcut_label_id, shortcuts};
+use rokan_app::shortcuts::{
+    Modifier, Shortcut, ShortcutCheck, ShortcutContext, ShortcutGroup, ShortcutKey, normalize_key, shortcut_label_id, shortcuts, unshifted_symbol,
+};
 
 pub(super) const SECTION: Section = Section {
     id: "settings-shortcuts",
@@ -35,6 +37,12 @@ fn normalize(stroke: &gpui_kit::Keystroke) -> ShortcutKey {
     }
     if m.alt {
         modifiers.push(Modifier::Alt)
+    }
+    if cfg!(target_os = "linux")
+        && let Some(key) = unshifted_symbol(&stroke.key)
+    {
+        modifiers.push(Modifier::Shift);
+        return normalize_key(key.into(), true, modifiers);
     }
     let key = match stroke.key.as_str() {
         "enter" => "Return",
@@ -323,5 +331,18 @@ impl SettingsView {
             page = page.child(self.group(title, rows, w, cx));
         }
         page
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn recorded_symbols_keep_their_shift() {
+    for (typed, key, modifiers) in [
+        ("ctrl-}", "]", vec![Modifier::Primary, Modifier::Shift]),
+        ("ctrl-alt-+", "=", vec![Modifier::Primary, Modifier::Shift, Modifier::Alt]),
+        ("ctrl-]", "]", vec![Modifier::Primary]),
+    ] {
+        let recorded = normalize(&gpui_kit::Keystroke::parse(typed).unwrap());
+        assert_eq!(recorded, normalize_key(key.into(), true, modifiers));
     }
 }

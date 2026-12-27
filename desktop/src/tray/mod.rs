@@ -1,6 +1,8 @@
 //! TrayPanel.swift and PinPanel.swift share a seven-unit floating panel. Shots mount
 //! the same view over the shell. Only native popups own a separate window.
 pub(crate) mod icons;
+#[cfg(any(target_os = "linux", test))]
+pub(crate) mod menu;
 mod panel;
 pub(crate) mod pins;
 #[cfg(any(windows, test))]
@@ -10,7 +12,7 @@ use crate::{
     theme::{Theme, ThemeColorName, ThemeColorName::*},
     ui::{self, ButtonKind, ButtonState, ControlSize},
 };
-use gpui_kit::{AnyWindowHandle, App, Context, Div, Entity, FocusHandle, FontWeight, Window, div, prelude::*, px};
+use gpui_kit::{App, Context, Div, Entity, FocusHandle, FontWeight, Window, div, prelude::*, px};
 use rokan_app::{
     app::{AppError, AppPage, ModelId},
     i18n::{label_count, t},
@@ -22,13 +24,22 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-#[cfg(any(windows, test))]
+#[cfg(any(not(target_os = "macos"), test))]
 pub(crate) fn icon_update(store: &Store, models: &Models) -> Option<TrayIcon> {
     models
         .0
         .iter()
         .any(|m| matches!(m, ModelId::Tray | ModelId::Pins | ModelId::App | ModelId::Settings | ModelId::Monitor))
         .then(|| store.core().tray().icon())
+}
+
+#[cfg(any(not(target_os = "macos"), test))]
+pub(crate) fn label(icon: TrayIcon) -> &'static str {
+    match icon {
+        TrayIcon::Normal => "ui-tray-label",
+        TrayIcon::Attention => "ui-tray-label-attention",
+        TrayIcon::Locked => "ui-tray-label-locked",
+    }
 }
 
 #[cfg(test)]
@@ -71,7 +82,6 @@ pub(crate) fn state(disabled: bool) -> ButtonState {
 
 pub(crate) struct Panel {
     store: Entity<Store>,
-    main: AnyWindowHandle,
     pin: Option<String>,
     popup: bool,
     #[cfg(windows)]
@@ -81,8 +91,7 @@ pub(crate) struct Panel {
     error: Option<String>,
 }
 impl Panel {
-    pub(crate) fn new(store: Entity<Store>, main: AnyWindowHandle, pin: Option<String>, w: &mut Window, cx: &mut Context<Self>) -> Self {
-        let popup = main.window_id() != w.window_handle().window_id();
+    pub(crate) fn new(store: Entity<Store>, popup: bool, pin: Option<String>, w: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle();
         let core = store.read(cx).core().clone();
         if let Some(id) = &pin {
@@ -124,7 +133,6 @@ impl Panel {
         .detach();
         Self {
             store,
-            main,
             pin,
             popup,
             focus,
@@ -145,10 +153,7 @@ impl Panel {
     }
     fn dispatch(&self, w: &mut Window, cx: &mut App, f: impl FnOnce(&mut Window, &mut App) + 'static) {
         self.dismiss(w);
-        let main = self.main;
-        cx.defer(move |cx| {
-            let _ = main.update(cx, |_, w, cx| f(w, cx));
-        });
+        cx.defer(move |cx| crate::main_window::with(cx, f));
     }
     fn open(&self, page: Option<AppPage>, w: &mut Window, cx: &mut App) {
         let tray = self.store.read(cx).core().tray();

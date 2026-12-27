@@ -8,7 +8,7 @@ use rusqlite::{Connection, params};
 use super::*;
 use crate::access::DesktopTier;
 use crate::datadir::DataDir;
-use crate::keystore::MemoryKeyStore;
+use crate::keystore::{FileKeyStore, MemoryKeyStore};
 use crate::testing::{cost, draft, first_version, first_version_slots};
 use crate::vault::backup::seal;
 use crate::vault::keychain::Unlock;
@@ -63,7 +63,7 @@ fn cloud_session_is_local_and_requires_unlock() {
     let db = Connection::open(&checked.snapshot.path).unwrap();
     assert_eq!(db.query_row("SELECT count(*) FROM secrets", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
     drop(db);
-    stage(&b.path, &b.item, checked, SETTINGS).unwrap();
+    stage(&b.path, &b.item, checked, SETTINGS, None).unwrap();
     assert!(b.start().cloud_session().unwrap().is_none());
     v.save_cloud_session(None).unwrap();
     assert!(v.cloud_session().unwrap().is_none());
@@ -87,11 +87,11 @@ struct Side {
 impl Side {
     fn stage_current(&self, v: &Vault, file: &[u8]) {
         let checked = check(&self.path, file, root_of(v), v.current().unwrap()).unwrap();
-        stage(&self.path, &self.item, checked, SETTINGS).unwrap();
+        stage(&self.path, &self.item, checked, SETTINGS, None).unwrap();
     }
     fn stage_fresh(&self, file: &[u8], root: RootKey) {
         let checked = check(&self.path, file, root, self.ready().current().unwrap()).unwrap();
-        stage(&self.path, &self.item, checked, SETTINGS).unwrap();
+        stage(&self.path, &self.item, checked, SETTINGS, None).unwrap();
     }
     fn new() -> Side {
         let tmp = tempfile::tempdir().unwrap();
@@ -243,7 +243,7 @@ impl Scenario {
             undo: None,
         });
         assert!(!checked.same_root);
-        stage(&self.b.path, &self.b.item, checked, SETTINGS)
+        stage(&self.b.path, &self.b.item, checked, SETTINGS, None)
     }
 
     fn assert_restored(&self) {
@@ -347,7 +347,7 @@ fn same_root_check_and_restore_preserve_live_data_until_restart() {
     let read = || [DB_FILE, "rokan.sqlite-wal"].map(|name| fs::read(a.file(name)).unwrap());
     let db_before = read();
     let checked = check(&a.path, &file, root_of(&vault), vault.current().unwrap()).unwrap();
-    stage(&a.path, &a.item, checked, SETTINGS).unwrap();
+    stage(&a.path, &a.item, checked, SETTINGS, None).unwrap();
     assert_eq!(read(), db_before);
     assert_eq!(a.main.contents(), main_before);
     assert_eq!(a.item.contents(), None);
@@ -357,7 +357,8 @@ fn same_root_check_and_restore_preserve_live_data_until_restart() {
             &a.path,
             &a.item,
             check(&a.path, &file, root_of(&vault), vault.current().unwrap()).unwrap(),
-            SETTINGS
+            SETTINGS,
+            None
         ),
         Err(VaultError::Store(StoreError::Io(_)))
     ));
@@ -437,7 +438,7 @@ async fn completed_root_change_invalidates_current_and_checked() {
     );
     manager.change_root(&unlocked, &new, None).unwrap();
     let stale_current = check(&side.path, &file, root.clone(), current);
-    let stale_checked = stage(&side.path, &side.item, checked, SETTINGS);
+    let stale_checked = stage(&side.path, &side.item, checked, SETTINGS, None);
     assert_eq!(
         (
             matches!(stale_current, Err(VaultError::Mismatch)),
@@ -492,7 +493,7 @@ fn same_root_with_a_password_reopens_locked() {
     let keychain = vault.keychain();
     keychain.protect(&keychain.unlock(Unlock::Stored).unwrap(), Some((b"pw", TEST_PARAMS))).unwrap();
     let main_before = a.main.contents();
-    stage(&a.path, &a.item, check(&a.path, &file, root, vault.current().unwrap()).unwrap(), SETTINGS).unwrap();
+    stage(&a.path, &a.item, check(&a.path, &file, root, vault.current().unwrap()).unwrap(), SETTINGS, None).unwrap();
     drop(vault);
     let mut vault = a.start();
     assert!(vault.is_locked());
@@ -510,7 +511,7 @@ fn restore_from_root_missing() {
     let words = recovery::words(&root);
     let checked = check(&a.path, &file, recovery::parse(words.as_str()).unwrap(), orphan.current().unwrap()).unwrap();
     assert!(checked.same_root && checked.current_has_data);
-    stage(&a.path, &a.item, checked, SETTINGS).unwrap();
+    stage(&a.path, &a.item, checked, SETTINGS, None).unwrap();
     assert_eq!(a.main.contents(), None);
     drop(orphan);
     let vault = a.start();
@@ -524,7 +525,7 @@ fn restore_replaces_settings_and_archives_late_wal_writes() {
     let (a, file, root, _) = source();
     fs::write(a.file(SETTINGS_FILE), b"old").unwrap();
     let vault = a.ready();
-    stage(&a.path, &a.item, check(&a.path, &file, root, vault.current().unwrap()).unwrap(), b"new").unwrap();
+    stage(&a.path, &a.item, check(&a.path, &file, root, vault.current().unwrap()).unwrap(), b"new", None).unwrap();
     assert_eq!(fs::read(a.file(SETTINGS_FILE)).unwrap(), b"old");
 
     vault.create_connection(draft("late", "late.example")).unwrap();
@@ -688,7 +689,7 @@ fn keep_needs_the_main_item_to_carry_the_restored_root() {
     let (a, file, root, _) = source();
     let vault = a.ready();
     vault.create_connection(draft("added", "added.example")).unwrap();
-    stage(&a.path, &a.item, check(&a.path, &file, root, vault.current().unwrap()).unwrap(), SETTINGS).unwrap();
+    stage(&a.path, &a.item, check(&a.path, &file, root, vault.current().unwrap()).unwrap(), SETTINGS, None).unwrap();
     drop(vault);
     let main = a.main.contents().unwrap();
     let other = SlotList::new_direct(Uuid::from_u128(5), RootKey::from_bytes([3; 32])).encode().unwrap();
@@ -957,7 +958,7 @@ fn restore_preserves_revocations_by_hash_through_restart() {
         )
         .unwrap();
     let checked = check(&a.path, &file, root, v.current().unwrap()).unwrap();
-    stage(&a.path, &a.item, checked, SETTINGS).unwrap();
+    stage(&a.path, &a.item, checked, SETTINGS, None).unwrap();
     v.revoke_access_key(late.id).unwrap();
     drop(v);
     let restored = a.start();
@@ -1204,7 +1205,7 @@ async fn backup_before_change_root_restores_with_old_words() {
     assert!(!checked.same_root);
     assert_eq!(checked.header.vault_id, id);
     drop(vault);
-    stage(&side.path, &side.item, checked, SETTINGS).unwrap();
+    stage(&side.path, &side.item, checked, SETTINGS, None).unwrap();
     let restored = side.start();
     let private = restored.private_key(key.id).unwrap();
     assert_eq!(private.public_key().to_openssh().unwrap(), key.public_openssh);
@@ -1331,4 +1332,173 @@ fn paused_keys_require_resume_and_live_pauses_survive_restore() {
     let restored = a.start();
     assert!(restored.paused(first.id, id));
     assert_eq!(restored.verify_access_key(&token, 0), Err(AccessError::Paused));
+}
+
+const PASSWORD: Option<(&[u8], Params)> = Some((b"pw", TEST_PARAMS));
+
+struct PasswordOnly {
+    tmp: tempfile::TempDir,
+    main: Arc<FileKeyStore>,
+    item: FileKeyStore,
+}
+
+impl PasswordOnly {
+    fn new() -> (Self, Vault) {
+        let tmp = tempfile::tempdir().unwrap();
+        let side = Self {
+            main: Arc::new(FileKeyStore::new(tmp.path().join("vault-slots.json"))),
+            item: FileKeyStore::new(tmp.path().join("vault-restore.json")),
+            tmp,
+        };
+        let OpenOutcome::PasswordNeeded(dir) = side.open() else {
+            panic!("expected PasswordNeeded")
+        };
+        let vault = Vault::create(dir, side.main.clone(), PASSWORD.unwrap()).unwrap();
+        vault.put_secret("host", "h1", "password", SECRET).unwrap();
+        (side, vault)
+    }
+
+    fn open(&self) -> OpenOutcome {
+        Vault::open(DataDir::open(self.tmp.path()).unwrap(), self.main.clone()).unwrap()
+    }
+
+    fn lose_root(&self) -> OrphanedVault {
+        self.main.delete().unwrap();
+        match self.open() {
+            OpenOutcome::RootMissing(orphan) => orphan,
+            other => panic!("expected RootMissing, got {other:?}"),
+        }
+    }
+
+    fn unlocked(&self) -> Vault {
+        let OpenOutcome::Ready(mut vault) = self.open() else {
+            panic!("expected Ready")
+        };
+        assert!(vault.is_locked());
+        vault.set_key(&password_root(&vault)).unwrap();
+        vault
+    }
+
+    fn check(&self, file: &[u8], root: &RootKey, vault: &Vault) -> Checked {
+        check(self.tmp.path(), file, root.clone(), vault.current().unwrap()).unwrap()
+    }
+
+    fn files(&self) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+        let (mut files, mut dirs) = (std::collections::BTreeMap::new(), vec![self.tmp.path().to_path_buf()]);
+        while let Some(dir) = dirs.pop() {
+            for entry in fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    dirs.push(path);
+                } else {
+                    files.insert(path.clone(), fs::read(path).unwrap());
+                }
+            }
+        }
+        files
+    }
+
+    fn assert_no_root(&self, step: &str, roots: &[&RootKey]) {
+        let files = self.files();
+        assert!(files.len() > 2, "{step}");
+        for (path, bytes) in files {
+            for root in roots {
+                let hex = hex::encode(root.as_bytes());
+                for needle in [root.as_bytes().as_slice(), hex.as_bytes(), hex.to_uppercase().as_bytes()] {
+                    assert!(!bytes.windows(needle.len()).any(|window| window == needle), "{step}: {path:?}");
+                }
+            }
+        }
+    }
+}
+
+fn password_root(vault: &Vault) -> RootKey {
+    vault.keychain().unlock(Unlock::Password(b"pw")).unwrap().root().clone()
+}
+
+#[test]
+fn no_flow_leaves_the_root_on_disk() {
+    let (other, vault) = PasswordOnly::new();
+    let foreign = password_root(&vault);
+    let file = vault.export_backup(PREFS).unwrap();
+    drop((vault, other));
+
+    let (side, vault) = PasswordOnly::new();
+    let first = password_root(&vault);
+    side.assert_no_root("create", &[&first]);
+    drop(vault);
+    side.assert_no_root("close", &[&first]);
+
+    let vault = side.lose_root().recover(&first, PASSWORD).unwrap();
+    side.assert_no_root("recover", &[&first]);
+    drop(vault);
+    assert_eq!(secret(&side.unlocked()).as_deref(), Some(SECRET));
+
+    let vault = side.lose_root().reset(PASSWORD).unwrap();
+    let second = password_root(&vault);
+    assert_ne!(first.as_bytes(), second.as_bytes());
+    let roots = [&first, &second, &foreign];
+    side.assert_no_root("reset", &roots);
+
+    stage(side.tmp.path(), &side.item, side.check(&file, &foreign, &vault), SETTINGS, PASSWORD).unwrap();
+    side.assert_no_root("stage", &roots);
+    drop(vault);
+    finish(side.tmp.path(), &*side.main, &side.item).unwrap();
+    side.assert_no_root("finish", &roots);
+    let vault = side.unlocked();
+    side.assert_no_root("restored", &roots);
+    assert_eq!(password_root(&vault).as_bytes(), foreign.as_bytes());
+    assert_eq!(secret(&vault).as_deref(), Some(SECRET));
+}
+
+#[test]
+fn password_is_required_before_anything_changes() {
+    fn refused<T>(result: Result<T, VaultError>) {
+        assert!(matches!(result, Err(VaultError::PasswordRequired)));
+    }
+    let empty = (b"".as_slice(), TEST_PARAMS);
+
+    let (other, vault) = PasswordOnly::new();
+    let foreign = password_root(&vault);
+    let file = vault.export_backup(PREFS).unwrap();
+    drop(vault);
+    fs::remove_dir_all(other.tmp.path()).unwrap();
+    let OpenOutcome::PasswordNeeded(dir) = other.open() else {
+        panic!("expected PasswordNeeded")
+    };
+    fs::write(other.tmp.path().join("rokan.init.sqlite"), b"torn").unwrap();
+    let before = other.files();
+    refused(Vault::create(dir, other.main.clone(), empty));
+    assert_eq!(other.files(), before);
+
+    let (side, vault) = PasswordOnly::new();
+    let root = password_root(&vault);
+    let keychain = vault.keychain();
+    drop(side.check(&file, &foreign, &vault));
+    let before = side.files();
+    for password in [None, Some(empty)] {
+        refused(keychain.prepare(&keychain.unlock(Unlock::Password(b"pw")).unwrap(), password));
+        refused(stage(side.tmp.path(), &side.item, side.check(&file, &foreign, &vault), SETTINGS, password));
+        assert_eq!(side.files(), before);
+    }
+    drop(vault);
+
+    drop(side.lose_root());
+    let before = side.files();
+    for password in [None, Some(empty)] {
+        refused(side.lose_root().recover(&root, password));
+        refused(side.lose_root().reset(password));
+        assert_eq!(side.files(), before);
+    }
+}
+
+#[test]
+fn restoring_a_backup_of_the_same_root_keeps_the_password() {
+    let (side, vault) = PasswordOnly::new();
+    let root = password_root(&vault);
+    let file = vault.export_backup(PREFS).unwrap();
+    stage(side.tmp.path(), &side.item, side.check(&file, &root, &vault), SETTINGS, None).unwrap();
+    drop(vault);
+    finish(side.tmp.path(), &*side.main, &side.item).unwrap();
+    assert_eq!(secret(&side.unlocked()).as_deref(), Some(SECRET));
 }

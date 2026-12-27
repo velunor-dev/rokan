@@ -1,0 +1,65 @@
+# The deb and the rpm. package-linux.sh runs nfpm in its staging directory, which the src paths are relative to.
+# No scripts: dpkg and rpm triggers of the distributions refresh the icon and desktop file caches.
+# The libraries are those the binaries link (ldd) or open at run time: the Wayland ones, EGL and Vulkan. Without any
+# Vulkan driver the app does not start on Wayland, and without one of the interface fonts GPUI looks for not at all.
+# The repository files are configuration, so an upgrade keeps what the user changed.
+name: rokan
+version: ${VERSION}
+arch: ${NFPM_ARCH}
+maintainer: Rokan <hello@rokan.dev>
+vendor: Rokan
+homepage: https://rokan.dev
+license: GPL-3.0-only
+section: net
+description: |-
+  SSH client with terminals, file transfers and server management
+  Rokan puts terminals, file transfers and server management in one window.
+contents:
+  - {dst: /opt/rokan, type: dir}
+  - {dst: /opt/rokan/agents, type: dir}
+  - {src: app/rokan-desktop, dst: /opt/rokan/rokan-desktop}
+  - {src: app/rokan, dst: /opt/rokan/rokan}
+  - {src: app/LICENSE, dst: /opt/rokan/LICENSE, type: license}
+  - {src: app/agents/*, dst: /opt/rokan/agents}
+  - {src: app/share/, dst: /usr/share}
+  - {src: /opt/rokan/rokan, dst: /usr/bin/rokan, type: symlink}
+  - {src: deb, dst: /opt/rokan/package, packager: deb}
+  - {src: rokan.sources, dst: /etc/apt/sources.list.d/rokan.sources, type: config|noreplace, packager: deb}
+  - {src: key.asc, dst: /etc/apt/keyrings/rokan.asc, type: config|noreplace, packager: deb}
+  - {src: rpm, dst: /opt/rokan/package, packager: rpm}
+  - {src: rokan.repo, dst: /etc/yum.repos.d/rokan.repo, type: config|noreplace, packager: rpm}
+  - {src: key.asc, dst: /etc/pki/rpm-gpg/RPM-GPG-KEY-rokan, type: config|noreplace, packager: rpm}
+overrides:
+  deb:
+    depends:
+      - libc6 (>= 2.35)
+      - libgcc-s1
+      - libxcb1
+      - libxkbcommon0
+      - libxkbcommon-x11-0
+      - libwayland-client0
+      - libwayland-egl1
+      - libegl1
+      - libvulkan1
+      - mesa-vulkan-drivers | vulkan-icd
+      - fonts-dejavu-core | fonts-noto-core | fonts-cantarell | fonts-ubuntu
+    recommends: [desktop-file-utils, fonts-noto-cjk, libglib2.0-bin, libgtk-3-bin, xdg-desktop-portal, xdg-utils]
+  rpm:
+    depends:
+      - glibc >= 2.35
+      - libgcc
+      - libxcb
+      - libxkbcommon
+      - libxkbcommon-x11
+      - libwayland-client
+      - libwayland-egl
+      - libglvnd-egl
+      - vulkan-loader
+      - mesa-vulkan-drivers
+      - dejavu-sans-fonts
+    recommends: [desktop-file-utils, glib2, google-noto-sans-cjk-vf-fonts, gtk3, xdg-desktop-portal, xdg-utils]
+deb:
+  compression: zstd
+rpm:
+  compression: zstd
+  buildhost: rokan.dev

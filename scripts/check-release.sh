@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Check Mac release isolation, bundled agents, signatures and update metadata.
-# Usage: check-release.sh <Release .app> <Debug .app>.
+# Check Mac release isolation, bundled agents, signatures and update metadata, or the files of a Linux release.
+# Usage: check-release.sh <Release .app> <Debug .app>, or check-release.sh <Rokan-x.y.z-linux-arch.tar.gz>.
+# On Linux: the architecture and the glibc symbol versions of the binaries, no symbol table, the update feed and key
+# compiled in, and the agents. The deb and the rpm hold the same files.
 # Run before switching to Debug so the Rust archive and header still match Release.
 #
 # Invert the feature tree because Cargo collapses repeated nodes. Check the UniFFI header
@@ -15,8 +17,6 @@
 # Xcode can leave a stale copy in the bundle.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
-release=$1
-debug=$2
 real=settings.json.tmp
 mock=/nonexistent/rokan-mock-home
 isolated=-RokanIsolated
@@ -71,6 +71,64 @@ check() {
   done
 }
 
+# agents <directory>: file on Linux names the architecture of a Mach-O before "executable"
+agents() {
+  local pair name arch agent kind
+  for pair in linux-x86_64:x86-64 linux-aarch64:aarch64 darwin-x86_64:x86_64 darwin-aarch64:arm64 windows-x86_64.exe:x86-64; do
+    name=rokan-agent-${pair%%:*}
+    arch=${pair#*:}
+    agent=$1/$name
+    if [ ! -f "$agent" ]; then
+      fail "$1 lacks the agent $name"
+      continue
+    fi
+    kind=$(file -b "$agent")
+    case "$name:$kind" in
+      rokan-agent-linux-*:ELF*"$arch"*"statically linked"* | rokan-agent-linux-*:ELF*"$arch"*"static-pie linked"*) ;;
+      rokan-agent-darwin-*:Mach-O*"executable $arch"* | rokan-agent-darwin-*:Mach-O*"$arch executable"*)
+        [[ $OSTYPE != darwin* ]] || codesign -v "$agent" || fail "$agent has an invalid signature"
+        ;;
+      rokan-agent-windows-*:"PE32+"*"$arch"*) ;;
+      *) fail "unexpected binary for $name: $kind" ;;
+    esac
+  done
+}
+
+linux() {
+  local name app arch file kind glibc key strs
+  name=$(basename "$1" .tar.gz)
+  arch=${name##*-linux-}
+  tar -xzf "$1" -C "$tmp"
+  app=$tmp/rokan-$(cut -d - -f 2 <<<"$name")
+  for file in rokan-desktop rokan; do
+    kind=$(file -b "$app/$file")
+    case "$kind" in
+      ELF*"${arch/x86_64/x86-64}"*"dynamically linked"*", stripped") ;;
+      *) fail "unexpected binary for $file: $kind" ;;
+    esac
+    glibc=$(strings -a "$app/$file" | grep -oE '^GLIBC_[0-9.]+$' | cut -d _ -f 2 | sort -uV | tail -n 1)
+    if [ "$(printf '%s\n' 2.35 "$glibc" | sort -V | tail -n 1)" != 2.35 ]; then
+      fail "$file needs glibc $glibc"
+    fi
+  done
+  key=$(sed -nE 's/^ +ROKAN_ED_PUBLIC_KEY: ([A-Za-z0-9+/]+=)$/\1/p' "$root/apple/project.yml")
+  strs=$(strings -a "$app/rokan-desktop")
+  for file in https://rokan.dev/releases/linux/appcast.xml "${key:?}"; do
+    if ! found "$file" <<<"$strs"; then
+      fail "rokan-desktop lacks $file"
+    fi
+  done
+  agents "$app/agents"
+}
+
+if [[ ${1-} == *.tar.gz ]]; then
+  linux "$1"
+  if [ "$status" = 0 ]; then echo "OK: $1"; fi
+  exit "$status"
+fi
+release=$1
+debug=$2
+
 tree=$(cargo tree --manifest-path "$root/Cargo.toml" -p rokan-app-swift -e normal,build,features -i rokan-app)
 if found 'rokan-app feature "mock"' <<<"$tree"; then
   fail 'rokan-app-swift dependency tree enables rokan-app feature "mock"'
@@ -104,25 +162,10 @@ for symbol in constructor_app_isolated method_app_mock_put method_app_mock_local
     fail "the Release binding header declares uniffi_rokan_app_fn_$symbol"
   fi
 done
-for pair in linux-x86_64:x86-64 linux-aarch64:aarch64 darwin-x86_64:x86_64 darwin-aarch64:arm64 windows-x86_64.exe:x86-64; do
-  name=rokan-agent-${pair%%:*}
-  arch=${pair#*:}
-  agent="$release/Contents/Resources/agent/$name"
-  if [ ! -f "$agent" ]; then
-    fail "$release lacks the agent $name"
-  else
-    kind=$(file -b "$agent")
-    case "$name:$kind" in
-      rokan-agent-linux-*:ELF*"$arch"*"statically linked"* | rokan-agent-linux-*:ELF*"$arch"*"static-pie linked"*) ;;
-      rokan-agent-darwin-*:Mach-O*"executable $arch"*) codesign -v "$agent" || fail "$agent has an invalid signature" ;;
-      rokan-agent-windows-*:"PE32+"*"$arch"*) ;;
-      *) fail "unexpected binary for $name: $kind" ;;
-    esac
-  fi
-  if [ -e "$debug/Contents/Resources/agent/$name" ]; then
-    fail "$debug carries the agent $name"
-  fi
-done
+agents "$release/Contents/Resources/agent"
+if compgen -G "$debug/Contents/Resources/agent/rokan-agent-*"; then
+  fail "$debug carries agents"
+fi
 if ! codesign --verify --deep --strict "$release"; then
   fail "$release does not pass codesign --verify --deep --strict"
 fi

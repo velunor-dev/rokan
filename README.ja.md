@@ -8,7 +8,7 @@
 
 Rokan は SSH クライアントです。ターミナル、ファイル転送、サーバー管理を 1 つのウインドウにまとめています。
 
-Mac 版は SwiftUI と AppKit で作られたネイティブアプリです。Windows 版は [GPUI](https://www.gpui.rs) で画面を描画します。どちらも同じ Rust のコアで動作します。
+Mac 版は SwiftUI と AppKit で作られたネイティブアプリです。Windows 版と Linux 版は [GPUI](https://www.gpui.rs) で画面を描画します。いずれも同じ Rust のコアで動作します。
 
 ウェブサイト：[rokan.dev](https://rokan.dev)
 
@@ -29,7 +29,7 @@ Mac 版は SwiftUI と AppKit で作られたネイティブアプリです。Wi
 
 数台のサーバーを管理するだけでも、ターミナル、ファイル転送ツール、サーバー管理パネルを同時に開いておくことになりがちです。Rokan は、そのすべてを 1 つでこなすツールが欲しいという思いから生まれました。大切にしているのは次の 3 点です。
 
-- **軽い**：コアは Rust で書かれ、どちらのアプリにもブラウザーを内蔵していません。
+- **軽い**：コアは Rust で書かれ、どのアプリにもブラウザーを内蔵していません。
 - **安全**：パスワードと秘密鍵は手元のコンピューターで暗号化して保存します。クラウドバックアップは暗号化してから送信します。クライアントはオープンソースです。
 - **何でもそろう**：ターミナル、ファイル、監視、サイト、ファイアウォール、コンテナを 1 つのウインドウで扱えます。
 
@@ -39,9 +39,10 @@ Mac 版は SwiftUI と AppKit で作られたネイティブアプリです。Wi
 - SFTP でファイルを転送し、リモートのファイルを手元で編集し、ポートを転送できます。
 - 保存したコマンドを複数のホストで実行できます。
 - リソースとサーバー間の遅延を監視し、経路をテストし、ベンチマークを比較し、Docker コンテナを管理できます。
-- Linux のサービス、ファイアウォール、nginx のサイト、証明書を管理し、Redis や PostgreSQL をプラグインとしてインストールできます。
+- Linux のサービス、ファイアウォール、nginx のサイト、証明書を管理し、Redis や PostgreSQL などのプラグインをオンラインカタログからインストールできます。
 - TLS または WireGuard 経由で、サーバーのポートを別のサーバーへ転送できます。
 - コマンド 1 つで Windows ホストを追加し、概要でデスクトップをプレビューし、リソース、プロセス、サービスを確認できます。
+- サーバーとドメインの費用と有効期限を記録し、期限前に通知を受け取れます。
 - ホストと設定を暗号化し、ファイルまたは Rokan アカウントにバックアップできます。
 - MCP または `rokan` CLI を通じて、ローカルの AI ツールに範囲を限定したアクセスを許可できます。許可すれば Windows ホストのデスクトップも操作できます。
 
@@ -49,6 +50,7 @@ Mac 版は SwiftUI と AppKit で作られたネイティブアプリです。Wi
 
 - macOS 14 以降（Apple シリコンまたは Intel）
 - Windows 10 バージョン 1809 以降（x64）
+- Linux（x86-64 または ARM64、GNOME または KDE）：Ubuntu 22.04、Debian 12、Fedora 40 以降
 
 任意でインストールするエージェントは、次のサーバーに対応しています。
 
@@ -62,15 +64,20 @@ Rokan はアカウントなしで使えます。ログインとクラウドバ�
 
 ## インストール
 
-[![macOS 版をダウンロード](https://img.shields.io/badge/macOS-%E3%83%80%E3%82%A6%E3%83%B3%E3%83%AD%E3%83%BC%E3%83%89-0969DA?style=for-the-badge&logo=apple&logoColor=white)](https://rokan.dev/releases/macos/latest) [![Windows 版をダウンロード](https://img.shields.io/badge/Windows-%E3%83%80%E3%82%A6%E3%83%B3%E3%83%AD%E3%83%BC%E3%83%89-0969DA?style=for-the-badge)](https://rokan.dev/releases/windows/latest)
+[![macOS 版をダウンロード](https://img.shields.io/badge/macOS-%E3%83%80%E3%82%A6%E3%83%B3%E3%83%AD%E3%83%BC%E3%83%89-0969DA?style=for-the-badge&logo=apple&logoColor=white)](https://rokan.dev/releases/macos/latest) [![Windows 版をダウンロード](https://img.shields.io/badge/Windows-%E3%83%80%E3%82%A6%E3%83%B3%E3%83%AD%E3%83%BC%E3%83%89-0969DA?style=for-the-badge)](https://rokan.dev/releases/windows/latest) [![Linux 版をダウンロード](https://img.shields.io/badge/Linux-%E3%83%80%E3%82%A6%E3%83%B3%E3%83%AD%E3%83%BC%E3%83%89-0969DA?style=for-the-badge&logo=linux&logoColor=white)](https://rokan.dev/releases/linux/latest)
 
-すべてのバージョンは [GitHub のリリースページ](https://github.com/velunor-dev/rokan/releases)にあります。Mac ではターミナルからもインストールできます。
+すべてのバージョンは [GitHub のリリースページ](https://github.com/velunor-dev/rokan/releases)にあります。Mac と Linux ではターミナルからもインストールできます。
 
 ```sh
+# macOS
 curl -fsSL https://rokan.dev/install.sh | sh
+# Linux
+curl -fsSL https://rokan.dev/releases/linux/install.sh | sh
 ```
 
-macOS アプリは自己署名で、Apple の公証を受けていません。どちらのインストーラーも署名されていないため、ダウンロードしたインストーラーを開くと macOS と Windows が警告を表示します。続行するには、次の操作を行ってください。
+Linux では、このコマンドは Rokan をホームフォルダーにインストールし、以後はアプリ内で更新します。deb と rpm のパッケージはすべてのユーザー向けにインストールし、ソフトウェアソースを追加するため、システムと一緒に更新されます。
+
+macOS アプリは自己署名で、Apple の公証を受けていません。macOS と Windows のインストーラーも署名されていないため、ダウンロードしたインストーラーを開くと macOS と Windows が警告を表示します。続行するには、次の操作を行ってください。
 
 - macOS：「システム設定」→「プライバシーとセキュリティ」を開き、「このまま開く」をクリックします。
 - Windows：「詳細情報」→「実行」をクリックします。
@@ -79,13 +86,10 @@ macOS アプリは自己署名で、Apple の公証を受けていません。�
 
 次のバージョン：
 
-- Linux デスクトップクライアント
 - パフォーマンスの改善：起動と応答を速くし、メモリ使用量を減らします
-- サーバーとドメインの費用と有効期限の記録、期限前のお知らせ
 
 その後：
 
-- オンラインのプラグインカタログ
 - Apache の視覚的な設定を含む、サーバー管理ツールの拡充
 - クラウドでの監視とアラート通知
 - モバイルアプリとデバイス間の同期

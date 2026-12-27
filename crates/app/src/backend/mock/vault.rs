@@ -50,7 +50,7 @@ pub(super) struct MockStage {
 }
 
 impl RestoreStage for MockStage {
-    fn stage(self: Box<Self>, settings: Vec<u8>, _: Option<crate::app::RestoreRecord>) -> BoxFuture<'static, BResult<()>> {
+    fn stage(self: Box<Self>, settings: Vec<u8>, _: Option<crate::app::RestoreRecord>, _: Option<Zeroizing<String>>) -> BoxFuture<'static, BResult<()>> {
         Box::pin(async move {
             let mock = self.mock.upgrade().ok_or(BackendError::Unavailable)?;
             mock.run(method::STAGE_RESTORE, move |state| {
@@ -107,6 +107,10 @@ impl MockBackend {
         self.lock().keystore_error = (!available).then_some(KeyStoreError::SystemUnavailable(-25291));
     }
 
+    pub fn set_password_only(&self) {
+        self.lock().password_only = true;
+    }
+
     pub fn staged(&self) -> Option<Vec<u8>> {
         self.lock().staged.clone()
     }
@@ -129,6 +133,13 @@ impl MockBackend {
 }
 
 impl State {
+    pub(super) fn require_password(&self, password: Option<&Zeroizing<String>>) -> BResult<()> {
+        match self.password_only && password.is_none() {
+            true => Err(BackendError::Vault(VaultError::PasswordRequired)),
+            false => Ok(()),
+        }
+    }
+
     pub(super) fn has_data(&self) -> bool {
         !(self.connections.is_empty() && self.groups.is_empty() && self.keys.is_empty() && self.commands.is_empty() && self.costs.is_empty())
     }

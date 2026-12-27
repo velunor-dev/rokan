@@ -1478,7 +1478,7 @@ async fn scans_and_claims_belong_to_the_active_words_step() {
     assert_eq!(s.preview.unwrap().device, "Fallback");
     assert!(!app.state().restore_pending);
     assert!(app.cloud().snapshot().show_recovery_reminder);
-    app.confirm_restore(s.presentation);
+    app.confirm_restore(s.presentation, None);
     app.settled().await;
     assert!(app.state().restore_pending && !app.cloud().snapshot().show_recovery_reminder);
     server.join().unwrap();
@@ -1516,7 +1516,7 @@ async fn losing_an_account_only_closes_unsubmitted_cloud_checks() {
                 backend.fail_next(call, BackendError::Unavailable);
             }
             let gate = backend.gate(call, 1);
-            app.confirm_restore(app.restore_state().presentation);
+            app.confirm_restore(app.restore_state().presentation, None);
             gate.entered().await;
             Some(gate)
         } else {

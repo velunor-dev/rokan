@@ -1,4 +1,4 @@
-//! Windows desktop shell with bundled terminal fonts. Interface fonts come from the OS.
+//! Windows and Linux desktop shell with bundled terminal fonts. Interface fonts come from the OS.
 //! shortcut: preferred scale starts at 100, revisit when Windows scaling preferences are wired.
 
 extern crate gpui_kit as gpui;
@@ -15,6 +15,7 @@ pub mod document;
 pub mod editor;
 pub mod files;
 pub mod forwards;
+mod frame;
 pub mod gallery;
 pub mod global_search;
 pub mod icons;
@@ -23,9 +24,10 @@ pub mod language_picker;
 pub mod latency;
 mod launch;
 pub mod lock;
+mod main_window;
 pub mod manage;
 pub mod monitor;
-#[cfg(any(windows, test))]
+#[cfg(any(not(target_os = "macos"), test))]
 mod notices;
 pub mod os;
 pub mod overview;
@@ -60,7 +62,7 @@ pub mod welcome;
 pub mod prompts;
 
 use bridge::Store;
-use gpui_kit::{AppContext as _, Entity, TitlebarOptions, WindowBounds, WindowOptions, px, size};
+use gpui_kit::Entity;
 use probe::PerfMode;
 use rokan_app::app::{BootState, SystemInfo};
 use rokan_app::backend::mock::MockScenario;
@@ -139,8 +141,10 @@ pub fn parse_args(args: impl Iterator<Item = String>) -> Result<Args, String> {
                     "root-missing" => MockScenario::RootMissing,
                     "root-missing-recoverable" => MockScenario::RootMissingRecoverable,
                     "locked" => MockScenario::Locked,
+                    "password-needed" => MockScenario::PasswordNeeded,
                     "keystore-denied" => MockScenario::KeyStoreDenied,
                     "keystore-unavailable" => MockScenario::KeyStoreUnavailable,
+                    "keystore-waiting" => MockScenario::KeyStoreWaiting,
                     "user-themes" => MockScenario::UserThemes,
                     "themes-unreadable" => MockScenario::ThemesUnreadable,
                     "management" => MockScenario::Management,
@@ -217,8 +221,8 @@ pub fn parse_args(args: impl Iterator<Item = String>) -> Result<Args, String> {
             Some(_) if matches!(perf, Some(PerfMode::ContainersLogs | PerfMode::ForwardsLive | PerfMode::PinsLive)) => Mode::Mock(MockScenario::Showcase),
             Some(s) => Mode::Mock(s),
             None if glyphs || gallery || perf.is_some() => return Err("--mock <scenario> is required".into()),
-            None if cfg!(windows) || (cfg!(test) && (callback.is_some() || hidden || quit)) => Mode::Real,
-            None => return Err("real backend is Windows only".into()),
+            None if !cfg!(target_os = "macos") || (cfg!(test) && (callback.is_some() || hidden || quit)) => Mode::Real,
+            None => return Err("real backend runs on Windows and Linux".into()),
         }
     };
     Ok(Args {
@@ -249,7 +253,7 @@ fn probes_run_independently() {
     }
 }
 
-#[cfg(any(windows, test))]
+#[cfg(any(not(target_os = "macos"), test))]
 #[derive(PartialEq, Debug)]
 enum Activation {
     Raise,
@@ -257,7 +261,7 @@ enum Activation {
     Quit,
 }
 
-#[cfg(any(windows, test))]
+#[cfg(any(not(target_os = "macos"), test))]
 fn activation(args: &[String]) -> Activation {
     match args {
         [arg] if arg == launch::QUIT => Activation::Quit,
@@ -266,19 +270,31 @@ fn activation(args: &[String]) -> Activation {
     }
 }
 
+#[cfg(not(target_os = "macos"))]
+fn agents() -> PathBuf {
+    let agents = std::env::current_exe().expect("executable path").with_file_name("agents");
+    #[cfg(target_os = "linux")]
+    if !agents.is_dir()
+        && let Some(dir) = std::env::var_os("ROKAN_AGENTS_DIR")
+    {
+        return dir.into(); // a development build has none beside it
+    }
+    agents
+}
+
 pub fn run(args: Args) {
     let single_instance = args.single_instance();
     let source = match args.mode {
         Mode::Mock(mock) => bridge::Source::Mock(mock),
-        #[cfg(windows)]
+        #[cfg(not(target_os = "macos"))]
         Mode::Real => bridge::Source::Real {
             development: cfg!(debug_assertions),
             home: os::home(),
-            agents: std::env::current_exe().expect("executable path").with_file_name("agents"),
+            agents: agents(),
         },
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
         Mode::Real => {
-            eprintln!("real backend is Windows only");
+            eprintln!("real backend runs on Windows and Linux");
             std::process::exit(2)
         }
         #[cfg(windows)]
@@ -289,9 +305,9 @@ pub fn run(args: Args) {
             std::process::exit(2);
         }
     };
-    #[cfg(windows)]
+    #[cfg(not(target_os = "macos"))]
     let (activate, mut activations) = futures::channel::mpsc::unbounded();
-    #[cfg(windows)]
+    #[cfg(not(target_os = "macos"))]
     let _guard = if single_instance {
         match os::instance::claim(move |args| {
             let _ = activate.unbounded_send(args);
@@ -299,7 +315,7 @@ pub fn run(args: Args) {
             Ok(os::instance::Claim::First(guard)) => Some(guard),
             Ok(os::instance::Claim::Forwarded) => return,
             Err(error) => {
-                eprintln!("Cannot claim the user pipe: {error}");
+                eprintln!("Cannot claim the single instance: {error}");
                 std::process::exit(1);
             }
         }
@@ -335,45 +351,34 @@ pub fn run(args: Args) {
         if real {
             os::lock_triggers::install(&store, cx);
         }
-        let metrics = &store.read(cx).theme().metrics;
-        let options = WindowOptions {
-            show: !args.hidden,
-            focus: !args.hidden,
-            window_bounds: Some(WindowBounds::centered(None, size(px(1440.0), px(900.0)), cx)),
-            titlebar: Some(TitlebarOptions {
-                title: Some("Rokan".into()),
-                appears_transparent: true,
-                ..Default::default()
-            }),
-            app_owns_titlebar_drag: cfg!(target_os = "macos"),
-            window_min_size: Some(size(px(metrics.min_window_width), px(metrics.min_window_height))),
-            ..Default::default()
-        };
+        let settings = settings::SettingsView::build(&store, cx);
+        if single_instance {
+            settings.update(cx, |view, cx| view.init_updates(real, cx));
+        }
         let root = store.clone();
-        let opened = gpui_kit::open_window(options, cx, move |window, cx| {
-            cx.new(|cx| {
-                let mut shell = Shell::new(root.clone(), window, cx);
-                if single_instance {
-                    shell.settings.update(cx, |view, cx| view.init_updates(real, window, cx));
+        let setup = move |shell: &mut Shell, window: &mut gpui_kit::Window, cx: &mut gpui_kit::Context<Shell>| {
+            if args.gallery {
+                shell.show_gallery(window, cx);
+            }
+            if let Some(mode) = args.perf {
+                if mode == PerfMode::HostsScroll {
+                    shell.hosts().read(cx).track_fetches();
                 }
-                if args.gallery {
-                    shell.show_gallery(window, cx);
-                }
-                if let Some(mode) = args.perf {
-                    if mode == PerfMode::HostsScroll {
-                        shell.hosts().read(cx).track_fetches();
-                    }
-                    let this = cx.entity();
-                    shell.on_ready(move |screen, window, cx| probe::start(mode, screen, root, this, window, cx));
-                } else if let Some(page) = args.shot {
-                    let this = cx.entity();
-                    shell.on_ready(move |_, window, cx| shot::prepare(page, this, window, cx));
-                } else if args.smoke {
-                    shell.on_ready(move |screen, _, cx| smoke(screen, root, cx));
-                }
-                shell
-            })
-        });
+                let this = cx.entity();
+                shell.on_ready(move |screen, window, cx| probe::start(mode, screen, root, this, window, cx));
+            } else if let Some(page) = args.shot {
+                let this = cx.entity();
+                shell.on_ready(move |_, window, cx| shot::prepare(page, this, window, cx));
+            } else if args.smoke {
+                shell.on_ready(move |screen, _, cx| smoke(screen, root, cx));
+            }
+        };
+        #[cfg(target_os = "linux")]
+        cx.set_quit_mode(gpui_kit::QuitMode::Explicit);
+        // A hidden start on Linux opens no window, so the one that opens later is not hidden.
+        main_window::install(&store, settings, !args.hidden || cfg!(target_os = "linux"), Box::new(setup), cx);
+        #[cfg(not(target_os = "macos"))]
+        let in_tray = args.shot.is_none() && !args.smoke && !args.gallery && !args.glyphs;
         if args.glyphs {
             let (mut session, mut fed) = (None, false);
             cx.observe(&store, move |store, cx| {
@@ -386,58 +391,61 @@ pub fn run(args: Args) {
             .detach();
         }
 
-        cx.spawn(async move |cx| {
-            let (main, _) = opened.await.unwrap_or_else(|error| {
-                eprintln!("{error:#}");
-                cx.update(|cx| store.read(cx).core().shutdown());
-                std::process::exit(1);
-            });
-            cx.update(|cx| {
-                let closing = store.clone();
-                cx.on_window_closed(move |cx, id| {
-                    if id == main.window_id() {
-                        quit(&closing, cx)
-                    }
-                })
-                .detach();
-                #[cfg(windows)]
-                if args.shot.is_none() && !args.smoke && !args.gallery && !args.glyphs {
-                    crate::os::tray::install(main, store.clone(), cx);
-                }
-                #[cfg(windows)]
-                if real {
-                    notices::install(main, &store, cx);
-                }
-                if !args.hidden {
-                    cx.activate(true)
-                }
-            });
+        #[cfg(not(target_os = "macos"))]
+        let side = store.clone();
+        let opened = move |cx: &mut gpui_kit::App| {
             #[cfg(windows)]
-            {
-                use futures::StreamExt as _;
-                let model = cx.update(|cx| store.read(cx).core().cloud());
-                if let Some(url) = args.callback {
-                    cloud::callback(vec![url], &model);
+            if in_tray {
+                os::tray::install(side.clone(), cx);
+            }
+            #[cfg(windows)]
+            if real {
+                notices::install(&side, cx);
+            }
+            if !args.hidden {
+                cx.activate(true)
+            }
+            #[cfg(not(target_os = "macos"))]
+            if let Some(url) = args.callback {
+                cloud::callback(vec![url], &side.read(cx).core().cloud());
+            }
+        };
+        #[cfg(target_os = "linux")]
+        {
+            if real {
+                notices::install(&store, cx);
+            }
+            let host = in_tray.then(|| os::tray::install(&store, cx));
+            match host.filter(|_| args.hidden) {
+                Some(host) => {
+                    store.update(cx, |s, cx| s.set_visible(false, cx));
+                    cx.spawn(async move |cx| {
+                        if !host.await {
+                            cx.update(|cx| main_window::ready(cx, opened))
+                        }
+                    })
+                    .detach()
                 }
-                while let Some(args) = activations.next().await {
-                    let action = activation(&args);
-                    if action == Activation::Ignore {
-                        continue;
-                    }
-                    if action == Activation::Raise {
-                        cloud::callback(args, &model);
-                    }
-                    if main
-                        .update(cx, |_, w, cx| {
-                            if action == Activation::Quit {
-                                quit::request(w, cx)
-                            } else {
+                None => main_window::ready(cx, opened),
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        main_window::ready(cx, opened);
+        #[cfg(not(target_os = "macos"))]
+        cx.spawn(async move |cx| {
+            use futures::StreamExt as _;
+            while let Some(args) = activations.next().await {
+                match activation(&args) {
+                    Activation::Ignore => {}
+                    Activation::Quit => cx.update(quit::exit),
+                    Activation::Raise => {
+                        let model = store.read_with(cx, |s, _| s.core().cloud());
+                        cx.update(|cx| {
+                            main_window::with(cx, move |w, cx| {
+                                cloud::callback(args, &model);
                                 shell::raise(None, w, cx)
-                            }
+                            })
                         })
-                        .is_err()
-                    {
-                        break;
                     }
                 }
             }
@@ -447,8 +455,9 @@ pub fn run(args: Args) {
 }
 
 pub(crate) fn quit(store: &Entity<Store>, cx: &mut gpui_kit::App) {
-    #[cfg(windows)]
+    #[cfg(not(target_os = "macos"))]
     notices::clear(cx);
+    main_window::finish(cx);
     store.read(cx).core().shutdown();
     cx.quit();
 }
@@ -476,6 +485,23 @@ fn since_start_ms() -> i64 {
         std::process::exit(1);
     }
     ((now.tv_sec - info.pbi_start_tvsec as i64) * 1_000_000 + now.tv_usec as i64 - info.pbi_start_tvusec as i64) / 1000
+}
+
+#[cfg(target_os = "linux")]
+fn since_start_ms() -> i64 {
+    let mut now = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    let ticks = unsafe {
+        libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut now);
+        libc::sysconf(libc::_SC_CLK_TCK)
+    };
+    let stat = std::fs::read_to_string("/proc/self/stat").unwrap_or_default();
+    // The process name, in parentheses, may hold spaces. The start time is field 22, and field 3 follows the name.
+    let started = stat.rsplit_once(')').and_then(|(_, rest)| rest.split_whitespace().nth(19)?.parse::<i64>().ok());
+    let Some(started) = started else {
+        eprintln!("reading /proc/self/stat failed");
+        std::process::exit(1);
+    };
+    now.tv_sec * 1000 + now.tv_nsec / 1_000_000 - started * 1000 / ticks
 }
 
 #[cfg(windows)]
@@ -515,13 +541,13 @@ mod tests {
     #[test]
     fn parse_args_real_and_shot() {
         for args in [&[][..], &["--smoke"]] {
-            if cfg!(windows) {
-                assert_eq!(parse(args).unwrap().mode, Mode::Real);
+            if cfg!(target_os = "macos") {
+                assert_eq!(parse(args).unwrap_err(), "real backend runs on Windows and Linux");
             } else {
-                assert_eq!(parse(args).unwrap_err(), "real backend is Windows only");
+                assert_eq!(parse(args).unwrap().mode, Mode::Real);
             }
         }
-        for name in "first-run welcome-empty populated root-missing root-missing-recoverable locked keystore-denied keystore-unavailable user-themes themes-unreadable showcase management overview large one-group".split_whitespace(){
+        for name in "first-run welcome-empty populated root-missing root-missing-recoverable locked password-needed keystore-denied keystore-unavailable keystore-waiting user-themes themes-unreadable showcase management overview large one-group".split_whitespace(){
             assert!(parse(&["--mock",name]).is_ok(),"{name}");
         }
         let args = parse(&["--shot", "overview", "--mock", "overview", "--lang", "zh-Hans"]).unwrap();

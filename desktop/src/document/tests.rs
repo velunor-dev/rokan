@@ -14,6 +14,7 @@ use futures::executor::block_on;
 use gpui_kit::{
     EntityInputHandler as _, TestAppContext, VisualTestContext,
     base::input::{Copy, Cut, InputEdit, MoveToEnd, MoveToStart, Paste, Point, Rope, RopeExt as _},
+    size,
     test::TestWindowExt as _,
 };
 use rokan_app::{
@@ -91,8 +92,8 @@ impl<'a> Desk<'a> {
     fn show(&mut self, dir: &str, name: &str) -> Pane {
         let (place, row) = self.file(dir, name);
         let id = self.core.documents().open(place.clone(), row.clone()).unwrap().id();
-        let (store, main) = (self.store.clone(), self.main.update(|w, _| w.window_handle()));
-        self.main.update(|_, cx| open(place, row, store, main, cx)).unwrap();
+        let store = self.store.clone();
+        self.main.update(|_, cx| open(place, row, store, cx)).unwrap();
         self.main.run_until_parked();
         let window = self.main.read(|cx| cx.global::<Windows>().0[&id].unwrap());
         let mut cx = VisualTestContext::from_window(window, self.main);

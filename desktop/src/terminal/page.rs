@@ -115,6 +115,10 @@ impl TerminalPage {
             if p.watched {
                 p.store.read(cx).core().sessions().set_watched(false)
             }
+            // The platform window can hold a view longer than the page, past the next window that shows its terminal.
+            for view in p.views.values() {
+                view.update(cx, |v, _| v.unbind())
+            }
         })
         .detach();
         let page = cx.entity();
@@ -791,6 +795,26 @@ pub(crate) mod tests {
         let shell = cx.update(|w, cx| crate::sheet::root(w, cx).unwrap());
         wait_until(cx, |cx| shell.read_with(cx, |s, _| s.sheet.is_none()));
         shutdown(&store, cx);
+    }
+    #[cfg(not(windows))]
+    #[gpui_kit::test]
+    fn closing_the_window_answers_the_question_about_ending_with_no(cx: &mut TestAppContext) {
+        let (store, page, core, cx) = fixture(cx);
+        crate::main_window::tests::own(&store, cx);
+        let s = core.sessions();
+        let host = SHOWCASE_HOSTS[8].to_string();
+        assert!(core.mock_keep(host.clone(), true) && core.mock_keeping(host.clone(), MockKeeping::On));
+        let a = s.connect(host);
+        ready(&page, &a, cx);
+        wait_until(cx, |_| s.state().sessions.iter().any(|v| v.id == a && v.keeping));
+        page.update_in(cx, |p, w, cx| p.end(a.clone(), w, cx));
+        assert_eq!(s.state().ending.as_ref(), Some(&a));
+        cx.update(|w, cx| crate::shell::close_with_tray(true, w, cx));
+        cx.run_until_parked();
+        assert!(cx.windows().is_empty());
+        wait_until(cx, |_| s.state().ending.is_none());
+        assert!(s.terminal(&a).is_some());
+        core.shutdown()
     }
     #[gpui_kit::test]
     fn a_prompt_over_a_question_hands_focus_back_to_it(cx: &mut TestAppContext) {

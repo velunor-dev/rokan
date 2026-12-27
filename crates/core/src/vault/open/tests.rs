@@ -9,7 +9,7 @@ use crate::connections::{ConnectionError, SecretChange};
 use crate::datadir::{INIT_TMP, RESET_TMP};
 use crate::keys::KeyError;
 use crate::keys::tests::root_of;
-use crate::keystore::{KeyStoreError, MemoryKeyStore};
+use crate::keystore::{FileKeyStore, KeyStoreError, MemoryKeyStore};
 use crate::ssh::manager_tests::Prompts;
 use crate::ssh::{ConnectionManager, ManagerError, Settings};
 use crate::testing::draft;
@@ -274,6 +274,94 @@ fn fresh_init_persists_the_same_root_on_reopen() {
     assert_eq!(f.keys.contents(), keychain);
 }
 
+fn password_only() -> Fixture<FileKeyStore> {
+    Fixture::with_keys(|path| FileKeyStore::new(path.join("vault-slots.json")))
+}
+
+fn password_needed(f: &Fixture<FileKeyStore>) -> DataDir {
+    match f.open().unwrap() {
+        OpenOutcome::PasswordNeeded(dir) => dir,
+        other => panic!("expected PasswordNeeded, got {other:?}"),
+    }
+}
+
+fn unlock_locked(f: &Fixture<FileKeyStore>, password: &[u8]) {
+    let mut vault = f.ready();
+    assert!(vault.is_locked());
+    let keychain = vault.keychain();
+    assert!(matches!(keychain.unlock(Unlock::Password(b"other")), Err(VaultError::WrongPassword)));
+    vault.set_key(keychain.unlock(Unlock::Password(password)).unwrap().root()).unwrap();
+}
+
+#[test]
+fn first_open_asks_for_a_password() {
+    let f = password_only();
+    for _ in 0..2 {
+        drop(password_needed(&f));
+        let names: Vec<_> = fs::read_dir(&f.path).unwrap().map(|entry| entry.unwrap().file_name()).collect();
+        assert_eq!(names, ["rokan.lock"]);
+    }
+}
+
+#[test]
+fn create_with_password_opens_and_locks() {
+    let f = password_only();
+    let mut vault = Vault::create(password_needed(&f), f.keys.clone(), (b"pw", TEST_PARAMS)).unwrap();
+    assert!(!vault.is_locked());
+    vault.put_secret("host", "h1", "password", SECRET).unwrap();
+    assert_secret(&vault);
+    drop(vault);
+
+    vault = f.ready();
+    assert!(vault.is_locked());
+    vault.set_key(vault.keychain().unlock(Unlock::Password(b"pw")).unwrap().root()).unwrap();
+    assert_secret(&vault);
+    drop(vault);
+
+    let again = Vault::create(DataDir::open(&f.path).unwrap(), f.keys.clone(), (b"new", TEST_PARAMS));
+    assert!(matches!(again, Err(VaultError::RecoveryNeeded)));
+    unlock_locked(&f, b"pw");
+}
+
+#[test]
+fn create_with_password_survives_a_kill_at_every_step() {
+    if std::env::var_os("ROKAN_TEST_ROOT_STEP").is_some() {
+        let path = std::env::current_dir().unwrap();
+        let keys = Arc::new(FileKeyStore::new(path.join("vault-slots.json")));
+        Vault::create(DataDir::open(&path).unwrap(), keys, (b"pw", TEST_PARAMS)).unwrap();
+        panic!("missed fault point");
+    }
+    let whole = SlotList::new_password(Uuid::from_u128(1), &RootKey::from_bytes([1; 32]), b"pw", TEST_PARAMS).unwrap();
+    let whole = whole.encode().unwrap();
+    for torn in [0, whole.len() / 2, whole.len()] {
+        let f = password_only();
+        fs::write(f.file("vault-slots.tmp"), &whole[..torn]).unwrap();
+        Vault::create(password_needed(&f), f.keys.clone(), (b"again", TEST_PARAMS)).unwrap();
+        unlock_locked(&f, b"again");
+    }
+    for step in [Step::ItemCreated, Step::InitBuilt, Step::InitInstalled] {
+        let f = password_only();
+        abort_at(step, "vault::open::tests::create_with_password_survives_a_kill_at_every_step", &f.path);
+        unlock_locked(&f, b"pw");
+    }
+}
+
+fn abort_at(step: Step, test: &str, dir: &Path) {
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", test])
+        .env("ROKAN_TEST_ROOT_STEP", format!("{step:?}"))
+        .current_dir(dir)
+        .status()
+        .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        assert_eq!(status.signal(), Some(libc::SIGABRT));
+    }
+    #[cfg(not(unix))]
+    assert!(!status.success());
+}
+
 #[test]
 fn keychain_written_db_missing() {
     let f = Fixture::new();
@@ -322,7 +410,7 @@ fn root_missing() {
     let old = f.ready().vault_id();
     f.seed();
     f.keys.delete().unwrap();
-    let vault = f.orphaned().reset().unwrap();
+    let vault = f.orphaned().reset(None).unwrap();
     let new = vault.vault_id();
     assert_ne!(new, old);
     assert_eq!(SlotList::decode(&f.keys.contents().unwrap()).unwrap().vault_id, new);
@@ -349,7 +437,7 @@ fn reset_interrupted_after_keychain_or_orphan() {
             drop_root_key_id(&f.file(DB_FILE));
         }
         let OrphanedVault { dir, store, keystore, .. } = f.orphaned();
-        let (list, _) = new_slots().unwrap();
+        let (list, _) = new_slots(&*f.keys, None).unwrap();
         prepare_reset(&dir, &store, &list).unwrap();
         write_keychain(&*keystore, &list).unwrap();
         if stop_after_orphan {
@@ -463,7 +551,7 @@ fn reset_refuses_reappeared_root() {
     let reappeared = other_list().encode().unwrap().to_vec();
     f.keys.create(&reappeared).unwrap();
     let before = fs::read(f.file(DB_FILE)).unwrap();
-    assert!(matches!(orphan.reset(), Err(VaultError::RootReappeared)));
+    assert!(matches!(orphan.reset(None), Err(VaultError::RootReappeared)));
     assert_eq!(f.keys.contents(), Some(reappeared));
     assert_eq!(fs::read(f.file(DB_FILE)).unwrap(), before);
     assert!(f.orphans().is_empty());
@@ -486,7 +574,7 @@ fn reset_and_recovery_refuse_a_root_created_before_write() {
         let before = fs::read(f.file(DB_FILE)).unwrap();
         let result = match root {
             Some(root) => orphan.recover(&root, None),
-            None => orphan.reset(),
+            None => orphan.reset(None),
         };
         assert!(matches!(result, Err(VaultError::RootReappeared)), "recover={recover}");
         assert_eq!(keys.inner.contents(), Some(keys.item.clone()));
@@ -533,7 +621,7 @@ fn interrupted_after_orphan(f: &Fixture) -> SlotList {
     f.seed();
     f.keys.delete().unwrap();
     let OrphanedVault { dir, store, keystore, .. } = f.orphaned();
-    let (list, _) = new_slots().unwrap();
+    let (list, _) = new_slots(&*f.keys, None).unwrap();
     prepare_reset(&dir, &store, &list).unwrap();
     write_keychain(&*keystore, &list).unwrap();
     orphan_db(&dir, store).unwrap();
@@ -865,7 +953,7 @@ fn damaged_meta_without_keychain_is_not_recoverable() {
     assert!(!orphan.matches(&root));
     assert!(matches!(orphan.recover(&root, None), Err(VaultError::NotRecoverable)));
     assert_eq!(f.keys.contents(), None);
-    let id = f.orphaned().reset().unwrap().vault_id();
+    let id = f.orphaned().reset(None).unwrap().vault_id();
     assert_eq!(f.ready().vault_id(), id);
     assert_eq!(f.orphans().len(), 1);
 }
@@ -925,7 +1013,10 @@ async fn root_switch_rejects_a_changed_keychain_at_commit() {
     let unlocked = kc.unlock(Unlock::Stored).unwrap();
     let new = RootKey::from_bytes([42; 32]);
     let expected = Zeroizing::new(f.keys.contents().unwrap());
-    let different = list_for(vault.vault_id(), unlocked.root(), small(Some(b"pw"))).unwrap().encode().unwrap();
+    let different = list_for(&*f.keys, vault.vault_id(), unlocked.root(), small(Some(b"pw")))
+        .unwrap()
+        .encode()
+        .unwrap();
     f.keys.replace(&expected, &different).unwrap();
     let vault = Arc::new(std::sync::Mutex::new(vault));
     let manager = f.manager(vault.clone());
@@ -940,7 +1031,6 @@ async fn root_switch_rejects_a_changed_keychain_at_commit() {
 pub(super) mod root_change {
     use std::cell::Cell;
     use std::io::{self, Write};
-    use std::process::Command;
 
     use super::*;
     use crate::datadir::ROOT_TMP;
@@ -1107,7 +1197,7 @@ pub(super) mod root_change {
                     return Ok(());
                 }
             }
-            Err(KeyStoreError::Rejected("fixture".into()))
+            Err(KeyStoreError::Unavailable("fixture".into()))
         }
 
         fn delete(&self) -> Result<(), KeyStoreError> {
@@ -1141,7 +1231,7 @@ pub(super) mod root_change {
             let result = switch(&mut v, &p);
             match after {
                 AfterReplace::Old => {
-                    assert!(matches!(result, Err(VaultError::KeyStoreRejected(_))));
+                    assert!(matches!(result, Err(VaultError::KeyStoreUnavailable(_))));
                     assert_eq!(v.root_key_id(), old);
                     assert_secret(&v);
                 }
@@ -1164,6 +1254,27 @@ pub(super) mod root_change {
             }
             assert!(!v.needs_restart());
             assert!(!f.file(ROOT_TMP).exists());
+        }
+    }
+
+    #[test]
+    fn failed_password_write_is_classified_by_reread() {
+        for after in [AfterReplace::Old, AfterReplace::New, AfterReplace::Missing, AfterReplace::Unreadable] {
+            for (from, to) in [(None, Some(&b"pw"[..])), (Some(&b"pw"[..]), None)] {
+                let (f, ..) = seeded_fixture();
+                protect(&f.ready(), Unlock::Stored, from).unwrap();
+                let chain = failing(&f, after).keychain();
+                let unlocked = chain.unlock(from.map_or(Unlock::Stored, Unlock::Password)).unwrap();
+                let result = chain.protect(&unlocked, small(to));
+                match after {
+                    AfterReplace::New => {
+                        result.unwrap();
+                        assert_secret(&reopened(&f, to));
+                    }
+                    AfterReplace::Old => assert!(matches!(result, Err(VaultError::KeyStoreUnavailable(_)))),
+                    _ => assert!(matches!(result, Err(VaultError::KeyStoreUnconfirmed))),
+                }
+            }
         }
     }
 
@@ -1237,7 +1348,7 @@ pub(super) mod root_change {
                     assert_secret(&orphan.recover(&new_root(), None).unwrap());
                     assert_secret(&f.ready());
                 } else {
-                    let v = f.orphaned().reset().unwrap();
+                    let v = f.orphaned().reset(None).unwrap();
                     assert!(v.get_secret("host", "h1", "password").unwrap().is_none());
                     let archives = f.orphans();
                     assert_eq!(archives.len(), 1);
@@ -1254,7 +1365,7 @@ pub(super) mod root_change {
     fn reset_with_two_candidates_discards_the_root_snapshot() {
         let (f, old) = crash(Step::KeychainReplaced);
         f.keys.delete().unwrap();
-        let v = f.orphaned().reset().unwrap();
+        let v = f.orphaned().reset(None).unwrap();
         assert!(v.root_key_id() != root_key_id(&old) && v.root_key_id() != root_key_id(&new_root()));
         assert!(v.get_secret("host", "h1", "password").unwrap().is_none());
         assert!(!f.file(ROOT_TMP).exists());
@@ -1407,19 +1518,7 @@ pub(super) mod root_change {
     fn crash(step: Step) -> (Fixture<FileKeys>, RootKey) {
         let f = Fixture::with_keys(|path| FileKeys(path.join("test-item")));
         let (old, _) = seeded(&f);
-        let status = Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "vault::open::tests::root_change::each_fault_point_reopens_consistently"])
-            .env("ROKAN_TEST_ROOT_STEP", format!("{step:?}"))
-            .current_dir(&f.path)
-            .status()
-            .unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::process::ExitStatusExt;
-            assert_eq!(status.signal(), Some(libc::SIGABRT));
-        }
-        #[cfg(not(unix))]
-        assert!(!status.success());
+        abort_at(step, "vault::open::tests::root_change::each_fault_point_reopens_consistently", &f.path);
         (f, old)
     }
 
@@ -1490,7 +1589,7 @@ pub(super) mod root_change {
     async fn changed_protection_after_replace_reopens_old_vault() {
         let (f, old, _) = seeded_fixture();
         let vault = f.ready();
-        let third = list_for(vault.vault_id(), &old, small(Some(b"pw"))).unwrap().encode().unwrap();
+        let third = list_for(&*f.keys, vault.vault_id(), &old, small(Some(b"pw"))).unwrap().encode().unwrap();
         let unlocked = vault.keychain().unlock(Unlock::Stored).unwrap();
         let manager = f.manager(Arc::new(Mutex::new(vault)));
         FAIL.set(Some(Step::OldClosed));

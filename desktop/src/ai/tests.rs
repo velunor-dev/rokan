@@ -178,8 +178,12 @@ fn clients_mcp_cli_skill(cx: &mut TestAppContext) {
     assert!(ai.servers().mcp_enabled);
     let ready =
         |done: fn(&AiSnapshot) -> bool, cx: &mut VisualTestContext| wait_until(cx, |cx| store.read_with(cx, |s, cx| done(&s.features.ai.read(cx).state)));
-    click(cx, "ai-install-cli");
-    ready(|s| s.cli == Some(InstallResult::Installed) && !s.installing, cx);
+    if cfg!(target_os = "linux") {
+        assert!(cx.debug_bounds("ai-cli-path").is_some() && cx.debug_bounds("ai-install-cli").is_none());
+    } else {
+        click(cx, "ai-install-cli");
+        ready(|s| s.cli == Some(InstallResult::Installed) && !s.installing, cx);
+    }
     click(cx, "ai-install-skill");
     ready(|s| s.skill.is_some() && !s.installing, cx);
     click(cx, "ai-install-skill");

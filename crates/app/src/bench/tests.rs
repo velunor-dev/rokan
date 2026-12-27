@@ -205,7 +205,12 @@ async fn local_bench_runs_and_saves_a_record() {
     let bench = app.bench();
     let id = LOCAL.to_string();
     assert_eq!(bench.availability(id.clone()), Ready);
-    assert_eq!(bench.default_dir(id.clone()), "~/Library/Caches/Rokan/bench");
+    let dir = if cfg!(target_os = "linux") {
+        "~/.cache/rokan-bench"
+    } else {
+        "~/Library/Caches/Rokan/bench"
+    };
+    assert_eq!(bench.default_dir(id.clone()), dir);
     rec.reenter(&app);
     let mut options = bench.options(id.clone(), false);
     options.cpu = false;

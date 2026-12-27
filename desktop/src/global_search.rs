@@ -315,7 +315,7 @@ impl Render for Field {
         let mut rows = ui::scroll("results", div(), ui::ScrollAxis::Vertical)
             .handle(&self.scroll)
             .px(px(m.spacing[1]))
-            .max_h(px(m.h40 * 10.).min(w.viewport_size().height - px(m.h44 * 5.)));
+            .max_h(px(m.h40 * 10.).min(crate::frame::inner_size(w).height - px(m.h44 * 5.)));
         let header = |key: &'static str, count: usize| {
             div()
                 .debug_selector(|| key.to_string())
@@ -449,7 +449,7 @@ impl Render for Field {
             None if !empty && self.selected == i => arg("ui-search-create", "address", query.trim().into()),
             None => t("ui-search-open"),
         };
-        let size = w.viewport_size();
+        let size = crate::frame::inner_size(w);
         let key = |text: &'static str| {
             div()
                 .flex_none()
@@ -502,7 +502,8 @@ impl Render for Field {
                     .child(key("Esc"))
                     .child(t("ui-close")),
             );
-        let surface = div()
+        let insets = crate::frame::insets(w);
+        let surface = crate::frame::round(div(), crate::frame::corners(w))
             .size_full()
             .flex()
             .justify_center()
@@ -525,7 +526,7 @@ impl Render for Field {
             .child(popup.when(self.open, |e| e.on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| cx.stop_propagation())));
         root.child(gpui_kit::deferred(
             gpui_kit::anchored()
-                .position(gpui_kit::point(px(0.), px(0.)))
+                .position(gpui_kit::point(insets.left, insets.top))
                 .child(surface.w(size.width).h(size.height)),
         ))
     }

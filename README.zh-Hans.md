@@ -8,7 +8,7 @@
 
 Rokan 是一个 SSH 客户端，把终端、文件传输和服务器管理放在一个窗口里。
 
-Mac 版是用 SwiftUI 和 AppKit 编写的原生应用，Windows 版用 [GPUI](https://www.gpui.rs) 绘制界面，两端共用同一套 Rust 核心。
+Mac 版是用 SwiftUI 和 AppKit 编写的原生应用，Windows 和 Linux 版用 [GPUI](https://www.gpui.rs) 绘制界面，各端共用同一套 Rust 核心。
 
 官网：[rokan.dev](https://rokan.dev)
 
@@ -29,7 +29,7 @@ Mac 版是用 SwiftUI 和 AppKit 编写的原生应用，Windows 版用 [GPUI](h
 
 管理几台服务器，往往要同时开着终端、文件传输工具和服务器面板。Rokan 的初衷，是用一个工具把这些都做好，并且做到：
 
-- **占用低**：核心用 Rust 编写，两端都不内嵌浏览器。
+- **占用低**：核心用 Rust 编写，各端都不内嵌浏览器。
 - **安全**：密码和私钥在本机加密保存，云端备份加密后才上传，客户端代码全部公开。
 - **大而全**：终端、文件、监控、站点、防火墙和容器，都在一个窗口里。
 
@@ -39,9 +39,10 @@ Mac 版是用 SwiftUI 和 AppKit 编写的原生应用，Windows 版用 [GPUI](h
 - 通过 SFTP 传输文件，在本地编辑远程文件，转发端口。
 - 在多台主机上运行保存的命令。
 - 监控资源和服务器之间的延迟，测试路由，对比基准测试结果，管理 Docker 容器。
-- 管理 Linux 服务、防火墙、nginx 站点和证书，以插件形式安装 Redis 或 PostgreSQL。
+- 管理 Linux 服务、防火墙、nginx 站点和证书，从在线目录安装 Redis、PostgreSQL 等插件。
 - 通过 TLS 或 WireGuard 把端口从一台服务器转发到另一台。
 - 用一条命令添加 Windows 主机，在总览查看桌面预览，查看资源、进程和服务。
+- 记录服务器和域名的费用与到期时间，到期前提醒。
 - 把主机和设置加密备份到文件或 Rokan 账户。
 - 通过 MCP 或 `rokan` 命令行工具，让本机的 AI 工具在限定范围内访问，允许后还能操作 Windows 主机的桌面。
 
@@ -49,6 +50,7 @@ Mac 版是用 SwiftUI 和 AppKit 编写的原生应用，Windows 版用 [GPUI](h
 
 - macOS 14 或更高版本，Apple 芯片或 Intel。
 - Windows 10 1809 或更高版本，x64。
+- Linux，x86-64 或 ARM64，GNOME 或 KDE 桌面：Ubuntu 22.04、Debian 12、Fedora 40 或更高版本。
 
 可选安装的 agent 支持以下服务器：
 
@@ -62,15 +64,20 @@ Mac 版是用 SwiftUI 和 AppKit 编写的原生应用，Windows 版用 [GPUI](h
 
 ## 安装
 
-[![下载 macOS 版](https://img.shields.io/badge/macOS-%E4%B8%8B%E8%BD%BD-0969DA?style=for-the-badge&logo=apple&logoColor=white)](https://rokan.dev/releases/macos/latest) [![下载 Windows 版](https://img.shields.io/badge/Windows-%E4%B8%8B%E8%BD%BD-0969DA?style=for-the-badge)](https://rokan.dev/releases/windows/latest)
+[![下载 macOS 版](https://img.shields.io/badge/macOS-%E4%B8%8B%E8%BD%BD-0969DA?style=for-the-badge&logo=apple&logoColor=white)](https://rokan.dev/releases/macos/latest) [![下载 Windows 版](https://img.shields.io/badge/Windows-%E4%B8%8B%E8%BD%BD-0969DA?style=for-the-badge)](https://rokan.dev/releases/windows/latest) [![下载 Linux 版](https://img.shields.io/badge/Linux-%E4%B8%8B%E8%BD%BD-0969DA?style=for-the-badge&logo=linux&logoColor=white)](https://rokan.dev/releases/linux/latest)
 
-所有版本见 [GitHub 发布页](https://github.com/velunor-dev/rokan/releases)。在 Mac 上也可以用终端安装：
+所有版本见 [GitHub 发布页](https://github.com/velunor-dev/rokan/releases)。在 Mac 和 Linux 上也可以用终端安装：
 
 ```sh
+# macOS
 curl -fsSL https://rokan.dev/install.sh | sh
+# Linux
+curl -fsSL https://rokan.dev/releases/linux/install.sh | sh
 ```
 
-macOS 应用是自签名的，没有经过 Apple 公证，两个安装程序也都没有签名，因此打开下载的安装程序时，macOS 和 Windows 会弹出警告。继续安装的方法：
+在 Linux 上，这条命令把 Rokan 装在你的用户目录里，以后在应用内更新。deb 和 rpm 安装包给所有用户安装，并添加软件源，以后随系统一起更新。
+
+macOS 应用是自签名的，没有经过 Apple 公证，macOS 和 Windows 的安装程序也都没有签名，因此打开下载的安装程序时，macOS 和 Windows 会弹出警告。继续安装的方法：
 
 - macOS：打开「系统设置」→「隐私与安全性」，点按「仍要打开」。
 - Windows：点击「更多信息」→「仍要运行」。
@@ -79,13 +86,10 @@ macOS 应用是自签名的，没有经过 Apple 公证，两个安装程序也�
 
 下一个版本：
 
-- Linux 桌面客户端。
 - 性能优化：启动和响应更快，占用内存更少。
-- 记录服务器和域名的费用与到期时间，到期前提醒。
 
 以后：
 
-- 在线插件目录。
 - 更多服务器管理工具，包括 Apache 的可视化配置。
 - 云端监控和告警通知。
 - 手机应用和多设备同步。

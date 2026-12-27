@@ -12,7 +12,7 @@ mod support;
 use support::*;
 
 use rokan_app::app::{App, AppError, BootState};
-#[cfg(target_os = "macos")]
+#[cfg(not(windows))]
 use rokan_app::app::{BootScreen, Inspected};
 use rokan_app::backend::real::{RealBackend, RealConfig};
 use rokan_app::backend::{Backend, BackendError, ImportSource, OpenState};
@@ -165,7 +165,7 @@ async fn root_missing_then_reset() {
     relock(&backend).await;
     assert!(matches!(backend.open_vault(Arc::new(NoPrompts)).await.unwrap(), OpenState::RootMissing { .. }));
     assert!(matches!(backend.connections().await, Err(BackendError::Unavailable)));
-    backend.reset_orphaned().await.unwrap();
+    backend.reset_orphaned(None).await.unwrap();
     assert!(backend.cloud_session().await.unwrap().is_none());
     assert_eq!(backend.connection(profile.id).await.unwrap().unwrap().name, "web");
     assert!(!backend.has_password(profile.id).await.unwrap());
@@ -326,7 +326,7 @@ async fn unpolled_lifecycle_futures_change_nothing() {
         backend.open_vault(Arc::new(NoPrompts)).await.unwrap(),
         OpenState::Ready { locked: false, .. }
     ));
-    drop(backend.reset_orphaned());
+    drop(backend.reset_orphaned(None));
     assert!(backend.connections().await.unwrap().is_empty());
 }
 
@@ -416,20 +416,33 @@ async fn keystore_failure_unlocks_the_data_dir() {
     relock(&env.backend()).await;
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(not(windows))]
 struct SlowKeyStore {
     store: Arc<dyn KeyStore>,
+    creates: bool,
     answers: std::sync::Mutex<std::sync::mpsc::Receiver<Result<(), KeyStoreError>>>,
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(not(windows))]
+impl SlowKeyStore {
+    fn ask(&self) -> Result<(), KeyStoreError> {
+        self.answers.lock().unwrap().recv().unwrap_or(Ok(()))
+    }
+}
+
+#[cfg(not(windows))]
 impl KeyStore for SlowKeyStore {
     fn load(&self) -> Result<Option<Vec<u8>>, KeyStoreError> {
-        self.answers.lock().unwrap().recv().unwrap_or(Ok(()))?;
+        if !self.creates {
+            self.ask()?;
+        }
         self.store.load()
     }
 
     fn create(&self, bytes: &[u8]) -> Result<(), KeyStoreError> {
+        if self.creates {
+            self.ask()?;
+        }
         self.store.create(bytes)
     }
 
@@ -442,18 +455,18 @@ impl KeyStore for SlowKeyStore {
     }
 }
 
-#[cfg(target_os = "macos")]
-fn slow(store: Arc<dyn KeyStore>) -> (Arc<SlowKeyStore>, std::sync::mpsc::Sender<Result<(), KeyStoreError>>) {
+#[cfg(not(windows))]
+fn slow(store: Arc<dyn KeyStore>, creates: bool) -> (Arc<SlowKeyStore>, std::sync::mpsc::Sender<Result<(), KeyStoreError>>) {
     let (answer, answers) = std::sync::mpsc::channel();
     let answers = std::sync::Mutex::new(answers);
-    (Arc::new(SlowKeyStore { store, answers }), answer)
+    (Arc::new(SlowKeyStore { store, creates, answers }), answer)
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(not(windows))]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_keychain_prompt_shows_while_the_read_waits() {
     let env = Env::new();
-    let (keystore, answer) = slow(env.keystore.clone());
+    let (keystore, answer) = slow(env.keystore.clone(), false);
     let config = RealConfig {
         keystore: Ok(keystore),
         ..env.config()
@@ -483,7 +496,7 @@ async fn a_keychain_prompt_shows_while_the_read_waits() {
     shutdown_with_timeout(app).await;
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(not(windows))]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_keychain_prompt_shows_while_a_restore_finishes() {
     let (other, env) = (Env::new(), Env::new());
@@ -499,7 +512,7 @@ async fn a_keychain_prompt_shows_while_a_restore_finishes() {
     first.restore_backup(token).await.unwrap();
     shutdown_with_timeout(first).await;
 
-    let (restore_item, answer) = slow(env.restore_item.clone());
+    let (restore_item, answer) = slow(env.restore_item.clone(), false);
     let config = RealConfig {
         restore_item: Ok(restore_item),
         ..env.config()
@@ -512,6 +525,29 @@ async fn a_keychain_prompt_shows_while_a_restore_finishes() {
     until("boot finished", WAIT, || app.state().boot != BootState::Starting).await;
     assert_eq!(app.state().boot, BootState::Ready);
     shutdown_with_timeout(app).await;
+}
+
+#[cfg(not(windows))]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_first_start_shows_the_prompt_and_can_be_closed_during_it() {
+    for creates in [true, false] {
+        let env = Env::new();
+        let (keystore, answer) = slow(env.keystore.clone(), creates);
+        let config = RealConfig {
+            keystore: Ok(keystore),
+            ..env.config()
+        };
+        let app = App::with_backend(RealBackend::new(config, Handle::current()), Arc::new(Quiet), Handle::current());
+        app.start(system());
+        until("the prompt", WAIT, || app.state().screen != BootScreen::Starting).await;
+        assert_eq!(app.state().screen, BootScreen::KeyStoreWaiting);
+        let closing = tokio::task::spawn_blocking(move || app.shutdown());
+        tokio::time::timeout(Duration::from_secs(5), closing)
+            .await
+            .expect("shutdown waits for the prompt")
+            .unwrap();
+        drop(answer);
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -756,7 +792,9 @@ mod probe {
             fn release(&self);
             fn lock_data_dir(&self) -> BoxFuture<'_, BResult<()>>;
             fn open_vault(&self, prompts: Arc<dyn UserPrompts>) -> BoxFuture<'_, BResult<OpenState>>;
-            fn reset_orphaned(&self) -> BoxFuture<'_, BResult<[u8; 16]>>;
+            fn password_only(&self) -> bool;
+            fn create_vault(&self, password: Zeroizing<String>, prompts: Arc<dyn UserPrompts>) -> BoxFuture<'_, BResult<[u8; 16]>>;
+            fn reset_orphaned(&self, password: Option<Zeroizing<String>>) -> BoxFuture<'_, BResult<[u8; 16]>>;
             fn lock(&self) -> BoxFuture<'_, BResult<()>>;
             fn derive_root(&self, password: Zeroizing<String>) -> BoxFuture<'_, BResult<RootKey>>;
             fn install_root(&self, root: RootKey) -> BoxFuture<'_, BResult<()>>;

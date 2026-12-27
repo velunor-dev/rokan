@@ -6,6 +6,9 @@
 //! failure, reread: old bytes mean failure, new bytes mean committed, anything else
 //! requires restart and disables even cloned handles. Never expose secrets in Debug.
 //!
+//! Every new list goes through `list_for`: a store that keeps the root behind a password
+//! refuses a missing or empty one there, before the caller changes anything.
+//!
 //! ```compile_fail,E0616
 //! use rokan_core::vault::keychain::PreparedRoot;
 //! fn substitute_password_slot(mut prepared: PreparedRoot, other: PreparedRoot) -> PreparedRoot {
@@ -30,7 +33,7 @@ use super::open::{VaultError, read_back};
 use super::password::{self, Params};
 use super::recovery::{self, RecoveryError};
 use super::slots::{Slot, SlotError, SlotList};
-use crate::keystore::KeyStore;
+use crate::keystore::{KeyStore, KeyStoreError};
 
 #[derive(Clone)]
 pub struct Keychain {
@@ -149,7 +152,7 @@ impl Keychain {
             self.check(&password::unwrap(self.vault_id, slot, pw)?)?;
         }
         Ok(PreparedRoot {
-            list: list_for(self.vault_id, new_root, password)?.encode()?,
+            list: list_for(&*self.keystore, self.vault_id, new_root, password)?.encode()?,
             old_list_digest: Sha256::digest(&*unlocked.snapshot).into(),
         })
     }
@@ -200,7 +203,7 @@ impl Keychain {
 
     pub fn prepare(&self, unlocked: &Unlocked, password: Option<(&[u8], Params)>) -> Result<Prepared, VaultError> {
         self.check(&unlocked.root)?;
-        let bytes = list_for(self.vault_id, &unlocked.root, password)?.encode()?;
+        let bytes = list_for(&*self.keystore, self.vault_id, &unlocked.root, password)?.encode()?;
         Ok(Prepared {
             snapshot: unlocked.snapshot.clone(),
             bytes,
@@ -211,8 +214,18 @@ impl Keychain {
         self.ensure_active()?;
         let store = Store::open_at(&self.db)?;
         let _tx = store.immediate_transaction()?;
-        self.keystore.replace(&prepared.snapshot, &prepared.bytes)?;
-        read_back(&*self.keystore, &prepared.bytes)
+        match self.keystore.replace(&prepared.snapshot, &prepared.bytes) {
+            // The item may have been written with only the reply lost.
+            Err(silent @ KeyStoreError::Unavailable(_)) => match self.keystore.load().ok().flatten().map(Zeroizing::new) {
+                Some(now) if *now == *prepared.bytes => Ok(()),
+                Some(now) if *now == *prepared.snapshot => Err(silent.into()),
+                _ => Err(VaultError::KeyStoreUnconfirmed),
+            },
+            replaced => {
+                replaced?;
+                read_back(&*self.keystore, &prepared.bytes)
+            }
+        }
     }
 
     pub fn protect(&self, unlocked: &Unlocked, password: Option<(&[u8], Params)>) -> Result<(), VaultError> {
@@ -244,7 +257,10 @@ impl Keychain {
     }
 }
 
-pub(super) fn list_for(vault_id: Uuid, root: &RootKey, password: Option<(&[u8], Params)>) -> Result<SlotList, VaultError> {
+pub(super) fn list_for(keystore: &dyn KeyStore, vault_id: Uuid, root: &RootKey, password: Option<(&[u8], Params)>) -> Result<SlotList, VaultError> {
+    if keystore.password_only() && password.is_none_or(|(password, _)| password.is_empty()) {
+        return Err(VaultError::PasswordRequired);
+    }
     let Some((password, params)) = password else {
         return Ok(SlotList::new_direct(vault_id, root.clone()));
     };

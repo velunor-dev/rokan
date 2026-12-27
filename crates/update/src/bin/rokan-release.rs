@@ -1,5 +1,7 @@
 //! Keep stdout byte-exact for redirection to appcast.xml. Match package.sh's note
 //! names, language tags and UTC publication date. Replace feeds only after a complete write.
+//! `appcast` writes one item for each `--url`, with the `--file` and `--os` at the same place among theirs. `--os` can
+//! be left out of a feed with one item, which then says nothing about systems.
 
 use base64::{Engine, prelude::BASE64_STANDARD as BASE64};
 use quick_xml::escape::{escape, partial_escape};
@@ -7,6 +9,7 @@ use rokan_update::{Version, public_key, sign_feed, sign_file};
 use std::{
     env,
     error::Error,
+    fmt::Write as _,
     fs,
     io::{self, Write},
     path::Path,
@@ -26,19 +29,14 @@ fn seed(path: &str) -> Result<Zeroizing<[u8; 32]>> {
 
 fn appcast(args: &[String]) -> Result<Vec<u8>> {
     let (pairs, rest) = args.as_chunks::<2>();
-    if pairs.len() != 6 || !rest.is_empty() {
+    let all = |name: &str| -> Vec<&str> { pairs.iter().filter(|[flag, _]| flag == name).map(|[_, value]| value.as_str()).collect() };
+    let (urls, files, systems) = (all("--url"), all("--file"), all("--os"));
+    let named = systems.len() == urls.len() || (systems.is_empty() && urls.len() == 1);
+    if urls.is_empty() || files.len() != urls.len() || !named || pairs.len() != 4 + 2 * urls.len() + systems.len() || !rest.is_empty() {
         return Err("unexpected appcast arguments".into());
     }
-    let option = |name: &str| {
-        pairs
-            .iter()
-            .find(|[flag, _]| flag == name)
-            .map(|[_, value]| value.as_str())
-            .ok_or_else(|| format!("missing {name}"))
-    };
+    let option = |name: &str| all(name).first().copied().ok_or_else(|| format!("missing {name}"));
     let version = option("--version")?.parse::<Version>().map_err(|_| "expected x.y.z")?;
-    let url = escape(option("--url")?);
-    let file = option("--file")?;
     let dir = Path::new(option("--notes-dir")?);
     let minimum = escape(option("--minimum-system")?);
     let seed_path = option("--seed")?;
@@ -54,22 +52,31 @@ fn appcast(args: &[String]) -> Result<Vec<u8>> {
     let en = notes("en")?;
     let published = jiff::Timestamp::now().strftime("%a, %d %b %Y %H:%M:%S +0000").to_string();
     let seed = seed(seed_path)?;
-    let signature = sign_file(&seed, &fs::read(file)?);
-    let xml = format!(
-        r#"<?xml version="1.0" encoding="utf-8"?>
-<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
-  <channel>
-    <title>Rokan</title>
-    <item>
+    let mut items = String::new();
+    for (i, (url, file)) in urls.iter().zip(files).enumerate() {
+        let url = escape(*url);
+        let os = systems.get(i).map(|os| format!(r#" sparkle:os="{}""#, escape(*os))).unwrap_or_default();
+        let signature = sign_file(&seed, &fs::read(file)?);
+        write!(
+            items,
+            r#"    <item>
       <title>Rokan {version}</title>
       <pubDate>{published}</pubDate>
       <sparkle:version>{version}</sparkle:version>
       <sparkle:minimumSystemVersion>{minimum}</sparkle:minimumSystemVersion>
       <description sparkle:format="markdown" xml:lang="zh-Hans">{zh}</description>
       <description sparkle:format="markdown" xml:lang="en">{en}</description>
-      <enclosure url="{url}" type="application/octet-stream" {signature}/>
+      <enclosure url="{url}"{os} type="application/octet-stream" {signature}/>
     </item>
-  </channel>
+"#
+        )?;
+    }
+    let xml = format!(
+        r#"<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+  <channel>
+    <title>Rokan</title>
+{items}  </channel>
 </rss>
 "#
     );

@@ -5,6 +5,7 @@
 //! Windows 11 are the system's: a panel with its own would show the window behind its corners.
 use crate::{
     bridge::{Models, Store},
+    main_window,
     tray::{
         self, Panel,
         icons::{Cache, Image},
@@ -164,11 +165,7 @@ impl Icons {
 
     fn refresh(&mut self, store: &Store, cx: &App, state: TrayIcon) {
         let locked = state == TrayIcon::Locked;
-        let title = t(match state {
-            TrayIcon::Normal => "ui-tray-label",
-            TrayIcon::Attention => "ui-tray-label-attention",
-            TrayIcon::Locked => "ui-tray-label-locked",
-        });
+        let title = t(tray::label(state));
         if let Err(e) = self.main.update("", Image::Main(state), self.light, title) {
             self.main.cache = Cache::default();
             eprintln!("tray icon: {e}");
@@ -240,7 +237,7 @@ fn dress(w: &Window) {
     }
 }
 
-pub(crate) fn install(main: AnyWindowHandle, store: Entity<Store>, cx: &mut App) {
+pub(crate) fn install(store: Entity<Store>, cx: &mut App) {
     let (tx, mut rx) = mpsc::unbounded();
     let _ = EVENTS.set(tx.clone());
     TrayIconEvent::set_event_handler(Some(move |event| {
@@ -255,7 +252,7 @@ pub(crate) fn install(main: AnyWindowHandle, store: Entity<Store>, cx: &mut App)
             let _ = tx.unbounded_send(Event::Click(id.0, rect));
         }
     }));
-    let _ = main.update(cx, |_, w, _| {
+    main_window::with(cx, |w, _| {
         if let Some(handle) = hwnd(w) {
             unsafe {
                 SetWindowSubclass(handle, Some(settings), 1, 0);
@@ -266,7 +263,7 @@ pub(crate) fn install(main: AnyWindowHandle, store: Entity<Store>, cx: &mut App)
     icons.refresh_theme(store.read(cx), cx);
     cx.set_global(icons);
     if !available(cx) {
-        let _ = main.update(cx, |_, w, cx| crate::shell::raise(None, w, cx));
+        main_window::with(cx, |w, cx| crate::shell::raise(None, w, cx));
     }
     cx.subscribe(&store, move |store, models: &Models, cx| {
         if let Some(icon) = tray::icon_update(store.read(cx), models) {
@@ -293,7 +290,7 @@ pub(crate) fn install(main: AnyWindowHandle, store: Entity<Store>, cx: &mut App)
                 continue;
             }
             if !id.is_empty() && tray.icon() == TrayIcon::Locked {
-                let _ = main.update(cx, |_, w, cx| crate::shell::raise(None, w, cx));
+                cx.update(|cx| main_window::with(cx, |w, cx| crate::shell::raise(None, w, cx)));
                 continue;
             }
             let guard = cx.update(|cx| crate::lock::Guard::new(store.read(cx)));
@@ -313,7 +310,7 @@ pub(crate) fn install(main: AnyWindowHandle, store: Entity<Store>, cx: &mut App)
                 let pin = (!id.is_empty()).then(|| id.clone());
                 gpui_kit::open_window(options, cx, move |w, cx| {
                     cx.new(|cx| {
-                        let mut panel = Panel::new(store, main, pin, w, cx);
+                        let mut panel = Panel::new(store, true, pin, w, cx);
                         panel.anchor = Some(rect);
                         panel
                     })

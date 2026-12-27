@@ -202,6 +202,8 @@ pub(crate) fn row(base: Div, id: &str, hint: Option<String>, error: Option<&str>
                 .when_some(hint, |d, h| {
                     d.child(div().text_size(px(m.caption)).text_color(theme.color(TextTertiary)).child(h))
                 })
-                .when_some(error, |d, e| d.child(ui::error_text_small(format!("{id}-error"), e.to_owned(), theme))),
+                .when_some(error, |d, e| {
+                    d.child(ui::error_text_small(format!("{id}-error"), e.to_owned(), theme).debug_selector(|| format!("{id}-error")))
+                }),
         )
 }

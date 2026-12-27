@@ -137,6 +137,7 @@ pub enum MockScenario {
     Populated { connections: u32, groups: u32 },
     RootMissing,
     RootMissingRecoverable,
+    PasswordNeeded,
     KeyStoreDenied,
     KeyStoreUnavailable,
     KeyStoreWaiting,
@@ -437,6 +438,8 @@ struct State {
     data_dir: Option<PathBuf>,
     keystore_error: Option<KeyStoreError>,
     keystore_waits: bool,
+    password_needed: bool,
+    password_only: bool,
     components_missing: bool,
     root_missing: bool,
     recoverable: bool,
@@ -535,6 +538,8 @@ impl MockBackend {
         let mut state = State {
             root_missing: matches!(scenario, MockScenario::RootMissing | MockScenario::RootMissingRecoverable),
             recoverable: scenario == MockScenario::RootMissingRecoverable,
+            password_needed: scenario == MockScenario::PasswordNeeded,
+            password_only: scenario == MockScenario::PasswordNeeded,
             root: ROOT,
             cloud_session: None,
             vault_locked: locked,
@@ -548,7 +553,7 @@ impl MockBackend {
             MockScenario::Showcase => state.showcase(),
             MockScenario::Overview => state.overview(),
             MockScenario::Management => state.management(),
-            MockScenario::FirstRun | MockScenario::RootMissing | MockScenario::RootMissingRecoverable => {}
+            MockScenario::FirstRun | MockScenario::RootMissing | MockScenario::RootMissingRecoverable | MockScenario::PasswordNeeded => {}
             MockScenario::KeyStoreWaiting => state.keystore_waits = true,
             MockScenario::KeyStoreDenied => state.keystore_error = Some(KeyStoreError::Rejected("denied".into())),
             MockScenario::KeyStoreUnavailable => state.keystore_error = Some(KeyStoreError::SystemUnavailable(-25291)),

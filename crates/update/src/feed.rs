@@ -34,6 +34,7 @@ impl fmt::Display for Version {
 #[derive(Clone, Debug)]
 pub struct FeedItem {
     pub version: Version,
+    pub os: Option<String>,
     pub url: String,
     pub length: u64,
     pub signature: [u8; 64],
@@ -74,6 +75,8 @@ struct Description {
 
 #[derive(Deserialize)]
 struct Enclosure {
+    #[serde(rename = "@os")]
+    os: Option<String>,
     #[serde(rename = "@url")]
     url: String,
     #[serde(rename = "@length")]
@@ -90,6 +93,7 @@ pub fn parse_feed(xml: &[u8]) -> Result<Vec<FeedItem>, UpdateError> {
         .map(|item| {
             Ok(FeedItem {
                 version: item.version.parse()?,
+                os: item.enclosure.os,
                 url: item.enclosure.url,
                 length: item.enclosure.length,
                 signature: decode_signature(&item.enclosure.signature)?,
@@ -105,12 +109,13 @@ fn system_version(s: &str) -> Option<Vec<u32>> {
     s.split('.').map(|part| part.parse().ok()).collect()
 }
 
-pub fn newest<'a>(items: &'a [FeedItem], current: &Version, system: &str) -> Option<&'a FeedItem> {
+pub fn newest<'a>(items: &'a [FeedItem], current: &Version, system: &str, os: Option<&str>) -> Option<&'a FeedItem> {
     let system = system_version(system)?;
     items
         .iter()
         .filter(|item| {
-            item.version > *current
+            item.os.as_deref() == os
+                && item.version > *current
                 && item
                     .minimum_system
                     .as_deref()

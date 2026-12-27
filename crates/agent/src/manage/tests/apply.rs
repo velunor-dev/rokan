@@ -174,6 +174,7 @@ fn startup_recovery_and_retry_never_overwrite_third_party_edits() {
     let mut line = String::new();
     f.stream("agent.upgrade", "{}").read_line(&mut line).unwrap();
     assert_eq!(line, "error busy\n");
+    drop(m.nginx_write.lock().unwrap()); // The reply is sent before the lock is released.
     apply::recover(&m);
     assert_eq!(fs::read(f.main_file()).unwrap(), before);
     assert!(matches!(apply::state(&m), Pending::Restored { .. }));

@@ -6,7 +6,7 @@ use rokan_app::{
     backend::SourceKind,
     i18n::t,
     icons::Icon as Glyph,
-    shortcuts::{Modifier, Shortcut, ShortcutAction, ShortcutContext, shortcut_label_id},
+    shortcuts::{Modifier, Shortcut, ShortcutAction, ShortcutContext, shifted_symbol, shortcut_label_id},
 };
 use std::rc::Rc;
 
@@ -180,7 +180,8 @@ fn glyph(a: ShortcutAction) -> Glyph {
 
 fn keys(s: &Shortcut, os: &str) -> String {
     let mut result = String::new();
-    for m in &s.modifiers {
+    let typed = shifted_symbol(&s.key).filter(|_| os == "linux" && s.modifiers.contains(&Modifier::Shift));
+    for m in s.modifiers.iter().filter(|m| typed.is_none() || **m != Modifier::Shift) {
         result.push_str(match m {
             Modifier::Primary if os == "macos" => "cmd-",
             Modifier::Primary | Modifier::Control => "ctrl-",
@@ -188,7 +189,9 @@ fn keys(s: &Shortcut, os: &str) -> String {
             Modifier::Alt => "alt-",
         });
     }
-    if s.key == "Return" {
+    if let Some(typed) = typed {
+        result.push(typed)
+    } else if s.key == "Return" {
         result.push_str("enter")
     } else {
         result.push_str(&s.key.to_lowercase())
@@ -315,6 +318,20 @@ mod tests {
         }
     }
     #[test]
+    fn shifted_symbols_bind_as_typed_on_linux() {
+        let table = rokan_app::shortcuts::shortcuts_for("linux");
+        let bound = |action, os| keys(table.iter().find(|s| s.action == action).unwrap(), os);
+        for (action, windows, linux) in [
+            (ShortcutAction::FocusNextPane, "ctrl-shift-]", "ctrl-}"),
+            (ShortcutAction::FocusPreviousPane, "ctrl-shift-[", "ctrl-{"),
+            (ShortcutAction::ZoomIn, "ctrl-=", "ctrl-="),
+            (ShortcutAction::ToggleSidebar, "ctrl-shift-b", "ctrl-shift-b"),
+            (ShortcutAction::ExpandPane, "ctrl-shift-enter", "ctrl-shift-enter"),
+        ] {
+            assert_eq!((bound(action, "windows").as_str(), bound(action, "linux").as_str()), (windows, linux));
+        }
+    }
+    #[test]
     fn display_per_platform() {
         let mut s = shortcuts().remove(0);
         s.modifiers = vec![Modifier::Primary];
@@ -332,7 +349,7 @@ mod tests {
         let settings = store.read_with(cx, |s, _| s.core().settings());
         futures::executor::block_on(settings.set_shortcut(ShortcutAction::ZoomIn, "F8".into(), vec![])).unwrap();
         wait_until(cx, |cx| store.read_with(cx, |s, _| s.shortcuts().iter().any(|s| s.key == "F8")));
-        cx.simulate_keystrokes(if cfg!(windows) { "ctrl-=" } else { "cmd-=" });
+        cx.simulate_keystrokes(if cfg!(target_os = "macos") { "cmd-=" } else { "ctrl-=" });
         cx.run_until_parked();
         assert_eq!(settings.state().ui_scale, 100);
         cx.simulate_keystrokes("f8");

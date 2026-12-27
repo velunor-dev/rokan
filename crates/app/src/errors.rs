@@ -122,6 +122,7 @@ fn vault_text(e: &VaultError) -> Text {
         VaultError::Backup(e) => backup_text(e),
         VaultError::RestoreItemMissing => Text::new("error-restore-item-missing"),
         VaultError::RestoreStaged => Text::new("error-restore-staged"),
+        VaultError::PasswordRequired => Text::new("error-vault-password-required"),
         VaultError::RootChangeInterrupted => Text::new("error-root-change-interrupted"),
     }
 }
@@ -346,6 +347,7 @@ mod tests {
             VaultError::Backup(BackupError::Io(io::Error::other("detail"))),
             VaultError::RestoreItemMissing,
             VaultError::RestoreStaged,
+            VaultError::PasswordRequired,
             VaultError::RootChangeInterrupted,
         ]
     }

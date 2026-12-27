@@ -359,6 +359,8 @@ impl Backend for MockBackend {
                 }
             } else if let Some(error) = &state.keystore_error {
                 return Err(BackendError::Vault(error.clone().into()));
+            } else if state.password_needed {
+                OpenState::PasswordNeeded
             } else {
                 OpenState::Ready {
                     locked: state.vault_locked,
@@ -370,16 +372,36 @@ impl Backend for MockBackend {
         }))
     }
 
-    fn reset_orphaned(&self) -> BoxFuture<'_, BResult<[u8; 16]>> {
-        self.unlock_on_error(self.run(method::RESET_ORPHANED, |state| {
+    fn password_only(&self) -> bool {
+        self.lock().password_only
+    }
+
+    fn create_vault(&self, password: Zeroizing<String>, _: Arc<dyn UserPrompts>) -> BoxFuture<'_, BResult<[u8; 16]>> {
+        self.unlock_on_error(self.run(method::CREATE_VAULT, move |state| {
+            if state.locked().is_err() || state.vault != Some(OpenState::PasswordNeeded) {
+                return Err(BackendError::Unavailable);
+            }
+            state.password_needed = false;
+            state.lock_password = Some(password);
+            state.vault = Some(OpenState::Ready {
+                locked: false,
+                root: state.root_id(),
+            });
+            Ok(state.root_id())
+        }))
+    }
+
+    fn reset_orphaned(&self, password: Option<Zeroizing<String>>) -> BoxFuture<'_, BResult<[u8; 16]>> {
+        self.unlock_on_error(self.run(method::RESET_ORPHANED, move |state| {
             if state.locked().is_err() || !matches!(state.vault, Some(OpenState::RootMissing { .. })) {
                 return Err(BackendError::Unavailable);
             }
+            state.require_password(password.as_ref())?;
             state.root_missing = false;
             state.cloud_session = None;
             state.root = RESET_ROOT;
             state.vault_locked = false;
-            state.lock_password = None;
+            state.lock_password = password;
             state.vault = Some(OpenState::Ready {
                 locked: false,
                 root: state.root_id(),
@@ -443,6 +465,7 @@ impl Backend for MockBackend {
         self.run(method::REMOVE_PASSWORD, move |state| {
             state.ready()?;
             state.check_password(Some(&current))?;
+            state.require_password(None)?;
             Ok(write)
         })
     }
@@ -471,6 +494,7 @@ impl Backend for MockBackend {
     fn recover_orphaned(&self, words: Zeroizing<String>, password: Option<Zeroizing<String>>) -> BoxFuture<'_, BResult<[u8; 16]>> {
         self.unlock_on_error(self.run(method::RECOVER_ORPHANED, move |state| {
             state.orphan(&words)?;
+            state.require_password(password.as_ref())?;
             state.root_missing = false;
             state.vault_locked = false;
             state.lock_password = password;

@@ -2,8 +2,11 @@
 use crate::HIDDEN;
 use windows_registry::CURRENT_USER;
 
-pub use super::installation::RUN;
-use super::installation::remove_run;
+use super::installation::{RUN, remove_run};
+
+pub fn place() -> &'static str {
+    RUN
+}
 
 fn command() -> std::io::Result<String> {
     Ok(format!("\"{}\" {HIDDEN}", std::env::current_exe()?.display()))

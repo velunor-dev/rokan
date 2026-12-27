@@ -17,7 +17,7 @@ mod window;
 use crate::bridge::Store;
 use gpui_kit::{
     Action, AnyWindowHandle, App, AppContext as _, Bounds, Entity, Global, KeyBinding, KeyBindingContextPredicate, Pixels, Size, TitlebarOptions, Window,
-    WindowBounds, WindowOptions, base, point, px, size,
+    WindowBounds, WindowDecorations, WindowOptions, base, point, px,
 };
 use rokan_app::{app::AppError, files::FilesPlace};
 use std::{collections::HashMap, rc::Rc};
@@ -33,7 +33,7 @@ pub(crate) fn root(w: &Window, cx: &App) -> Option<Entity<DocumentWindow>> {
     w.root::<base::Root>().flatten()?.read(cx).view().clone().downcast().ok()
 }
 
-pub(crate) fn open(place: FilesPlace, row: String, store: Entity<Store>, main: AnyWindowHandle, cx: &mut App) -> Result<(), AppError> {
+pub(crate) fn open(place: FilesPlace, row: String, store: Entity<Store>, cx: &mut App) -> Result<(), AppError> {
     if !cx.has_global::<Windows>() {
         cx.set_global(Windows::default());
         bind(cx);
@@ -49,7 +49,7 @@ pub(crate) fn open(place: FilesPlace, row: String, store: Entity<Store>, main: A
     }
     let step = px(30. * (windows.len() % 8) as f32);
     windows.insert(id, None);
-    let size_now = cx.global::<Windows>().1.unwrap_or(size(px(900.), px(640.)));
+    let size_now = cx.global::<Windows>().1.unwrap_or(crate::frame::outer_size(900., 640.));
     let bounds = Bounds::centered(None, size_now, cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds + point(step, step))),
@@ -59,14 +59,16 @@ pub(crate) fn open(place: FilesPlace, row: String, store: Entity<Store>, main: A
             ..Default::default()
         }),
         app_owns_titlebar_drag: cfg!(target_os = "macos"),
-        window_min_size: Some(size(px(480.), px(320.))),
+        app_id: cfg!(target_os = "linux").then(|| crate::launch::APP_ID.into()),
+        window_min_size: Some(crate::frame::outer_size(480., 320.)),
+        window_decorations: Some(WindowDecorations::Client),
         ..Default::default()
     };
     let opened = gpui_kit::open_window(options, cx, {
         let document = document.clone();
         move |w, cx| {
             cx.global_mut::<Windows>().0.insert(id, Some(w.window_handle()));
-            cx.new(|cx| DocumentWindow::new(document, (place, row), store, main, w, cx))
+            cx.new(|cx| DocumentWindow::new(document, (place, row), store, w, cx))
         }
     });
     cx.spawn(async move |cx| {

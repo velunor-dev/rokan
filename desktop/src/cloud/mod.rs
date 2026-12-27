@@ -31,7 +31,7 @@ use std::{sync::Arc, time::Duration};
 pub(crate) fn time(at: u64) -> String {
     display_date(at as i64, DateStyle::Modified, None)
 }
-#[cfg(any(windows, test))]
+#[cfg(any(not(target_os = "macos"), test))]
 pub(crate) fn callback(args: Vec<String>, model: &CloudModel) -> Option<Arc<CloudRequest>> {
     if args.len() != 1 {
         return None;
@@ -359,7 +359,7 @@ impl Render for Form {
             );
         let fields = ui::scroll(
             "cloud-fields",
-            div().max_h(w.viewport_size().height * 0.62).child(fields),
+            div().max_h(crate::frame::inner_size(w).height * 0.62).child(fields),
             ui::ScrollAxis::Vertical,
         );
         if matches!(snap.sheet, None | Some(CloudSheet::AddDevice | CloudSheet::Restore)) {

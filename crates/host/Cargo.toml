@@ -7,9 +7,11 @@ publish.workspace = true
 [dependencies]
 rokan-collect = { path = "../collect" }
 
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation.workspace = true
-libc.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 rokan-winsec = { path = "../winsec" }
@@ -19,3 +21,6 @@ windows-sys = { workspace = true, features = [
     "Win32_Storage_FileSystem", "Win32_System_Diagnostics_Debug", "Win32_System_IO",
     "Win32_System_Ioctl", "Win32_System_Performance", "Win32_System_Registry", "Win32_System_SystemInformation",
 ] }
+
+[dev-dependencies]
+tempfile.workspace = true

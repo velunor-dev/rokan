@@ -1,6 +1,10 @@
 //! Mirrors RokanTerminal/TerminalView+Input.swift. Capture drags across pane boundaries.
 //! Link clicks must still refer to the same drawn frame, grid, origin and cell at release.
+//! On Linux a selection goes to the primary selection when the button is released, and the middle button pastes from it.
+//! Wayland takes the selection only with the serial of a recent press, which is then the press that began it.
 
+#[cfg(target_os = "linux")]
+use super::view::Input;
 use super::{keys::mods, view::TerminalView};
 use gpui_kit::{Context, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollDelta, ScrollEvent, Window, point, px};
 use rokan_term::{
@@ -98,6 +102,14 @@ impl TerminalView {
             t.select_start(kind, cell.0, cell.1, cell.2);
         } else if !reported && e.button == MouseButton::Right {
             self.show_menu(e.position, cx);
+        } else {
+            #[cfg(target_os = "linux")]
+            if !reported
+                && e.button == MouseButton::Middle
+                && let Some(text) = cx.read_from_primary().and_then(|item| item.text())
+            {
+                self.share(Input::Paste(&text));
+            }
         }
     }
 
@@ -129,6 +141,12 @@ impl TerminalView {
             self.pointer.button = None;
             if let Some(t) = self.available() {
                 t.mouse(&report(Some(e.button), MouseAction::Release, e.modifiers, self.cell_at(e.position)));
+                #[cfg(target_os = "linux")]
+                if self.pointer.selects
+                    && let Some(text) = t.selection_text().filter(|text| !text.is_empty())
+                {
+                    cx.write_to_primary(gpui_kit::ClipboardItem::new_string(text));
+                }
             }
         }
     }

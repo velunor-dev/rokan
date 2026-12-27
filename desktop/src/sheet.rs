@@ -208,6 +208,21 @@ pub fn ask(
     });
     push(view.into(), w, cx);
 }
+#[cfg(not(windows))]
+pub(crate) fn asking(w: &Window, cx: &App) -> bool {
+    let top = root(w, cx).and_then(|root| root.read(cx).sheet.clone());
+    top.is_some_and(|view| view.downcast::<Question>().is_ok())
+}
+/// Answers what is still asked with no. A window that closes at once gives the questions no other chance.
+#[cfg(not(windows))]
+pub(crate) fn decline(w: &mut Window, cx: &mut App) {
+    let Some(root) = root(w, cx) else { return };
+    let s = root.read(cx);
+    let views: Vec<_> = s.underlays.iter().chain(&s.sheet).cloned().collect();
+    for question in views.into_iter().filter_map(|view| view.downcast::<Question>().ok()) {
+        question.update(cx, |s, cx| s.reply(false, w, cx))
+    }
+}
 impl Question {
     #[allow(clippy::disallowed_methods)]
     fn check(&self, w: &mut Window, cx: &mut Context<Self>) {

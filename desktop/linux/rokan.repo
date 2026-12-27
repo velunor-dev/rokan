@@ -1,0 +1,10 @@
+# The index and every package are signed. Without the index dnf goes on with the other repositories.
+[rokan]
+name=Rokan
+baseurl=https://dl.rokan.dev/linux/rpm
+enabled=1
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-rokan
+metadata_expire=1h
+skip_if_unavailable=1

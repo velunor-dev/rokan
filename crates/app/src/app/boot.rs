@@ -14,7 +14,7 @@
 //! that a retry started from is not shown again: an answered prompt would otherwise flash the old denial.
 
 use super::{App, AppError, AppPage, Boot, BootAction, BootFailure, BootScreen, BootSlot, BootState, Core, ModelId, Restore, app_error, failed};
-use crate::backend::{BackendError, OpenState};
+use crate::backend::{BResult, BackendError, OpenState};
 use crate::errors::error_text;
 use crate::i18n::Text;
 use crate::prompts::Prompts;
@@ -47,6 +47,7 @@ impl Boot {
                 message: Text::new(if *recoverable { "boot-root-missing-recoverable" } else { "boot-root-missing" }).render(lang),
                 recoverable: *recoverable,
             },
+            Boot::PasswordNeeded => BootState::PasswordNeeded,
             Boot::Failed(text) => BootState::Failed { message: text.render(lang) },
         }
     }
@@ -62,8 +63,14 @@ impl BootScreen {
         origin: Option<&BootState>,
         failure: Option<&BootFailure>,
     ) -> Self {
-        if let (BootState::Starting, Some(BootAction::Retry | BootAction::Reset | BootAction::Recover), Some(origin)) = (boot, pending, origin) {
-            return Self::Problem(origin.clone());
+        let problem = |state: &BootState| match state {
+            BootState::PasswordNeeded => Self::SetPassword,
+            state => Self::Problem(state.clone()),
+        };
+        if let (BootState::Starting, Some(BootAction::Retry | BootAction::Reset | BootAction::Recover | BootAction::Create), Some(origin)) =
+            (boot, pending, origin)
+        {
+            return problem(origin);
         }
         match boot {
             BootState::NeedsRestart => Self::NeedsRestart,
@@ -74,7 +81,7 @@ impl BootScreen {
             }
             BootState::Ready => Self::Shell,
             BootState::Starting => Self::Starting,
-            _ => Self::Problem(boot.clone()),
+            _ => problem(boot),
         }
     }
 }
@@ -276,7 +283,7 @@ impl Core {
         let error = match &boot {
             Boot::KeyStoreDenied(text) | Boot::KeyStoreUnavailable(text, _) | Boot::Failed(text) => Some(app_error(text)),
             Boot::DataDirInUse => Some(failed(&BackendError::DataDir(DataDirError::Locked))),
-            Boot::NeedsRestart | Boot::Starting | Boot::Ready | Boot::RootMissing { .. } => None,
+            Boot::NeedsRestart | Boot::Starting | Boot::Ready | Boot::RootMissing { .. } | Boot::PasswordNeeded => None,
         };
         self.publish(generation, boot).await;
         error.map_or(Ok(()), Err)
@@ -349,6 +356,7 @@ impl Core {
                 Boot::Ready
             }
             Ok(OpenState::RootMissing { recoverable }) => Boot::RootMissing { recoverable },
+            Ok(OpenState::PasswordNeeded) => Boot::PasswordNeeded,
             Err(e) => failure(e),
         }
     }
@@ -363,11 +371,25 @@ impl Core {
         self.boot(generation, prompts).await
     }
 
-    pub(super) async fn confirm_reset(&self, prompts: Arc<Prompts>) -> Result<(), AppError> {
+    pub(super) async fn create_vault(&self, password: Zeroizing<String>, prompts: Arc<Prompts>) -> Result<(), AppError> {
+        self.check_new_password(Some(&password))?;
+        let generation = self.begin(|boot| matches!(boot, Boot::PasswordNeeded))?;
+        let created = self.backend.create_vault(password, prompts.clone()).await;
+        self.settle(generation, created, true, prompts).await
+    }
+
+    pub(super) async fn confirm_reset(&self, password: Option<Zeroizing<String>>, prompts: Arc<Prompts>) -> Result<(), AppError> {
+        self.check_new_password(password.as_ref())?;
         let generation = self.begin(|boot| matches!(boot, Boot::RootMissing { .. }))?;
-        match self.backend.reset_orphaned().await {
+        let protected = password.is_some();
+        let reset = self.backend.reset_orphaned(password).await;
+        self.settle(generation, reset, protected, prompts).await
+    }
+
+    async fn settle(&self, generation: u64, opened: BResult<[u8; 16]>, protected: bool, prompts: Arc<Prompts>) -> Result<(), AppError> {
+        match opened {
             Ok(root) => {
-                self.opened(false, Ok(false), root);
+                self.opened(false, Ok(protected), root);
                 self.settings.load_quick().await;
                 self.load_records().await;
                 self.notify(ModelId::Settings);
@@ -388,9 +410,7 @@ impl Core {
         password: Option<Zeroizing<String>>,
         prompts: Arc<Prompts>,
     ) -> Result<(), AppError> {
-        if password.as_ref().is_some_and(|password| password.is_empty()) {
-            return Err(app_error(&Text::new("error-password-empty")));
-        }
+        self.check_new_password(password.as_ref())?;
         let _ops = self.ops.lock().await;
         if !self.current(epoch) {
             return Err(super::locked());
@@ -398,20 +418,8 @@ impl Core {
         self.backend.orphan_matches(words.clone()).await.map_err(|e| failed(&e))?;
         let generation = self.begin(|boot| matches!(boot, Boot::RootMissing { .. }))?;
         let protected = password.is_some();
-        match self.backend.recover_orphaned(words, password).await {
-            Ok(root) => {
-                self.opened(false, Ok(protected), root);
-                self.settings.load_quick().await;
-                self.load_records().await;
-                self.notify(ModelId::Settings);
-                self.publish(generation, Boot::Ready).await;
-                Ok(())
-            }
-            Err(e) => {
-                let _ = self.boot(generation, prompts).await;
-                Err(failed(&e))
-            }
-        }
+        let recovered = self.backend.recover_orphaned(words, password).await;
+        self.settle(generation, recovered, protected, prompts).await
     }
 
     pub(super) async fn finish_welcome(&self) -> Result<(), AppError> {

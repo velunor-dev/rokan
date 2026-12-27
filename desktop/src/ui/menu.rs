@@ -574,7 +574,7 @@ impl RenderOnce for ActionMenu {
                 list = sub;
             }
             let trigger = fit.as_ref().map_or(0., |width| width.get());
-            let width = list.width(w).max(trigger).min(f32::from(w.viewport_size().width) - 2. * gap);
+            let width = list.width(w).max(trigger).min(f32::from(crate::frame::inner_size(w).width) - 2. * gap);
             list.outer = list.outer.opacity(sample.opacity).w(px(width)).top(px(rise));
             (list, open)
         };
@@ -664,7 +664,7 @@ impl RenderOnce for ActionMenu {
                 super::scroll("items", list.render(Some(cursor.clone())), ScrollAxis::Vertical)
                     .handle(&scroll)
                     .fade(fade)
-                    .max_h(w.viewport_size().height - px(self.gap * 2.))
+                    .max_h(crate::frame::inner_size(w).height - px(self.gap * 2.))
                     .role(Role::Menu)
                     .track_focus(&focus)
                     .on_action(move |_: &base::actions::Cancel, _, cx| match open {

@@ -21,7 +21,7 @@ impl SettingsView {
         };
         let actions = self.listed(cx).into_iter().map(|s| s.action).collect();
         let account = self.store.read(cx).features.cloud.read(cx).snapshot.account_active;
-        settings_search(query, platform, actions, account, self.updates.action().is_some())
+        settings_search(query, platform, actions, account, self.updates.downloads())
             .into_iter()
             .filter_map(|hit| {
                 let category = SECTIONS.iter().position(|s| s.id == hit.section)?;

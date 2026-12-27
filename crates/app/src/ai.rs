@@ -17,9 +17,10 @@ use crate::settings;
 use jiff::tz::TimeZone;
 use rokan_core::zone;
 use rokan_core::{access, audit, ssh::FileError};
-#[cfg(unix)]
+#[cfg(target_os = "macos")]
 use std::fs;
-use std::{path::Path, sync::Arc};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock};
 use uuid::Uuid;
 
 mod approval;
@@ -325,7 +326,7 @@ pub use rokan_tools_proto::{Reply, Request, ToolName, endpoint};
 #[cfg(windows)]
 pub use rokan_winsec::user_path::{UserPath, add as add_to_user_path, remove as remove_from_user_path};
 pub use rokan_winsec::user_path::{path_with, path_without};
-#[cfg(unix)]
+#[cfg(target_os = "macos")]
 use std::os::unix::fs::symlink;
 
 #[cfg(windows)]
@@ -338,12 +339,31 @@ pub(crate) fn install_cli_at(exe: &Path, _: &Path) -> std::io::Result<InstallRes
     Ok(InstallResult::Installed)
 }
 
-#[cfg(not(any(unix, windows)))]
+#[cfg(not(any(target_os = "macos", windows)))]
 pub(crate) fn install_cli_at(_: &Path, _: &Path) -> std::io::Result<InstallResult> {
     Err(std::io::ErrorKind::Unsupported.into())
 }
 
-#[cfg(unix)]
+/// Every Linux package puts the command-line tool beside the app and links to it from the `PATH`, so there is nothing to
+/// install.
+pub fn packaged_cli() -> Option<&'static Path> {
+    static PATH: LazyLock<Option<PathBuf>> = LazyLock::new(|| {
+        let user = std::env::home_dir().unwrap_or_default().join(".local/bin/rokan");
+        Some(linked_cli(cli_beside(&std::env::current_exe().ok()?)?, ["/usr/bin/rokan".into(), user]))
+    });
+    PATH.as_deref()
+}
+
+fn linked_cli(cli: PathBuf, links: [PathBuf; 2]) -> PathBuf {
+    let same = |link: &PathBuf| link.canonicalize().is_ok_and(|to| cli.canonicalize().is_ok_and(|cli| cli == to));
+    links.into_iter().find(same).unwrap_or(cli)
+}
+
+fn cli_beside(exe: &Path) -> Option<PathBuf> {
+    Some(exe.with_file_name("rokan")).filter(|path| path.is_file())
+}
+
+#[cfg(target_os = "macos")]
 pub(crate) fn install_cli_at(exe: &Path, dir: &Path) -> std::io::Result<InstallResult> {
     let contents = exe.parent().and_then(Path::parent).ok_or(std::io::ErrorKind::InvalidInput)?;
     let target = contents.join("Helpers/rokan");

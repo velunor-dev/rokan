@@ -136,9 +136,10 @@ impl Render for TopBar {
             })
             .collect();
         let open = dock.map_or([None; 3], |d| d.read(cx).open(w, cx));
-        let width = f32::from(w.viewport_size().width);
+        let width = f32::from(crate::frame::inner_size(w).width);
         let margin = m.spacing[2];
-        let captions = crate::titlebar::CAPTIONS_WIDTH;
+        let captions = crate::titlebar::captions(w, cx);
+        let [before, after] = [captions.left, captions.right].map(crate::titlebar::captions_width);
         let local = t("ui-local-terminal");
         let verb = t("ui-update-button");
         let weight = w.text_style().font_weight;
@@ -156,8 +157,8 @@ impl Render for TopBar {
             None => 0.,
         };
         let error = dock.and_then(|d| d.read(cx).error.as_ref());
-        let right_width = m.h32 * 10. + m.spacing[0] * 10. + m.separator + captions + margin + if error.is_some() { m.icon_small + m.spacing[0] } else { 0. };
-        let budget = (width - right_width - m.search_max_width * 0.4 - 3. * margin).max(0.);
+        let right_width = m.h32 * 10. + m.spacing[0] * 10. + m.separator + after + margin + if error.is_some() { m.icon_small + m.spacing[0] } else { 0. };
+        let budget = (width - before - right_width - m.search_max_width * 0.4 - 3. * margin).max(0.);
         let gap = m.spacing[0];
         let tabs: [f32; PAGES.len()] = std::array::from_fn(|i| widths[i] + 2. * margin);
         let span = |n: usize| tabs[..n].iter().map(|w| w + gap).sum::<f32>();
@@ -167,7 +168,7 @@ impl Render for TopBar {
         let budget = (budget - slot(titled)).max(0.);
         let visible = ui::fitting(&tabs, gap, m.h32, budget, None).len();
         let nav_width = if visible == PAGES.len() { full } else { span(visible) + m.h32 };
-        let low = nav_width + 2. * margin;
+        let low = before + nav_width + 2. * margin;
         let opened = opening.height(slot(titled));
         let high = (width - right_width - opened - margin - if roomy { extra } else { 0. }).max(low);
         let size = m.search_max_width.min(high - low);
@@ -206,7 +207,7 @@ impl Render for TopBar {
             None => nav,
         };
         let left = div().flex().items_center().pl(px(margin)).child(nav).when(size > 0., |e| {
-            e.child(TitleBar::drag(|d| d.flex_none().w(px(x - nav_width - margin)).h(px(m.h44))))
+            e.child(TitleBar::drag(|d| d.flex_none().w(px(x - before - nav_width - margin)).h(px(m.h44))))
                 .child(div().w(px(size)).flex_none().child(self.field.clone()))
         });
         let mut right = div().flex().items_center().gap(px(m.spacing[0])).pr(px(margin));
@@ -350,6 +351,6 @@ impl Render for TopBar {
             )
             .child(div().relative().child(gear).when(tooltip, |e| e.child(ui::pinned(tip, theme))))
             .child(TitleBar::menu(theme, store.clone()));
-        TitleBar::render(theme, cfg!(windows), w, left, right)
+        TitleBar::render(theme, captions, w, left, right)
     }
 }

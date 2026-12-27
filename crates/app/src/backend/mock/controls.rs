@@ -290,6 +290,12 @@ impl App {
         self.mock.get().map_or(0, |mock| mock.count(&call))
     }
 
+    pub fn mock_password_only(&self) {
+        if let Some(mock) = self.mock.get() {
+            mock.set_password_only();
+        }
+    }
+
     pub fn mock_local(&self, path: String, size: u64) -> bool {
         let Some(mock) = self.mock.get() else { return false };
         let entry = LocalEntry {

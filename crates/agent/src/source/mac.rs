@@ -10,11 +10,11 @@ use crate::exec;
 
 pub(crate) struct Source(Option<linux::Source>);
 
-impl Source {
-    pub(crate) fn new(proc: PathBuf, limits: exec::Limits<'static>) -> Self {
-        Self((!proc.as_os_str().is_empty()).then(|| linux::Source::new(proc, limits)))
-    }
+pub(crate) fn open(proc: PathBuf, limits: exec::Limits<'static>) -> Source {
+    Source((!proc.as_os_str().is_empty()).then(|| linux::open(proc, limits)))
+}
 
+impl Source {
     pub(crate) fn reading(&self) -> Reading {
         self.0.as_ref().map_or_else(rokan_host::reading, linux::Source::reading)
     }

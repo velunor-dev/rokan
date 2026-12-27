@@ -16,6 +16,7 @@ pub struct RestorePlan {
     pub review: bool,
     pub info: String,
     pub undo_words: bool,
+    pub new_root: bool,
     pub notes: Vec<String>,
 }
 #[cfg_attr(feature = "uniffi", uniffi::export)]
@@ -37,7 +38,8 @@ pub fn restore_plan(same_root: bool, replaces_data: bool, root_missing: bool, pa
             notes.push("ui-backup-restore-archive-key".into());
         }
     }
-    if !same_root || root_missing {
+    let new_root = !same_root || root_missing;
+    if new_root {
         notes.push("ui-backup-restore-no-password".into());
     } else if password {
         notes.push("ui-backup-restore-locked".into());
@@ -46,6 +48,7 @@ pub fn restore_plan(same_root: bool, replaces_data: bool, root_missing: bool, pa
         review,
         info: info.into(),
         undo_words: replaces_data && !same_root && !root_missing,
+        new_root,
         notes,
     }
 }
@@ -159,7 +162,7 @@ enum Job {
     Cloud(String),
     Claim(Zeroizing<String>),
     Discard,
-    Stage(u64),
+    Stage(u64, Option<Zeroizing<String>>),
     Cancel,
 }
 
@@ -303,8 +306,8 @@ impl Core {
                 self.forget_check();
                 cloud.discard_download();
             }
-            Job::Stage(token) => {
-                let result = self.restore_backup(token).await;
+            Job::Stage(token, password) => {
+                let result = self.restore_backup(token, password).await;
                 let pending = self.restore_pending();
                 self.edit_restore(|f| {
                     f.view.busy = false;
@@ -508,14 +511,20 @@ impl App {
         });
     }
 
-    pub fn confirm_restore(&self, ticket: u64) {
+    pub fn confirm_restore(&self, ticket: u64, password: Option<String>) {
+        let password = password.map(Zeroizing::new);
         self.core.edit_restore(|f| {
             if f.view.presentation != ticket || self.core.admit_unlocked().is_err() || f.view.busy {
                 return;
             }
+            let new_root = f.view.root_missing || matches!(f.view.step, Some(RestoreStep::Confirm { same_root: false, .. }));
+            if new_root && let Err(e) = self.core.check_new_password(password.as_ref()) {
+                f.view.problem = Some(e.to_string());
+                return;
+            }
             if let Some(token) = f.token.take() {
                 f.view.restoring = true;
-                f.submit(&self.core, Job::Stage(token));
+                f.submit(&self.core, Job::Stage(token, password));
             }
         });
     }

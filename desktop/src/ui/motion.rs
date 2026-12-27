@@ -37,7 +37,10 @@ use gpui_kit::{
     AbsoluteLength, DispatchPhase, Element, GlobalElementId, Hitbox, HitboxBehavior, Hsla, InspectorElementId, LayoutId, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, Pixels, Refineable, Style, StyleRefinement,
 };
-use rokan_app::theme::{MotionCurve, MotionTokens};
+use rokan_app::{
+    settings::ReduceMotion,
+    theme::{MotionCurve, MotionTokens},
+};
 use std::{cell::Cell, rc::Rc, time::Duration};
 pub fn active(w: &Window) -> bool {
     w.is_window_active() && w.visibility().is_visible()
@@ -45,6 +48,14 @@ pub fn active(w: &Window) -> bool {
 #[allow(clippy::disallowed_methods)]
 pub(super) fn reduced(cx: &App) -> bool {
     cx.reduce_motion()
+}
+/// Without a GPU every frame costs the processor, so following the system means less motion there.
+pub(crate) fn preference(chosen: ReduceMotion, software: bool) -> base::ReduceMotionPreference {
+    match chosen {
+        ReduceMotion::System if !software => base::ReduceMotionPreference::System,
+        ReduceMotion::Off => base::ReduceMotionPreference::Allow,
+        _ => base::ReduceMotionPreference::Reduce,
+    }
 }
 pub fn enabled(w: &Window, cx: &App) -> bool {
     active(w) && !reduced(cx)
@@ -642,6 +653,18 @@ mod tests {
         }
     }
 
+    #[test]
+    fn software_rendering_reduces_motion_unless_it_is_asked_for() {
+        use super::{ReduceMotion, preference};
+        use base::ReduceMotionPreference as Is;
+        for (chosen, gpu, software) in [
+            (ReduceMotion::System, Is::System, Is::Reduce),
+            (ReduceMotion::On, Is::Reduce, Is::Reduce),
+            (ReduceMotion::Off, Is::Allow, Is::Allow),
+        ] {
+            assert_eq!([preference(chosen, false), preference(chosen, true)], [gpu, software]);
+        }
+    }
     #[gpui_kit::test]
     fn motion_is_enabled_only_in_an_active_window_without_reduce_motion(cx: &mut TestAppContext) {
         let (_, cx) = fixture(cx, 100, |_, _| div());

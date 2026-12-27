@@ -1726,6 +1726,43 @@ mod tests {
         o.core.shutdown();
     }
 
+    #[cfg(target_os = "linux")]
+    #[gpui_kit::test]
+    #[allow(clippy::disallowed_methods)]
+    fn the_middle_button_pastes_the_selection(cx: &mut TestAppContext) {
+        let mut o = open(cx, false);
+        o.focus();
+        o.feed("item");
+        let primary = |cx: &mut VisualTestContext| cx.update(|_, cx| cx.read_from_primary()).and_then(|item| item.text());
+        o.drag(1, Modifiers::default(), (0, 0));
+        assert_eq!(primary(o.cx), None);
+        o.drag(2, Modifiers::default(), (0, 0));
+        assert_eq!(primary(o.cx).as_deref(), Some("item"));
+        assert!(o.cx.read_from_clipboard().is_none());
+
+        let at = o.at(0, 0);
+        let middle = |cx: &mut VisualTestContext, mods| {
+            cx.simulate_mouse_down(at, MouseButton::Middle, mods);
+            cx.simulate_mouse_up(at, MouseButton::Middle, mods);
+        };
+        middle(o.cx, Modifiers::default());
+        o.sent(b"item");
+        o.feed("\x1b[?1000h\x1b[?1006h");
+        middle(o.cx, Modifiers::default());
+        o.sent(b"\x1b[<1;1;1M\x1b[<1;1;1m");
+        middle(o.cx, Modifiers::shift());
+        o.sent(b"item");
+        o.drag(2, Modifiers::default(), (0, 0));
+        o.sent(b"\x1b[<0;1;1M\x1b[<0;1;1m");
+
+        let bytes = include_bytes!("../../../apple/Rokan/Assets.xcassets/AppIcon.appiconset/icon_128x128.png");
+        let image = gpui_kit::Image::from_bytes(gpui_kit::ImageFormat::Png, bytes.to_vec());
+        o.cx.update(|_, cx| cx.write_to_primary(gpui_kit::ClipboardItem::new_image(&image)));
+        middle(o.cx, Modifiers::shift());
+        assert_eq!(o.view(|v| v.drops.clone()).read_with(o.cx, |d, _| d.sending), 0);
+        o.core.shutdown();
+    }
+
     #[gpui_kit::test]
     fn search_highlights_and_steps(cx: &mut TestAppContext) {
         let mut o = open(cx, false);

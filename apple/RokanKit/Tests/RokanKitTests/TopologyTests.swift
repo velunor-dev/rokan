@@ -1,9 +1,6 @@
 // Tests what the view of the topology does with the pointer, the keyboard and the claim. What stands in it, where, and what
 // an arrow key reaches has its tests in the core.
 //
-// AppKit follows the mouse for the whole process: a click in the window of another suite is lost while a button is held here.
-// So from the press to the release nothing is awaited. `turn` runs the loop meanwhile, which does not run other tests.
-//
 // The labels count as settled once none has moved for longer than a frame takes. A menu takes the keys a little after
 // it is there, so throughMenu waits for the first responder to change. fillTray makes the names so long that the tray
 // is narrower than its three hosts. rightClick goes through the application, so that what watches its events takes
@@ -83,11 +80,6 @@ private extension StoreScene {
     func center(_ id: String) throws -> NSPoint {
         let place = try place(id)
         return NSPoint(x: place.midX, y: place.midY)
-    }
-
-    func turn(_ seconds: Double = 0.1) {
-        RunLoop.current.run(until: Date(timeIntervalSinceNow: seconds))
-        commitFrame()
     }
 
     func pull(from start: NSPoint, to end: NSPoint) throws {

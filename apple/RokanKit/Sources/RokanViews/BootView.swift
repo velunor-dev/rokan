@@ -153,7 +153,7 @@ struct BootView: View {
             case nil where waiting:
                 heading(.key, "ui-boot-denied-title", L("ui-boot-waiting-note"))
                 steps("ui-boot-denied-allow")
-            case nil, .starting, .ready:
+            case nil, .starting, .ready, .passwordNeeded:
                 EmptyView()
             }
         }

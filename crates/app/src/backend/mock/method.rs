@@ -23,6 +23,7 @@ pub const CONFIRM_PAUSE: &str = "confirm_pause";
 pub const CONNECTION: &str = "connection";
 pub const CONNECTIONS: &str = "connections";
 pub const CREATE_ACCESS_KEY: &str = "create_access_key";
+pub const CREATE_VAULT: &str = "create_vault";
 pub const CREATE_GROUP: &str = "create_group";
 pub const DELETE_COMMAND: &str = "delete_command";
 pub const DELETE_COST: &str = "delete_cost";
