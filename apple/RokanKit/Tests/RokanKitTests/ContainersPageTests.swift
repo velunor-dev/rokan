@@ -19,7 +19,7 @@ import Testing
     }
 
     @Test static func navigationAndKeyboardOrder() {
-        let pages = TopBar.pages(tabs: 2, forwards: 1).map(\.value)
+        let pages = TopBar.pages(tabs: 2, forwards: 1, costs: 0).map(\.value)
         #expect(pages.neighbour(of: .terminal, moving: .right) == .containers)
         #expect(pages.neighbour(of: .forwards, moving: .left) == .manage && pages.neighbour(of: .containers, moving: .right) == .manage)
         #expect(ContainersPage.tabs.neighbour(of: .images, moving: .right) == .volumes)

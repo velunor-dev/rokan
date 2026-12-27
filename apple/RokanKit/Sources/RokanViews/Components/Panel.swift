@@ -232,6 +232,7 @@ struct PanelBanner: View {
     var detail: String?
     var symbol: Icon?
     var alert = false
+    var warning = false
     var progress = false
     var buttons: [BannerButton] = []
     var dismiss: (@MainActor () -> Void)?
@@ -239,11 +240,12 @@ struct PanelBanner: View {
 
     var body: some View {
         let theme = settings.theme
+        let tone: ThemeColorName? = alert ? .textAlert : warning ? .statusWarn : nil
         HStack(spacing: theme.spacing(1)) {
             if progress { Spinner().accessibilityHidden(true) }
-            if let symbol { Image(icon: symbol).glyph(CGFloat(theme.metrics.icon)).foregroundStyle(theme.color(.icon)).accessibilityHidden(true) }
+            if let symbol { Image(icon: symbol).glyph(CGFloat(theme.metrics.icon)).foregroundStyle(theme.color(tone ?? .icon)).accessibilityHidden(true) }
             VStack(alignment: .leading, spacing: theme.spacing(0)) {
-                Text(verbatim: title).foregroundStyle(theme.color(alert ? .textAlert : .text))
+                Text(verbatim: title).foregroundStyle(theme.color(tone ?? .text))
                 if let detail {
                     Text(verbatim: detail).font(Font(theme.font(.small))).foregroundStyle(theme.color(.textTertiary))
                 }

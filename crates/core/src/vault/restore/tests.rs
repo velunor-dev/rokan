@@ -9,7 +9,7 @@ use super::*;
 use crate::access::DesktopTier;
 use crate::datadir::DataDir;
 use crate::keystore::MemoryKeyStore;
-use crate::testing::{draft, first_version, first_version_slots};
+use crate::testing::{cost, draft, first_version, first_version_slots};
 use crate::vault::backup::seal;
 use crate::vault::keychain::Unlock;
 use crate::vault::open::OpenOutcome;
@@ -186,6 +186,7 @@ fn source() -> (Side, Vec<u8>, RootKey, Uuid) {
     vault.put_secret("host", "h1", "password", SECRET).unwrap();
     let kept = vault.create_connection(draft("kept", "kept.example")).unwrap();
     vault.record_command("ls").unwrap();
+    vault.save_costs(&[(None, cost("kept", &[kept.id]))]).unwrap();
     vault.record_recent_paths(kept.id, &[(true, "/srv".into())]).unwrap();
     let root = root_of(&vault);
     let file = vault.export_backup(PREFS).unwrap();
@@ -198,6 +199,8 @@ fn assert_backup_data(vault: &Vault) {
     assert_eq!(names(vault), ["kept"]);
     assert_eq!(secret(vault).as_deref(), Some(SECRET));
     assert_eq!(vault.list_commands().unwrap()[0].line, "ls");
+    let kept = cost("kept", &[vault.list_connections().unwrap()[0].id]);
+    assert_eq!(vault.costs().unwrap().into_iter().map(|c| c.entry).collect::<Vec<_>>(), [kept]);
     assert!(vault.list_recent_paths().unwrap().is_empty());
 }
 
@@ -821,6 +824,9 @@ fn a_first_version_backup_restores() {
     let keys = restored.list_access_keys().unwrap();
     assert_eq!(keys.iter().map(|k| k.name.as_str()).collect::<Vec<_>>(), ["Full", "Read only"]);
     assert!(keys.iter().all(|k| k.desktop == DesktopTier::None && k.paused));
+    assert!(restored.costs().unwrap().is_empty());
+    let saved = restored.save_costs(&[(None, cost("Fixture", &[id]))]).unwrap();
+    assert_eq!(restored.costs().unwrap(), saved);
 }
 
 #[test]
@@ -1222,6 +1228,7 @@ fn preview_counts_backup_and_current() {
         v.record_command(&format!("echo {i}")).unwrap();
     }
     let file = v.export_backup(PREFS).unwrap();
+    v.save_costs(&[(None, cost("later", &[])), (None, cost("latest", &[]))]).unwrap();
     v.store.conn.execute("DELETE FROM connections WHERE rowid>9", []).unwrap();
     for i in 1..3 {
         v.delete_secret("host", &i.to_string(), "password").unwrap();
@@ -1233,7 +1240,8 @@ fn preview_counts_backup_and_current() {
             hosts: 12,
             keys: 4,
             secrets: 3,
-            commands: 15
+            commands: 15,
+            costs: 0
         }
     );
     assert_eq!(
@@ -1242,7 +1250,8 @@ fn preview_counts_backup_and_current() {
             hosts: 9,
             keys: 4,
             secrets: 1,
-            commands: 15
+            commands: 15,
+            costs: 2
         })
     );
 }

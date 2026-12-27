@@ -23,6 +23,8 @@ pub const FIELD_PASSWORD: &str = "password";
 pub const FIELD_PROXY_PASSWORD: &str = "proxy-password";
 pub const RECORD_COMMAND: &str = "command";
 pub const FIELD_LINE: &str = "line";
+pub(crate) const RECORD_COST: &str = "cost";
+pub(crate) const FIELD_ENTRY: &str = "entry";
 pub const RECORD_RECENT_PATH: &str = "recent-path";
 pub const FIELD_PATH: &str = "path";
 pub(crate) const RECORD_HOST_INFO: &str = "host-info";
@@ -228,7 +230,7 @@ mod tests {
     #[test]
     fn reencrypt_rewraps_every_secret_and_command() {
         use crate::store::reencrypt;
-        use crate::testing::draft;
+        use crate::testing::{cost, draft};
         use zeroize::Zeroizing;
 
         let (_tmp, mut vault) = vault();
@@ -239,6 +241,9 @@ mod tests {
         vault.set_proxy_password(connection, Some("proxy")).unwrap();
         vault.record_command("first").unwrap();
         let history = vault.record_command("second").unwrap();
+        let costs = vault
+            .save_costs(&[(None, cost("web", &[connection])), (None, cost("example.com", &[]))])
+            .unwrap();
         let info = rokan_collect::info("");
         let endpoint = rokan_ssh::Endpoint {
             host: "host.example".into(),
@@ -262,11 +267,13 @@ mod tests {
         assert!(vault.connection_password(connection).is_err());
         assert!(vault.proxy_password(connection).is_err());
         assert!(vault.list_commands().is_err());
+        assert!(vault.costs().is_err());
         vault.vault_key = Some(next);
         assert!(vault.private_key(key.id).unwrap() == private);
         assert!(vault.connection_password(connection).unwrap().unwrap().as_str() == "login");
         assert!(vault.proxy_password(connection).unwrap().unwrap().as_str() == "proxy");
         assert_eq!(vault.list_commands().unwrap(), history);
+        assert_eq!(vault.costs().unwrap(), costs);
         assert_eq!(vault.list_host_info().unwrap()[&connection].0, info);
         assert_eq!(vault.list_bench_results().unwrap(), [bench]);
     }

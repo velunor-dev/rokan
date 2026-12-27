@@ -238,6 +238,7 @@ import SwiftUI
         stores?.editor.close()
         stores?.importer.close()
         stores?.forwards.cancelEdit()
+        stores?.costs.update { $0.closeForm() }
     }
 
     func raise(page: AppPage?) {
@@ -469,6 +470,9 @@ import SwiftUI
         case .certificates(let connection):
             stores.manage.jump = (connection, .certs)
             raise(page: .manage)
+        case .cost:
+            windowController?.state.restoreCenter(.costs)
+            raise(page: .costs)
         case .batch:
             notifications?.withdraw([id])
             raise(page: .transfers)

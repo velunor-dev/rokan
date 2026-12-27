@@ -17,11 +17,12 @@ struct TopBar: View {
     @Environment(ForwardsStore.self) private var forwards
     @Environment(TransfersStore.self) private var transfers
     @Environment(ActivityStore.self) private var activity
+    @Environment(CostsStore.self) private var costs
     @Environment(\.updates) private var updates
     @State private var activations = 0
     @ControlMotion private var motion
 
-    static func pages(tabs: Int, forwards: UInt32) -> [Choice<AppPage>] {
+    static func pages(tabs: Int, forwards: UInt32, costs: UInt32) -> [Choice<AppPage>] {
         [
             Choice(value: .overview, title: L("ui-nav-overview"), identifier: "nav-overview"),
             Choice(value: .terminal, title: L("ui-nav-terminal"), identifier: "nav-terminal", detail: tabs > 0 ? "\(tabs)" : nil),
@@ -31,6 +32,11 @@ struct TopBar: View {
                 value: .forwards, title: L("ui-nav-forwards"), identifier: "nav-forwards",
                 detail: forwards > 0 ? "\(forwards)" : nil,
                 spoken: forwards > 0 ? labelCount(id: "ui-forwards-running-count", n: forwards) : nil
+            ),
+            Choice(
+                value: .costs, title: L("ui-nav-costs"), identifier: "nav-costs",
+                detail: costs > 0 ? "\(costs)" : nil,
+                spoken: costs > 0 ? labelCount(id: "ui-costs-todo-count", n: costs) : nil
             ),
         ]
     }
@@ -122,7 +128,7 @@ struct TopBar: View {
         @Bindable var window = window
         let theme = settings.theme
         let metrics = theme.metrics
-        let choices = Self.pages(tabs: sessions.snapshot.tabs.count, forwards: forwards.snapshot.running)
+        let choices = Self.pages(tabs: sessions.snapshot.tabs.count, forwards: forwards.snapshot.running, costs: costs.snapshot.todo)
         let popover = CGSize(width: CGFloat(metrics.sheetWidth) * 0.6, height: CGFloat(metrics.bottomHeight) * 1.5)
         let _ = activations
         let update = updates?.button(hidden: settings.snapshot.updateHidden)

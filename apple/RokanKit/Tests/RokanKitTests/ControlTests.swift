@@ -136,11 +136,6 @@ private extension View {
     init() async throws { fixture = try await Fixture.make(Fixture.populated) }
     isolated deinit { fixture.model.shutdown() }
 
-    private struct Observed<Content: View>: View {
-        @ViewBuilder let content: () -> Content
-        var body: some View { content() }
-    }
-
     @MainActor private struct Hosted: HostedScene {
         let fixture: Fixture
         let window: NSWindow

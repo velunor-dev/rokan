@@ -126,9 +126,9 @@ import UniformTypeIdentifiers
         state.cloudBackup = CloudBackup(id: "sample", created: 1, device: "MacBook Pro", size: 2_400_000, needsOldWords: false)
         state.step = .confirm(created: displayDate(seconds: 1, style: .modified), sameRoot: current, replacesData: current)
         state.preview = RestorePreview(device: "MacBook Pro", size: 2_400_000,
-                                       backup: Counts(hosts: 12, keys: 4, secrets: 7, commands: 15),
-                                       current: current ? Counts(hosts: 9, keys: 4, secrets: 5, commands: 15) : nil,
-                                       changed: current ? [.hosts, .secrets] : [])
+                                       backup: Counts(hosts: 12, keys: 4, secrets: 7, commands: 15, costs: 0),
+                                       current: current ? Counts(hosts: 9, keys: 4, secrets: 5, commands: 15, costs: 6) : nil,
+                                       changed: current ? [.hosts, .secrets, .costs] : [])
         preview(state)
     }
     #endif

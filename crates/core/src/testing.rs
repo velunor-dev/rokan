@@ -12,6 +12,7 @@ use zeroize::Zeroizing;
 
 pub(crate) use crate::connections::test_draft as draft_of;
 use crate::connections::{AuthRef, ConnectionDraft};
+use crate::costs::{CostEntry, CostKind, Cycle, CycleUnit, Price};
 use crate::datadir::DataDir;
 use crate::keystore::MemoryKeyStore;
 use crate::ssh::{ConnectionManager, HostKeyPrompt, ReconnectPolicy, Settings, UserPrompts};
@@ -52,6 +53,28 @@ pub(crate) fn draft(name: &str, host: &str) -> ConnectionDraft {
         tags: vec![],
         favorite: false,
         options: Default::default(),
+    }
+}
+
+pub(crate) fn cost(name: &str, hosts: &[Uuid]) -> CostEntry {
+    CostEntry {
+        kind: if hosts.is_empty() { CostKind::Domain } else { CostKind::Host },
+        name: name.to_owned(),
+        hosts: hosts.to_vec(),
+        vendor: "Example Registrar".to_owned(),
+        price: Some(Price {
+            minor: 1044,
+            currency: "USD".to_owned(),
+        }),
+        cycle: Cycle::Every {
+            count: 1,
+            unit: CycleUnit::Year,
+        },
+        due: None,
+        pinned: false,
+        auto_renew: false,
+        notes: "Paid by card".to_owned(),
+        registry: None,
     }
 }
 

@@ -35,6 +35,31 @@ date-month-day =
         [11] Nov
        *[12] Dec
     } { $day }
+calendar-title =
+    { $month ->
+        [1] January
+        [2] February
+        [3] March
+        [4] April
+        [5] May
+        [6] June
+        [7] July
+        [8] August
+        [9] September
+        [10] October
+        [11] November
+       *[12] December
+    } { $year }
+calendar-weekday =
+    { $day ->
+        [1] Mon
+        [2] Tue
+        [3] Wed
+        [4] Thu
+        [5] Fri
+        [6] Sat
+       *[7] Sun
+    }
 
 duration-short-week = { $n ->
     [one] { $n } wk
@@ -4545,6 +4570,291 @@ topology-drag = Drag to another host to add a forward
 topology-add = Add forward: { $entry } → { $target }
 topology-spoken = { $entry } forwards to { $target }
 topology-spoken-both = { $entry } and { $target } forward to each other
+
+ui-nav-costs = Costs
+ui-settings-costs = Costs
+ui-costs-reminder = First reminder
+ui-costs-reminder-hint =
+    { $n ->
+        [0] No reminders before the due date
+        [3] Reminds again 1 day before and on the due date
+        [7] Reminds again 1 day before and on the due date
+       *[other] Reminds again 7 days before, 1 day before and on the due date
+    }
+ui-costs-lookup = Look up expiry dates automatically
+ui-costs-lookup-hint = Asks the registry every 7 days, and daily when the expiry date is near. Domains are sent to their registries, and some registries do not encrypt lookups
+ui-costs-currency = Convert to
+ui-costs-currency-hint = Uses the reference rates that the European Central Bank publishes every working day, for estimates only
+ui-costs-filter = Filter costs
+ui-costs-todo = Needs action
+ui-costs-todo-count = Needs action { $n }
+ui-costs-add-host = Host…
+ui-costs-add-domains = Domains…
+ui-costs-add-cost = Add Cost
+ui-costs-first-host = Add Host
+ui-costs-first-domain = Add Domains
+ui-costs-look-up = Look Up Now
+ui-costs-look-up-all = Look up the expiry dates of all domains
+ui-costs-renewed = Renewed
+ui-costs-renew = Renewed…
+ui-costs-edit = Edit…
+ui-costs-delete = Delete…
+ui-costs-more = More Actions
+ui-costs-other-currency = Other Currencies…
+ui-costs-failed = Costs cannot be read
+ui-costs-no-hosts = No linked hosts
+ui-costs-no-notes = No notes
+ui-costs-registry = Registry
+ui-costs-pick-hosts = Choose hosts, optional
+ui-costs-pick-hosts-hint = Link several hosts when one order covers several machines
+ui-costs-due = Due date
+ui-costs-new-due = New due date
+ui-costs-source = Source of the date
+ui-costs-by-hand = Entered manually
+ui-costs-auto-renew = Automatic renewal
+ui-costs-on = On
+ui-costs-off = Off
+ui-costs-optional = Optional
+ui-costs-vendors = Vendors already in use
+ui-costs-price-currency = Currency
+ui-costs-cycle = Billing cycle
+ui-costs-cycle-month = Monthly
+ui-costs-cycle-quarter = Quarterly
+ui-costs-cycle-half-year = Every half-year
+ui-costs-cycle-year = Yearly
+ui-costs-cycle-two-years = Every 2 years
+ui-costs-cycle-three-years = Every 3 years
+ui-costs-cycle-custom = Custom
+ui-costs-cycle-once = One-time
+ui-costs-cycle-usage = Pay as you go
+ui-costs-every = Every
+ui-costs-unit = Unit
+ui-costs-unit-day = Days
+ui-costs-unit-month = Months
+ui-costs-unit-year = Years
+ui-costs-domains-hint = One per line, without subdomains
+ui-costs-results = Results
+ui-costs-domains-note = The price, renewal and vendor apply to all domains above and can be changed for each one later
+ui-costs-reminders = Reminders
+ui-costs-reminders-hint = Sent only while Rokan is running and unlocked. Missed ones are sent the next time it is opened
+ui-costs-totals = Totals
+ui-date-placeholder = YYYY-MM-DD
+ui-date-calendar = Open calendar
+ui-date-previous-month = Previous month
+ui-date-next-month = Next month
+ui-costs-reminder-days =
+    { $n ->
+        [one] { $n } day before
+       *[other] { $n } days before
+    }
+hosts-column-expires = Expires
+costs-all = All costs
+costs-of-hosts = Host costs
+costs-of-domains = Domain costs
+costs-unrecorded = Hosts without costs
+costs-undated = Missing due date
+costs-scope-all = All
+costs-scope-hosts = Hosts
+costs-scope-domains = Domains
+costs-scope-vendors = Vendors
+costs-scope-missing = To complete
+costs-yearly = Per year
+costs-monthly = Average per month
+costs-soon = Due in the next 30 days
+costs-expired-included = { $count } overdue included
+costs-rates = Rates of { $date } · European Central Bank reference rates, for estimates only
+costs-rates-stale = Rates of { $date }, currently cannot be updated
+costs-own-currencies = Shown in their own currencies
+costs-skipped = Not included: { $items }
+costs-unpriced = no price { $count }
+costs-once-count = one-time { $count }
+costs-unrated = { $amount } (no rate)
+costs-currency = Convert to { $currency }
+costs-currency-none = Do not convert
+costs-column-name = Name
+costs-column-vendor = Vendor
+costs-column-price = Renewal price
+costs-column-monthly = Per month
+costs-column-due = Due
+costs-column-left = Remaining
+costs-column-renewal = Renewal
+costs-section-expired = Overdue
+costs-section-soon = Within 30 days
+costs-section-later = Later
+costs-section-none = No due date
+costs-hosts-count = Hosts { $count }
+costs-unset = Not set
+costs-once = One-time
+costs-usage = Pay as you go
+costs-auto = Auto
+costs-manual = Manual
+costs-days =
+    { $count ->
+        [one] { $count } day
+       *[other] { $count } days
+    }
+costs-today = Due today
+costs-overdue =
+    { $count ->
+        [one] { $count } day overdue
+       *[other] { $count } days overdue
+    }
+costs-price-month = { $price } / month
+costs-price-quarter = { $price } / quarter
+costs-price-half-year = { $price } / half year
+costs-price-year = { $price } / year
+costs-price-days =
+    { $count ->
+        [one] { $price } / day
+       *[other] { $price } / { $count } days
+    }
+costs-price-months =
+    { $count ->
+        [one] { $price } / month
+       *[other] { $price } / { $count } months
+    }
+costs-price-years =
+    { $count ->
+        [one] { $price } / year
+       *[other] { $price } / { $count } years
+    }
+costs-price-usage = ~{ $price } / month
+costs-renewal = Renewal
+costs-renewal-auto = Renews automatically
+costs-renewal-manual = Renewed manually
+costs-converted-title = Converted
+costs-converted = { $month } / month · { $year } / year
+costs-registry-expires = Expiry date
+costs-registrar = Registrar
+costs-status = Status
+costs-looked = Last lookup
+costs-unpublished = Not published
+costs-phase-active = Active
+costs-phase-auto-renewed = Auto-renew grace period
+costs-phase-redemption = Redemption period
+costs-phase-pending-delete = Pending deletion
+costs-unregistered = Not registered
+costs-unpublished-note = The registry does not publish the expiry date. Enter it manually and update it after renewal.
+costs-unconfirmed = Renewal not confirmed.
+costs-unconfirmed-note = The registry extended it automatically to { $date }. Without payment it can still be withdrawn
+costs-redemption = The domain is in its redemption period and will be deleted soon.
+costs-redemption-note = Ask the registrar whether it can be restored and at what cost
+costs-pinned-note = The expiry date was entered manually. The registry has { $date }.
+costs-not-found = The registry has no such domain. Check the spelling.
+costs-not-found-note = Enter the registered domain, without a subdomain
+costs-offline = The registry cannot be reached. It will be tried again later.
+costs-offline-once = The registry cannot be reached.
+costs-offline-note = Last successful lookup: { $time }
+costs-limited = Too many lookups. The next attempt is after { $time }.
+costs-limited-once = Too many lookups. Try again later.
+costs-refused = The registry refuses lookups. Enter the date manually and update it after renewal.
+costs-unreadable = The answer of the registry could not be read. Enter the date manually.
+costs-unsupported = There is no lookup service for this suffix. Enter the date manually and update it after renewal.
+costs-empty = No costs
+costs-empty-note = Record the renewal prices and due dates of hosts and domains to receive notifications before they expire.
+costs-no-match = No matching costs
+costs-all-recorded = All hosts have costs
+costs-read-failed = The vault could not be read. The records were not changed.
+costs-delete = Delete the cost record for “{ $name }”?
+costs-delete-host = The price, due date and notes are deleted and reminders stop. The linked hosts are not affected.
+costs-delete-domain = The price, due date and notes are deleted, and reminders and lookups stop. The domain itself is not affected.
+costs-host-none = Not recorded
+costs-host-shared = { $name } · shared by hosts { $count }
+costs-notice-ahead =
+    { $count ->
+        [one] Due in { $count } day ({ $date })
+       *[other] Due in { $count } days ({ $date })
+    }
+costs-notice-tomorrow = Due tomorrow ({ $date })
+costs-notice-price = { $text }, renewal { $price }
+costs-notice-today = Due today, not renewed yet
+costs-notice-overdue =
+    { $count ->
+        [one] { $count } day overdue, not renewed yet
+       *[other] { $count } days overdue, not renewed yet
+    }
+costs-notice-auto =
+    { $count ->
+        [0] Renews automatically today ({ $date })
+        [one] Renews automatically in { $count } day ({ $date })
+       *[other] Renews automatically in { $count } days ({ $date })
+    }
+costs-notice-auto-price = { $text }, { $price }
+costs-notice-many = Due soon: { $count }
+costs-notice-names = { $names } and others, { $count } in total
+costs-form-host = Add host cost
+costs-form-domains = Add domains
+costs-form-edit = Edit “{ $name }”
+costs-form-renew = Mark “{ $name }” as renewed
+costs-form-add-count = Add { $count }
+costs-form-estimate = Monthly estimate
+costs-form-yearly = { $price } / year
+costs-form-vendor-hint = The registrar by default
+costs-form-lookup-note = A lookup sends the domain to its registry. Some registries are asked without encryption. Automatic lookups can be turned off in Settings · Costs.
+costs-form-manual-note = The registry has { $date }. A date entered manually is no longer updated automatically.
+costs-form-renew-price = Renewal price ({ $currency })
+costs-form-renew-note = Due before: { $date }, cycle: { $cycle }. If the price has changed, edit it here. The new price applies from now on.
+costs-form-no-name = Enter a name
+costs-form-long-name = The name is too long
+costs-form-invalid-amount = Enter a valid amount
+costs-form-large-amount = The amount is too large
+costs-form-precise-amount =
+    { $count ->
+        [0] { $currency } has no decimal places
+       *[other] { $currency } has at most { $count } decimal places
+    }
+costs-form-invalid-every = Must be 1–{ $max }
+costs-form-invalid-date = Enter a valid date, such as 2027-01-01
+costs-form-long-notes = The notes are too long
+costs-form-no-domains = Enter at least one domain
+costs-form-many-domains = At most { $max } domains can be added at once. The rest are not listed
+costs-result-asking = Looking up
+costs-result-waiting = Waiting
+costs-result-not-asked = Not looked up
+costs-result-unpublished = The registry does not publish the expiry date
+costs-result-refused = The registry refuses lookups
+costs-result-unsupported = No lookup service for this suffix
+costs-result-failed = The lookup failed and will be tried again later
+costs-result-unreadable = The answer of the registry could not be read
+costs-result-not-found = The registry has no such domain. Enter the registered domain
+costs-result-recorded = Already recorded, not added again
+costs-result-invalid = Not a valid domain
+currency-cny = Chinese Yuan
+currency-usd = US Dollar
+currency-eur = Euro
+currency-gbp = British Pound
+currency-jpy = Japanese Yen
+currency-hkd = Hong Kong Dollar
+currency-twd = New Taiwan Dollar
+currency-krw = South Korean Won
+currency-sgd = Singapore Dollar
+currency-rub = Russian Ruble
+currency-aud = Australian Dollar
+currency-cad = Canadian Dollar
+currency-nzd = New Zealand Dollar
+currency-chf = Swiss Franc
+currency-sek = Swedish Krona
+currency-nok = Norwegian Krone
+currency-dkk = Danish Krone
+currency-isk = Icelandic Króna
+currency-pln = Polish Zloty
+currency-czk = Czech Koruna
+currency-huf = Hungarian Forint
+currency-ron = Romanian Leu
+currency-uah = Ukrainian Hryvnia
+currency-kzt = Kazakhstani Tenge
+currency-try = Turkish Lira
+currency-ils = Israeli New Shekel
+currency-aed = UAE Dirham
+currency-inr = Indian Rupee
+currency-idr = Indonesian Rupiah
+currency-myr = Malaysian Ringgit
+currency-php = Philippine Peso
+currency-thb = Thai Baht
+currency-vnd = Vietnamese Dong
+currency-brl = Brazilian Real
+currency-mxn = Mexican Peso
+currency-zar = South African Rand
 win-setup-key-mismatch = The host key does not match the connection information, so the connection was stopped. Run the command on that host again and paste the new information.
 win-setup-entry = Add Windows Host…
 win-setup-title = Add Windows Host

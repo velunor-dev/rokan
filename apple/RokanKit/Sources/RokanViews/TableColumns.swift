@@ -1,6 +1,7 @@
 // Shared AppKit table layout and column persistence. Store widths at 100% UI scale. Automatic fitting must
 // preserve priority-zero and explicitly enabled columns without changing the record. Account for AppKit rounding
-// when filling spare space. Rust merges each edit with the latest record.
+// when filling spare space. Rust merges each edit with the latest record. A minimum that rises above the width of its column
+// widens the column and not its cells, so the width goes first.
 //
 // Keep Swift theme state on the header view. NSCell copies its storage bitwise and can over-release Swift values.
 // The cell answers the "show menu" action of VoiceOver for its column and has no controlView then, so it holds its header
@@ -12,7 +13,7 @@ import RokanCore
 import RokanKit
 
 struct LayoutColumn: Equatable {
-    let def: ColumnDef
+    var def: ColumnDef
     var visible: Bool
     var userSet: Bool
     var width: UInt32?
@@ -109,8 +110,10 @@ enum TableLayout {
             (tableColumn.headerCell as? ColumnHeaderCell)?.header = table.headerView
             tableColumn.title = column.id == "actions" ? "" : column.def.title
             tableColumn.headerCell.font = theme.font(.small)
-            tableColumn.minWidth = CGFloat(column.def.minWidth) * scale
+            let least = CGFloat(column.def.minWidth) * scale
+            tableColumn.minWidth = min(tableColumn.minWidth, least)
             if abs(tableColumn.width - column.points(scale)) >= 1 { tableColumn.width = column.points(scale) }
+            tableColumn.minWidth = least
             tableColumn.isHidden = !shown.contains(column.id)
             let indicator = sort?.ascending == true ? "NSAscendingSortIndicator" : "NSDescendingSortIndicator"
             table.setIndicatorImage(sort?.column == column.id ? NSImage(named: indicator) : nil, in: tableColumn)

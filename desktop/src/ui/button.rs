@@ -266,6 +266,13 @@ impl ButtonFace {
         self
     }
 
+    pub(crate) fn trigger(self, t: &Theme) -> base::Button {
+        let button = focus_ring(self.button.control, t);
+        match self.hover {
+            Some((hover, _)) => hover_fill(button, hover, None, t),
+            None => button,
+        }
+    }
     pub(crate) fn initial(mut self) -> Self {
         self.initial = true;
         self

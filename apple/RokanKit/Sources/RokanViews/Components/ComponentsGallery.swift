@@ -220,7 +220,7 @@ public struct ComponentsGallery: View {
             VStack(alignment: .leading, spacing: unit) {
                 NavTabs(choices: [
                     choice("ui-nav-overview"), choice("ui-nav-terminal", "3"), choice("ui-nav-containers"),
-                    choice("ui-nav-manage"), choice("ui-nav-forwards", "2"),
+                    choice("ui-nav-manage"), choice("ui-nav-forwards", "2"), choice("ui-nav-costs", "2"),
                 ], selected: "ui-nav-overview") { _ in }
                 .environment(\.hoveredChoice, "ui-nav-forwards")
                 PanelHeader {

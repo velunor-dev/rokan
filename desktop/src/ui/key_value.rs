@@ -1,5 +1,6 @@
 //! Mirrors KeyValueLine.swift. GPUI's middle ellipsis reserves two thirds for the prefix.
 //! Both builders accept .text_color(t.color(StatusWarn)) on the row to tint only the value.
+//! `key_value_tail` ends the value with a short text of its own colour, both spoken and copied as one line.
 //! container_query has no intrinsic size: give the field row height and cache the middle value's natural width for
 //! auto-sized parents. text_width caches a natural width per text, font and size, in the caller's element state, so
 //! two callers sharing an id re-measure every frame: table cells take ("cell", column index). ui::clipped compares the
@@ -93,6 +94,25 @@ pub fn key_value_line_with_truncation(
     let value = value.into();
     let content = base::SelectableText::new("value", value.clone());
     row(id.into(), title.into(), value, mono, mode, t, content)
+}
+
+pub fn key_value_tail(
+    id: impl Into<SharedString>,
+    title: impl Into<SharedString>,
+    value: impl Into<SharedString>,
+    tail: impl Into<SharedString>,
+    ink: crate::theme::ThemeColorName,
+    t: &Theme,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let tail = tail.into();
+    let lead = format!("{} · ", value.into());
+    let line = SharedString::from(format!("{lead}{tail}"));
+    let colored = gpui_kit::HighlightStyle {
+        color: Some(t.color(ink)),
+        ..Default::default()
+    };
+    let text = base::SelectableText::new("value", line.clone()).highlights([(lead.len()..line.len(), colored)]);
+    row(id.into(), title.into(), line, false, Truncation::Tail, t, text)
 }
 
 fn row(
@@ -247,5 +267,12 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_tail_keeps_its_own_color() {
+        let (theme, drawn) = sprites(|t| key_value_tail("due", "Due", "2027", "8 days", StatusWarn, t));
+        let of = |name| drawn.iter().filter(|(color, _)| *color == theme.color(name)).count();
+        assert_eq!((of(Text), of(StatusWarn)), ("2027 · ".chars().count(), "8 days".len()));
     }
 }

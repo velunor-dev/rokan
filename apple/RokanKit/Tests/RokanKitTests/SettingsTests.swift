@@ -216,7 +216,7 @@ import UniformTypeIdentifiers
                 .environment(stores.sessions).environment(stores.hosts).environment(stores.editor).environment(stores.keys)
                 .environment(stores.importer).environment(stores.prompts)
                 .environment(stores.forwards).environment(stores.commands).environment(stores.files).environment(stores.transfers)
-                .environment(stores.ai).environment(stores.containers).environment(stores.monitor).environment(stores.activity)
+                .environment(stores.ai).environment(stores.containers).environment(stores.monitor).environment(stores.activity).environment(stores.costs)
         )
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false

@@ -1,6 +1,4 @@
 // Forward filters share Rust's selection with the toolbar.
-// Reopening the dock inserts SwiftUI focus items after AppKit built the window's key loop. Rebuild it once
-// when the new sidebar has its final row frames.
 import RokanCore
 import RokanKit
 import SwiftUI
@@ -167,20 +165,5 @@ struct ForwardsSidebar: View {
 
     private func icon(_ name: Icon) -> some View {
         Image(icon: name).resizable().scaledToFit().foregroundStyle(settings.theme.color(.textSecondary)).accessibilityHidden(true)
-    }
-}
-
-private struct SidebarKeyLoop: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView { Probe() }
-    func updateNSView(_ view: NSView, context: Context) {}
-
-    private final class Probe: NSView {
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            guard window != nil else { return }
-            DispatchQueue.main.async { [weak self] in
-                self?.window?.recalculateKeyViewLoop()
-            }
-        }
     }
 }

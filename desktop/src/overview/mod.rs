@@ -25,6 +25,7 @@ use rokan_app::{
     hosts::{HostsContent as Content, HostsSnapshot},
     i18n::{label_args, t},
     icons::Icon as Glyph,
+    layout::DetailSection,
 };
 pub use table::HostsView;
 
@@ -34,16 +35,28 @@ pub fn panel(id: &'static str, store: Entity<Store>, cx: &mut App) -> AnyView {
         "overview-bottom" => bottom::panel(store, cx),
         "host-detail" => {
             let pulses = [ModelId::Tunnels, ModelId::Desktops].map(|model| store.read(cx).pulse(model).clone());
+            let costs = store.read(cx).features.costs.clone();
             cx.new(|cx| {
                 for pulse in &pulses {
                     cx.observe(pulse, |_, _, cx| cx.notify()).detach()
                 }
+                cx.observe(&costs, |_, _, cx| cx.notify()).detach();
                 inspector::Inspector::new(store)
             })
             .into()
         }
         _ => unreachable!(),
     }
+}
+pub(crate) fn detail_defaults(desktop: bool) -> Vec<DetailSection> {
+    let ids = ["desktop", "resources", "system", "costs", "processes", "containers"];
+    ids[!desktop as usize..]
+        .iter()
+        .map(|id| DetailSection {
+            id: (*id).into(),
+            collapsed: *id == "system",
+        })
+        .collect()
 }
 pub(crate) fn arg(key: &str, name: &str, value: String) -> String {
     label_args(key.into(), [(name.into(), value)].into())

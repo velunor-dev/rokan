@@ -97,6 +97,7 @@ import Testing
                  .manageFirewallAbsent, .managePackageVersion: ("management", .management)
             case .manage, .manageRail, .manageCron, .manageCronEdit, .manageLogs, .manageStates, .manageConfirmSSH, .benchConfirm, .benchResult, .benchCompare, .agentStates, .sudoPrompt, .agentUninstall, .manageMac: ("management", .management)
             case _ where ["tunnel-", "topology", "latency-", "windows-", "desktops"].contains(where: page.rawValue.hasPrefix): ("overview", .overview)
+            case _ where page.rawValue.contains("costs"): ("overview", .overview)
             case _ where page.rawValue.hasPrefix("manage-plugins") || page.rawValue.hasPrefix("route-"): ("management", .management)
             #endif
             default: ("showcase", .showcase)

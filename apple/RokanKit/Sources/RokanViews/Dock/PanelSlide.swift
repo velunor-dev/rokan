@@ -112,7 +112,7 @@ struct SlidingPanel<Content: View>: View {
                 if slide.turn == turn { slide.running = nil }
             }
         }
-        .trackingTransition(target.stage)
+        .trackingTransition(slide.shown?.stage)
     }
 }
 

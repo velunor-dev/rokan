@@ -9,6 +9,7 @@ pub mod boot;
 pub mod bridge;
 pub mod cloud;
 pub mod containers;
+pub mod costs;
 pub mod dock;
 pub mod editor;
 pub mod files;

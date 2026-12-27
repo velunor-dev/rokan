@@ -460,7 +460,7 @@ import Testing
             .environment(model.settings).environment(window).environment(model).environment(stores.sessions).environment(stores.prompts)
             .environment(stores.hosts).environment(stores.editor).environment(stores.importer).environment(stores.keys)
             .environment(stores.forwards).environment(stores.commands).environment(stores.files).environment(stores.transfers)
-            .environment(stores.ai).environment(stores.containers).environment(stores.monitor).environment(stores.processes).environment(stores.activity)
+            .environment(stores.ai).environment(stores.containers).environment(stores.monitor).environment(stores.processes).environment(stores.activity).environment(stores.costs)
             .environment(\.updates, updates).environment(\._accessibilityReduceMotion, false)
         let hosting = NSHostingView(rootView: AnyView(shell))
         hosting.sizingOptions = []
@@ -484,7 +484,7 @@ import Testing
     func panels(_ page: AppPage) -> [Panel] {
         Panels.list(
             page: page, activity: stores.activity, hosts: stores.hosts, forwards: stores.forwards, transfers: stores.transfers,
-            commands: stores.commands, files: stores.files, samples: []
+            commands: stores.commands, files: stores.files, samples: [], costs: stores.costs
         )
     }
 

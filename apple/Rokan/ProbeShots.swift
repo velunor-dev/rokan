@@ -344,6 +344,31 @@ enum ShotPage: String, CaseIterable {
     case topologyEmpty = "topology-empty"
     case topologyMany = "topology-many"
     case topologyHost = "topology-host"
+    case costs
+    case costsUnrecorded = "costs-unrecorded"
+    case costsAdd = "costs-add"
+    case costsFormHost = "costs-form-host"
+    case costsFormUsage = "costs-form-usage"
+    case costsFormCustom = "costs-form-custom"
+    case costsFormRenew = "costs-form-renew"
+    case costsFormDomain = "costs-form-domain"
+    case costsFormDelete = "costs-form-delete"
+    case costsCalendar = "costs-calendar"
+    case costsCalendarRenew = "costs-calendar-renew"
+    case costsHostsMenu = "costs-hosts-menu"
+    case costsEmpty = "costs-empty"
+    case costsFailed = "costs-failed"
+    case costsManual = "costs-manual"
+    case costsOffline = "costs-offline"
+    case costsUnpublished = "costs-unpublished"
+    case costsMissing = "costs-missing"
+    case costsGrace = "costs-grace"
+    case costsRedemption = "costs-redemption"
+    case costsPinned = "costs-pinned"
+    case costsNarrow = "costs-narrow"
+    case overviewCosts = "overview-costs"
+    case overviewCostsNone = "overview-costs-none"
+    case settingsCosts = "settings-costs"
     case windowsSetup = "windows-setup"
     case windowsSetupEntry = "windows-setup-entry"
     case windowsSetupFilled = "windows-setup-filled"
@@ -391,7 +416,8 @@ enum ShotPage: String, CaseIterable {
              .latencyMatrix, .latencyMatrixCell, .latencyMatrixEmpty, .latencyMatrixMany, .latencyMatrixNarrow,
              .latencyMutual, .latencyMutualSkipped, .latencyMutualMenu, .latencyWidget, .latencyWidgetTarget,
              .latencyWidgetMenu: "overview"
-        case _ where rawValue.hasPrefix("tunnel-") || rawValue.hasPrefix("topology") || rawValue.hasPrefix("windows-") || rawValue.hasPrefix("desktops"): "overview"
+        case _ where rawValue.hasPrefix("tunnel-") || rawValue.hasPrefix("topology") || rawValue.contains("costs")
+            || rawValue.hasPrefix("windows-") || rawValue.hasPrefix("desktops"): "overview"
         case .managePlugins, .managePluginsEmpty, .managePluginsTabs, .managePluginsPage,
              .managePluginsRedis, .managePluginsStopped, .managePluginsDelete, .managePluginsMemory,
              .managePluginsAccess, .managePluginsFieldError, .managePluginsRefusedForm, .managePluginsConfirm,
@@ -471,7 +497,7 @@ extension Probe {
         }
         let narrow = page.rawValue.hasPrefix("manage-plugins-narrow") || ["manage-plugins-tabs", "route-narrow", "tunnel-form-states-narrow"].contains(page.rawValue)
         let design = narrow ? NSSize(width: 960, height: 600) :
-            ["overview-narrow", "update-narrow", "latency-matrix-narrow", "desktops-narrow"].contains(page.rawValue) ? NSSize(width: 1024, height: 640) : MainWindowController.designSize
+            ["overview-narrow", "update-narrow", "latency-matrix-narrow", "costs-narrow", "desktops-narrow"].contains(page.rawValue) ? NSSize(width: 1024, height: 640) : MainWindowController.designSize
         let room = window.contentRect(forFrameRect: display.visibleFrame).size
         let scale = CGFloat(model.settings.theme.metrics.scale)
         let layout = NSSize(width: design.width * scale, height: design.height * scale)
@@ -549,6 +575,11 @@ extension Probe {
             await prepareTunnels(page, window: window)
         case .topology, .topologyFaults, .topologyEmpty, .topologyMany, .topologyHost:
             await prepareTopology(page, window: window)
+        case .costs, .costsUnrecorded, .costsAdd, .costsFormHost, .costsFormUsage, .costsFormCustom, .costsFormRenew,
+             .costsFormDomain, .costsFormDelete, .costsCalendar, .costsCalendarRenew, .costsHostsMenu, .costsEmpty, .costsFailed,
+             .costsManual, .costsOffline, .costsUnpublished, .costsMissing, .costsGrace, .costsRedemption, .costsPinned,
+             .costsNarrow, .overviewCosts, .overviewCostsNone, .settingsCosts:
+            await prepareCosts(page, window: window)
         case .windowsSetup, .windowsSetupEntry, .windowsSetupFilled, .windowsSetupAny, .windowsSetupIncomplete, .windowsSetupUnreachable,
              .windowsSetupMismatch, .windowsSetupBusy:
             try await prepareWindowsSetup(page, window: window)
@@ -1670,6 +1701,121 @@ extension Probe {
         }
     }
 
+    private func prepareCosts(_ page: ShotPage, window: NSWindow) async {
+        let (costs, hosts, sessions) = (stores.costs, stores.hosts, stores.sessions)
+        _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+        let states: [ShotPage] = [.costsManual, .costsOffline, .costsUnpublished, .costsMissing, .costsGrace, .costsRedemption, .costsPinned]
+        let state = states.firstIndex(of: page)
+        let scene: MockCostScene = switch page {
+        case .costsAdd: .adding
+        case .costsEmpty: .empty
+        case .costsFailed: .failed
+        default: state == nil ? .board : .states
+        }
+        guard await app.mockLatency(scene: .boards), await app.mockCosts(scene: scene) else { Self.fail("mockCosts failed") }
+        func cost(_ index: Int) -> String { "5c080000-0000-4000-8000-" + String(format: "%012x", index) }
+        func press(_ id: String, in root: NSObject? = nil) async {
+            let element = await Self.until(id) { Self.element(id, in: root ?? window) }
+            _ = element.perform(NSSelectorFromString("accessibilityPerformPress"))
+        }
+        func host(_ name: String) async -> String {
+            await Self.until(name) { hosts.commandTargets().first { $0.name == name }?.id }
+        }
+        func edit(_ changes: CostFormChange...) {
+            for change in changes { costs.update { $0.editForm(change: change) } }
+        }
+        func form(_ start: CostFormStart) async -> NSWindow {
+            costs.update { $0.openForm(start: start) }
+            return await Self.until("the form") { window.attachedSheet }
+        }
+        let connected = page == .overviewCostsNone ? ["nas-home"] : ["prod-web-01", "prod-web-02", "prod-db-01"]
+        for name in connected {
+            let id = await host(name)
+            sessions.connect(connection: id)
+            _ = await Self.until("\(name) online", seconds: 12) { hosts.commandTargets().contains { $0.id == id && $0.connected } ? true : nil }
+        }
+
+        switch page {
+        case .settingsCosts:
+            controller.state.settingsCategory = .costs
+            model.page = .settings
+            _ = await Self.until("the settings of the costs") { Self.element("settings-cost-currency", in: window) }
+            return
+        case .overviewCosts, .overviewCostsNone:
+            model.page = .overview
+            guard case .success = await model.settings.editColumns(
+                table: "hosts", defs: hosts.snapshot.columns, edit: .visible(id: "expires", on: true)
+            ) else { Self.fail("the column stayed hidden") }
+            hosts.selected = hosts.hosts.row(id: await host(connected[0]))
+            _ = await Self.until("the costs of the host") {
+                page == .overviewCosts ? Self.element("host-detail-cost-\(cost(2))-0", in: window) : Self.element("host-detail-cost-add", in: window)
+            }
+            return
+        default: model.page = .costs
+        }
+        _ = await Self.until("the costs") { costs.snapshot.loaded || page == .costsFailed && costs.snapshot.error != nil ? true : nil }
+
+        switch page {
+        case .costs, .costsNarrow:
+            costs.update { $0.select(id: cost(page == .costs ? 2 : 6)) }
+            _ = await Self.until("the detail") { costs.snapshot.detail }
+        case .costsUnrecorded:
+            costs.update { $0.show(scope: .unrecorded) }
+            let first = await Self.until("the hosts without a record") { costs.snapshot.unrecorded.first?.connection }
+            _ = await Self.until("their rows") { Self.element("cost-add-\(first)", in: window) }
+        case .costsAdd:
+            _ = await form(.domains)
+            let answered = ["example.net", "example.app", "example.cn", "example.de", "shop.example.net"]
+            edit(.domains(text: answered.joined(separator: "\n")), .left(field: .domains))
+            _ = await Self.until("the answers", seconds: 12) { costs.form?.results.last?.removable == true ? true : nil }
+            edit(.domains(text: (answered.dropLast() + ["example.io", answered[4]]).joined(separator: "\n")), .left(field: .domains),
+                 .amount(text: "12.18"), .currency(code: "USD"), .left(field: .amount))
+            _ = await Self.until("the silent registry") { costs.form?.results.contains(where: \.busy) == true ? true : nil }
+        case .costsFormHost, .costsHostsMenu:
+            let sheet = await form(.host(connection: nil))
+            for name in connected.prefix(page == .costsFormHost ? 3 : 2) { edit(.host(connection: await host(name), on: true)) }
+            if page == .costsHostsMenu {
+                await press("cost-hosts", in: sheet)
+                let last = await host("test-api-01")
+                _ = await Self.until("the menu of the hosts") { Self.element("cost-host-\(last)", in: sheet) }
+            } else {
+                edit(.vendor(text: "Hetzner"), .amount(text: "38.70"), .currency(code: "EUR"), .cycle(cycle: .month), .due(text: "2027-01-01"),
+                     .autoRenew(on: true))
+            }
+        case .costsFormUsage:
+            _ = await form(.host(connection: nil))
+            edit(.name(text: "render-gpu"), .vendor(text: "AWS"), .cycle(cycle: .usage), .amount(text: "30.00"), .currency(code: "USD"))
+        case .costsFormCustom, .costsCalendar:
+            let sheet = await form(.host(connection: nil))
+            edit(.name(text: "hk-backup"), .vendor(text: "Vultr"), .amount(text: "65.00"), .currency(code: "USD"), .due(text: "2028-02-10"))
+            if page == .costsCalendar {
+                await press("cost-due-calendar", in: sheet)
+                _ = await Self.until("the calendar") { Self.element("cost-due-month", in: sheet) }
+            } else {
+                edit(.cycle(cycle: .custom), .every(text: "18"), .unit(unit: .month))
+            }
+        case .costsFormRenew, .costsCalendarRenew:
+            let sheet = await form(.renew(id: cost(1)))
+            if page == .costsCalendarRenew {
+                await press("cost-due-calendar", in: sheet)
+                _ = await Self.until("the calendar") { Self.element("cost-due-month", in: sheet) }
+            }
+        case .costsFormDomain:
+            _ = await form(.edit(id: cost(7)))
+            edit(.source(source: .manual), .due(text: "2027-06-30"))
+        case .costsFormDelete:
+            costs.update { $0.select(id: cost(2)) }
+            await press("cost-detail-more")
+            await press("cost-delete")
+            _ = await Self.until("the confirmation") { window.attachedSheet }
+        case .costsEmpty, .costsFailed:
+            _ = await Self.until("the message") { Self.element(page.rawValue, in: window) }
+        default:
+            costs.update { $0.select(id: cost(state!)) }
+            _ = await Self.until("the detail") { Self.element("cost-detail-name", in: window) }
+        }
+    }
+
     private func prepareTopology(_ page: ShotPage, window: NSWindow) async {
         let (tunnels, hosts) = (model.tunnels, stores.hosts)
         let scene: MockTunnelScene = switch page {
@@ -2679,6 +2825,7 @@ extension Probe {
             if element.responds(to: NSSelectorFromString("accessibilityChildren")) {
                 stack += element.value(forKey: "accessibilityChildren") as? [NSObject] ?? []
             }
+            stack += (element as? NSWindow)?.childWindows ?? []
         }
         return nil
     }
@@ -2736,6 +2883,10 @@ extension Probe {
                 backing.draw(cached(tip), in: content.convert(window.convertFromScreen(sheet.convertToScreen(tip.convert(tip.bounds, to: nil))), from: nil))
             }
             #endif
+            for child in sheet.childWindows ?? [] where child !== toast {
+                guard let view = child.contentView else { continue }
+                backing.draw(cached(view), in: content.convert(window.convertFromScreen(child.frame), from: nil))
+            }
             if let editor { checks.append(rect.insetBy(dx: editor, dy: editor)) }
             nextSheet = sheet.attachedSheet
         }

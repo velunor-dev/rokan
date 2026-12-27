@@ -197,7 +197,7 @@ import Testing
         _ = try await s.element("forward-host-\(host)", in: sheet)
         try await s.until { !(sheet.firstResponder is NSTextView) }
         try await s.frames(2, in: sheet)
-        key("\r", keyCode: 36, in: sheet)
+        key("\r", keyCode: 36, in: sheet.childWindows?.first ?? sheet)
         try await s.until { AX.find("forward-host-\(host)", in: sheet) == nil }
         await drain()
         #expect(s.window.attachedSheet === sheet)

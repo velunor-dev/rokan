@@ -1,3 +1,4 @@
+use crate::costs::CostText;
 use crate::settings::SortState;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -180,6 +181,7 @@ pub struct HostRow {
     pub jump: String,
     pub status: HostStatus,
     pub status_text: String,
+    pub expires: Option<CostText>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

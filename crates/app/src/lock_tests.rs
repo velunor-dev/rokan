@@ -102,7 +102,10 @@ async fn a_password_vault_starts_locked() {
     settle(&app).await;
     let lock = app.state().lock;
     assert!(!lock.locked && !lock.unlocking && lock.error.is_none());
-    assert_eq!(mock.calls()[before..], [method::DERIVE_ROOT, method::INSTALL_ROOT, method::QUICK_COMMANDS]);
+    assert_eq!(
+        mock.calls()[before..],
+        [method::DERIVE_ROOT, method::INSTALL_ROOT, method::QUICK_COMMANDS, method::COSTS]
+    );
     assert!(mock.calls().iter().all(|call| !call.contains(TEST_PASSWORD)));
     assert_eq!(calls(&mock, method::COMMANDS), 0);
     for generation in 1..=2 {

@@ -132,6 +132,7 @@ pub struct Shell {
     manage: Entity<DockArea>,
     forwards: Entity<DockArea>,
     ai: Entity<DockArea>,
+    costs: Entity<DockArea>,
     pub(crate) underlays: Vec<AnyView>,
     pub(crate) leaving: Vec<gpui_kit::EntityId>,
     pub(crate) sheet: Option<AnyView>,
@@ -173,21 +174,13 @@ impl Shell {
             ]
             .map(|(key, context)| gpui_kit::KeyBinding::new(key, gpui_kit::NoAction, Some(context))),
         );
-        {
-            use gpui_kit::{
-                Action as _,
-                base::input::{Enter, IndentInline, OutdentInline},
-            };
-            cx.bind_keys(
-                [("tab", IndentInline.name()), ("shift-tab", OutdentInline.name())]
-                    .map(|(key, action)| gpui_kit::KeyBinding::new(key, gpui_kit::Unbind(action.into()), Some("CommandBar > Input"))),
-            );
-            cx.bind_keys([gpui_kit::KeyBinding::new(
-                "alt-enter",
-                Enter { secondary: false, shift: true },
-                Some("CommandBar > Input"),
-            )]);
-        }
+        ui::leave_on_tab("CommandBar > Input", cx);
+        ui::leave_on_tab("TextArea > Input", cx);
+        cx.bind_keys([gpui_kit::KeyBinding::new(
+            "alt-enter",
+            base::input::Enter { secondary: false, shift: true },
+            Some("CommandBar > Input"),
+        )]);
         cx.bind_keys(["enter", "shift-enter", "escape"].map(|key| gpui_kit::KeyBinding::new(key, gpui_kit::NoAction, Some("TerminalSearch > Input"))));
         #[cfg(windows)]
         {
@@ -241,6 +234,7 @@ impl Shell {
         let manage = area(AppPage::Manage, "manage", manage_page, cx);
         let forwards = area(AppPage::Forwards, "forwards", crate::forwards::page(store.clone(), cx), cx);
         let ai = area(AppPage::Ai, "ai", crate::ai::page(store.clone(), cx), cx);
+        let costs = area(AppPage::Costs, "costs", crate::costs::page(store.clone(), cx), cx);
 
         crate::manage::sheets::observe(&store, window, cx);
         hosts.update(cx, |view, _| view.dock = Some(overview.downgrade()));
@@ -334,6 +328,7 @@ impl Shell {
             manage,
             forwards,
             ai,
+            costs,
             underlays: vec![],
             leaving: vec![],
             sheet: None,
@@ -570,6 +565,7 @@ impl Shell {
             AppPage::Manage => Some(&self.manage),
             AppPage::Forwards => Some(&self.forwards),
             AppPage::Ai => Some(&self.ai),
+            AppPage::Costs => Some(&self.costs),
             _ => None,
         }
     }
@@ -1176,7 +1172,14 @@ pub(crate) mod tests {
         shutdown(&store, cx);
     }
 
-    const NEW_PAGES: [AppPage; 5] = [AppPage::Transfers, AppPage::Containers, AppPage::Manage, AppPage::Forwards, AppPage::Ai];
+    const NEW_PAGES: [AppPage; 6] = [
+        AppPage::Transfers,
+        AppPage::Containers,
+        AppPage::Manage,
+        AppPage::Forwards,
+        AppPage::Ai,
+        AppPage::Costs,
+    ];
     #[gpui_kit::test]
     fn pages_route_and_refocus(cx: &mut TestAppContext) {
         let (store, shell, cx) = open(cx, POPULATED);
@@ -1258,6 +1261,7 @@ pub(crate) mod tests {
             AppPage::Manage,
             AppPage::Forwards,
             AppPage::Ai,
+            AppPage::Costs,
             AppPage::Settings,
         ] {
             shell.update_in(cx, |s, w, cx| s.show(Some(page), w, cx));
@@ -1267,12 +1271,19 @@ pub(crate) mod tests {
     }
 
     #[gpui_kit::test]
-    fn nav_lists_five_pages_and_overflows(cx: &mut TestAppContext) {
+    fn nav_lists_six_pages_and_overflows(cx: &mut TestAppContext) {
         use gpui_kit::test::TestWindowExt as _;
         let (store, shell, cx) = live(cx);
-        for (i, page) in [AppPage::Overview, AppPage::Terminal, AppPage::Containers, AppPage::Manage, AppPage::Forwards]
-            .into_iter()
-            .enumerate()
+        for (i, page) in [
+            AppPage::Overview,
+            AppPage::Terminal,
+            AppPage::Containers,
+            AppPage::Manage,
+            AppPage::Forwards,
+            AppPage::Costs,
+        ]
+        .into_iter()
+        .enumerate()
         {
             let pt = cx.update(|w, _| {
                 if page == AppPage::Manage {
@@ -1285,8 +1296,8 @@ pub(crate) mod tests {
             draw(cx);
             assert_eq!(shell.read_with(cx, |s, _| s.page), page);
         }
-        assert!(cx.debug_bounds("nav-badge-4").is_some());
-        assert!(cx.update(|w, _| w.try_find(("nav", 5usize)).is_none()));
+        assert!(cx.debug_bounds("nav-badge-4").is_some() && cx.debug_bounds("nav-badge-5").is_some());
+        assert!(cx.update(|w, _| w.try_find(("nav", 6usize)).is_none()));
         cx.update(|w, _| w.activate_window());
         cx.simulate_resize(size(px(800.), px(640.)));
         crate::shot::finish_frames(cx);
@@ -1300,12 +1311,19 @@ pub(crate) mod tests {
         shell.update_in(cx, |s, w, cx| s.show(Some(AppPage::Ai), w, cx));
         crate::shot::finish_frames(cx);
         assert!(cx.debug_bounds("nav-more-selected").is_none() && cx.debug_bounds("selection-slide").is_none());
-        shell.update_in(cx, |s, w, cx| s.show(Some(AppPage::Forwards), w, cx));
+        shell.update_in(cx, |s, w, cx| s.show(Some(AppPage::Costs), w, cx));
         crate::shot::finish_frames(cx);
         assert_eq!(cx.debug_bounds("nav-more-selected"), Some(more));
         shell.update_in(cx, |s, w, cx| s.show(Some(AppPage::Overview), w, cx));
         draw(cx);
         assert_eq!(cx.debug_bounds("selection-slide"), Some(more));
+        cx.simulate_accessibility_activation();
+        click(cx, "nav-more");
+        crate::shot::finish_frames(cx);
+        let todo = store.read_with(cx, |s, cx| s.features.costs.read(cx).snapshot.todo);
+        let count = rokan_app::i18n::label_count("ui-costs-todo-count".into(), todo);
+        let name = format!("{} {count}", rokan_app::i18n::t("ui-nav-costs"));
+        cx.update(|w, _| crate::ui::aria(w, &name));
         shutdown(&store, cx);
     }
 

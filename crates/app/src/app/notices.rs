@@ -2,8 +2,10 @@
 //! click withdraws the last completed batch. A language change does not change identity.
 //! The main actor submits synchronously and rechecks delivery after authorization. Clearing
 //! wanted deliveries must not reset the source cursors or unlock would replay hidden text.
+//! Asking for the route of the notice of costs also shows on their page what it is about.
 
 use super::{App, AppPage};
+use crate::costs;
 use crate::i18n::{self, Arg};
 use crate::layout::{Dock, LayoutEdit, PanelSlot};
 use crate::monitor::monitor_sections;
@@ -20,6 +22,7 @@ pub enum NoticeRoute {
     Transfer,
     Batch,
     Certificates { connection: String },
+    Cost,
     Monitor,
 }
 const CLOUD: &str = "rokan-cloud-backup";
@@ -42,6 +45,7 @@ pub enum NoticeSource {
     Transfer,
     Cert,
     Monitor,
+    Cost,
     Batch,
 }
 
@@ -150,6 +154,7 @@ impl App {
                     .into_iter()
                     .map(|a| SystemNotice::alert(a.id, a.serial, a.title, a.body)),
             ),
+            NoticeSource::Cost => notices.diff(source, self.costs.notice(i18n::current_tag()).into_iter()),
             NoticeSource::Transfer => notices.diff(
                 source,
                 self.transfers
@@ -248,6 +253,10 @@ impl App {
                 .into_iter()
                 .find(|a| a.id == id)
                 .map_or(NoticeRoute::Raise, |a| NoticeRoute::Certificates { connection: a.connection });
+        }
+        if id == costs::NOTICE {
+            self.costs.show_notice();
+            return NoticeRoute::Cost;
         }
         if id == BATCH { NoticeRoute::Batch } else { NoticeRoute::Monitor }
     }

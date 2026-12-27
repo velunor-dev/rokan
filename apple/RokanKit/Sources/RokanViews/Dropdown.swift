@@ -8,7 +8,8 @@
 // focus to its trigger only on Escape: an outside click or the window losing key dismisses it where focus is.
 //
 // A popover keeps the focus behind its content, or every button in it would draw the ring of its focused parent. It is
-// cut at the room beside its button, so content that can be higher reads popoverRoom and scrolls.
+// cut at the room beside its button, so content that can be higher reads popoverRoom and scrolls. What is higher than the
+// room in a sheet opens in a window of its own (DropdownWindow).
 //
 // A code stands in its own monospaced column before the title. With detailed, the field shows it and the detail as well.
 //
@@ -48,7 +49,16 @@ extension EnvironmentValues {
 
 extension View {
     func dropdownHost() -> some View {
-        background { MenuAnchor() }
+        modifier(DropdownHost())
+    }
+}
+
+private struct DropdownHost: ViewModifier {
+    @State private var place = DropdownPlace()
+    @Environment(SettingsStore.self) private var settings
+
+    func body(content: Content) -> some View {
+        content.background { MenuAnchor(place: place) }
         .background { TooltipMotion().accessibilityHidden(true) }
         .overlayPreferenceValue(DropdownKey.self) { request in
             PopupHost(presented: request != nil) {
@@ -56,7 +66,9 @@ extension View {
                     if let request {
                         let anchor = proxy[request.anchor]
                         let rect = request.point.map { CGRect(x: anchor.minX + $0.x, y: anchor.minY + $0.y, width: 0, height: 0) } ?? anchor
-                        DropdownLayer(request: request, button: rect, bounds: proxy.size)
+                        let room = max(proxy.size.height - rect.maxY, rect.minY) - settings.theme.spacing(0)
+                        DropdownPresenter(request: request, button: rect, bounds: proxy.size,
+                                          outside: place.inSheet && request.height(settings.theme) > room)
                     }
                 }
             }
@@ -245,7 +257,7 @@ struct DropdownSurface: ViewModifier {
 
 private enum ListEnd { case top, bottom }
 
-private struct DropdownLayer: View {
+struct DropdownLayer: View {
     let request: DropdownRequest
     let button: CGRect
     let bounds: CGSize

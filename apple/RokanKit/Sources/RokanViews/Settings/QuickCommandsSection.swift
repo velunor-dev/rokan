@@ -11,7 +11,6 @@ struct QuickCommandsSection: View {
     @State private var error: String?
     @State private var busy = false
     @State private var hovering: String?
-    @FocusState private var focused: Bool
     private var theme: Theme { settings.theme }
 
     var body: some View {
@@ -143,20 +142,7 @@ struct QuickCommandsSection: View {
                     .frame(width: CGFloat(theme.metrics.h44) * 5, alignment: .leading)
                 }
                 Text(L("ui-quick-command"))
-                TextEditor(text: item.command)
-                    .font(Font(theme.font(.mono))).scrollContentBackground(.hidden)
-                    .frame(height: CGFloat(theme.metrics.h32) * 2)
-                    .focused($focused)
-                    .padding(theme.spacing(1))
-                    .background(theme.color(.field), in: RoundedRectangle(cornerRadius: CGFloat(theme.metrics.radius)))
-                    .overlay {
-                        if invalid {
-                            RoundedRectangle(cornerRadius: CGFloat(theme.metrics.radius))
-                                .strokeBorder(theme.color(.statusAlert), lineWidth: CGFloat(theme.metrics.separator))
-                        }
-                    }
-                    .focusRing(focused, theme: theme, radius: CGFloat(theme.metrics.radius))
-                    .accessibilityLabel(L("ui-quick-command")).accessibilityIdentifier("quick-command")
+                TextArea(label: L("ui-quick-command"), text: item.command, identifier: "quick-command", lines: 3, mono: true, invalid: invalid)
                 if invalid { ErrorText(text: L("ui-quick-command-required")) }
                 Text(L("ui-quick-click"))
                 SegControl(labelID: "ui-quick-click", choices: [

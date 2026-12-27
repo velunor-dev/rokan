@@ -21,6 +21,7 @@ import RokanCore
         }
         bridge.on(.certAlerts) { update(.cert) }
         bridge.on(.monitor) { update(.monitor) }
+        bridge.on(.costs) { update(.cost) }
     }
 
     public func update(_ source: NoticeSource, shown: Bool = false) {

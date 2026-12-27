@@ -83,6 +83,7 @@ pub enum CountField {
     Keys,
     Secrets,
     Commands,
+    Costs,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -105,6 +106,7 @@ impl RestorePreview {
                 (Keys, c.keys, backup.keys),
                 (Secrets, c.secrets, backup.secrets),
                 (Commands, c.commands, backup.commands),
+                (Costs, c.costs, backup.costs),
             ] {
                 if a != b {
                     changed.push(field);

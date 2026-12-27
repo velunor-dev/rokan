@@ -1,4 +1,6 @@
 // SwiftUI filter rows, section titles and wrapping chips. See SidebarCells for the virtualized host sidebar.
+// Reopening the dock inserts SwiftUI focus items after AppKit built the window's key loop. SidebarKeyLoop rebuilds it once
+// when the new sidebar has its final row frames.
 import RokanKit
 import SwiftUI
 
@@ -18,7 +20,9 @@ struct SidebarItem<Leading: View>: View {
         let theme = settings.theme
         Button(action: action) {
             HStack(spacing: theme.spacing(1)) {
-                leading().frame(width: CGFloat(theme.metrics.iconSmall), height: CGFloat(theme.metrics.iconSmall))
+                if Leading.self != EmptyView.self {
+                    leading().frame(width: CGFloat(theme.metrics.iconSmall), height: CGFloat(theme.metrics.iconSmall))
+                }
                 Text(title)
                     .font(Font(theme.font(.body, weight: selected ? .medium : .regular)))
                     .foregroundStyle(theme.color(selected ? .textEmphasis : .text))
@@ -55,14 +59,14 @@ struct SidebarItem<Leading: View>: View {
 }
 
 struct SectionTitle<Trailing: View>: View {
-    let titleID: String
+    let title: String
     @ViewBuilder var trailing: () -> Trailing
     @Environment(SettingsStore.self) private var settings
 
     var body: some View {
         let theme = settings.theme
         HStack(spacing: theme.spacing(1)) {
-            Text(L(titleID))
+            Text(title)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
             trailing()
@@ -76,7 +80,11 @@ struct SectionTitle<Trailing: View>: View {
 
 extension SectionTitle where Trailing == EmptyView {
     init(titleID: String) {
-        self.init(titleID: titleID) { EmptyView() }
+        self.init(title: L(titleID))
+    }
+
+    init(title: String) {
+        self.init(title: title) { EmptyView() }
     }
 }
 
@@ -150,5 +158,20 @@ struct Flow: Layout {
             line = max(line, size.height)
         }
         return (points, widest, y + line)
+    }
+}
+
+struct SidebarKeyLoop: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { Probe() }
+    func updateNSView(_ view: NSView, context: Context) {}
+
+    private final class Probe: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard window != nil else { return }
+            DispatchQueue.main.async { [weak self] in
+                self?.window?.recalculateKeyViewLoop()
+            }
+        }
     }
 }

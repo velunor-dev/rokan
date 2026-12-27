@@ -12,14 +12,17 @@
 //! created here. All missing steps run in one transaction, which cannot turn foreign keys off.
 //! Steps are not undone, and never edited once released: an older app refuses the database and its
 //! backups. A new column also changes the content fingerprint of the rows it is added to, so a
-//! computer that has some uploads one more cloud backup.
+//! computer that has some uploads one more cloud backup. A new table does the same everywhere.
 //!
 //! A read-only key never operates a desktop, since typing can open a terminal.
 
 pub(super) const VERSION: i64 = 1 + STEPS.len() as i64;
 
-pub(super) const STEPS: &[&str] = &["ALTER TABLE access_keys ADD COLUMN desktop TEXT NOT NULL DEFAULT 'none'
-    CHECK (desktop IN ('none', 'view') OR desktop = 'control' AND tier = 'full');"];
+pub(super) const STEPS: &[&str] = &[
+    "ALTER TABLE access_keys ADD COLUMN desktop TEXT NOT NULL DEFAULT 'none'
+    CHECK (desktop IN ('none', 'view') OR desktop = 'control' AND tier = 'full');",
+    "CREATE TABLE costs (id TEXT PRIMARY KEY, entry BLOB NOT NULL, updated_at INTEGER NOT NULL);",
+];
 
 pub(super) const TABLES: &str = "
 CREATE TABLE meta (

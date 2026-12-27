@@ -14,7 +14,7 @@ import SwiftUI
     static func list(
         page: AppPage, activity: ActivityStore, hosts: HostsStore, forwards: ForwardsStore, transfers: TransfersStore, commands: CommandsStore,
         files: FilesStore, samples: [Panel], containers: ContainersStore? = nil, manage: ManageStore? = nil, ai: AiStore? = nil,
-        tunnels: TunnelStore? = nil
+        tunnels: TunnelStore? = nil, costs: CostsStore? = nil
     ) -> [Panel] {
         switch page {
         case .overview:
@@ -125,6 +125,16 @@ import SwiftUI
                 AnyView(AiInspector())
             }
             return [sidebar, log, detail]
+        case .costs:
+            let filter = Panel(
+                id: "costs-filter", title: L("ui-panel-filter"), icon: .funnelSimple, dock: .leading,
+                summary: costs.map { labelCount(id: "ui-costs-todo-count", n: $0.snapshot.todo) }, header: true
+            ) { AnyView(CostsSidebar()) }
+            guard let name = costs?.snapshot.detail?.name else { return [filter] }
+            let detail = Panel(
+                id: "cost-detail", title: L("ui-forwards-detail"), icon: .info, dock: .trailing, summary: name, header: true
+            ) { AnyView(CostDetailPanel()) }
+            return [filter, detail]
         case .settings: return []
         }
     }

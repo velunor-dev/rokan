@@ -42,7 +42,8 @@ use crate::datadir::{DB_FILE, DataDir, TempDb};
 use crate::keys::KeyInfo;
 use crate::vault::envelope::{Aad, EnvelopeError, FORMAT_VERSION, open, seal};
 use crate::vault::secrets::{
-    FIELD_INFO, FIELD_LINE, FIELD_PATH, FIELD_PRIVATE, RECORD_BENCH, RECORD_CLOUD, RECORD_COMMAND, RECORD_HOST_INFO, RECORD_KEY, RECORD_RECENT_PATH,
+    FIELD_ENTRY, FIELD_INFO, FIELD_LINE, FIELD_PATH, FIELD_PRIVATE, RECORD_BENCH, RECORD_CLOUD, RECORD_COMMAND, RECORD_COST, RECORD_HOST_INFO, RECORD_KEY,
+    RECORD_RECENT_PATH,
 };
 
 #[derive(Debug, PartialEq, Eq)]
@@ -74,12 +75,14 @@ pub(crate) fn check_sealed(store: &Store, vault_id: Uuid, key: &[u8; 32]) -> Res
 
 fn walk_sealed(conn: &Connection, vault_id: Uuid, from: &[u8; 32], to: Option<&[u8; 32]>) -> Result<(), StoreError> {
     let command_aad = format!("'{RECORD_COMMAND}', id, '{FIELD_LINE}'");
+    let cost_aad = format!("'{RECORD_COST}', id, '{FIELD_ENTRY}'");
     let bench_aad = format!("'{RECORD_BENCH}', connection || ':' || id || ':' || at || ':' || version, '{FIELD_INFO}'");
     let host_aad = format!("'{RECORD_HOST_INFO}', connection, '{FIELD_INFO}'");
     let recent_aad = format!("'{RECORD_RECENT_PATH}', id, '{FIELD_PATH}'");
     for (table, column, location, droppable) in [
         ("secrets", "blob", "record_type, record_id, field", false),
         ("commands", "line", command_aad.as_str(), false),
+        ("costs", "entry", cost_aad.as_str(), false),
         ("bench_results", "sealed", bench_aad.as_str(), false),
         ("host_info", "sealed", host_aad.as_str(), true),
         ("recent_paths", "path", recent_aad.as_str(), true),
@@ -316,7 +319,8 @@ impl Store {
                  OR EXISTS (SELECT 1 FROM forwards) OR EXISTS (SELECT 1 FROM keys)
                  OR EXISTS (SELECT 1 FROM secrets WHERE record_type!=?1) OR EXISTS (SELECT 1 FROM trusted_host_keys)
                  OR EXISTS (SELECT 1 FROM commands) OR EXISTS (SELECT 1 FROM access_keys) OR EXISTS (SELECT 1 FROM tool_calls)
-                 OR EXISTS (SELECT 1 FROM platform_secrets) OR EXISTS (SELECT 1 FROM bench_results)",
+                 OR EXISTS (SELECT 1 FROM platform_secrets) OR EXISTS (SELECT 1 FROM bench_results)
+                 OR EXISTS (SELECT 1 FROM costs)",
             [RECORD_CLOUD],
             |row| row.get(0),
         )?)
@@ -326,7 +330,7 @@ impl Store {
         let tx = self.conn.transaction()?;
         tx.execute_batch(
             "DELETE FROM secrets; DELETE FROM keys;
-             DELETE FROM key_deployments; DELETE FROM commands; DELETE FROM recent_paths; DELETE FROM host_info; DELETE FROM bench_results;
+             DELETE FROM key_deployments; DELETE FROM commands; DELETE FROM recent_paths; DELETE FROM host_info; DELETE FROM bench_results; DELETE FROM costs;
              DELETE FROM platform_secrets; DELETE FROM access_key_pauses; DELETE FROM access_keys; DELETE FROM tool_calls; DELETE FROM audit_key;",
         )?;
         write_meta(&tx, meta)?;

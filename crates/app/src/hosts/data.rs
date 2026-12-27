@@ -4,9 +4,12 @@
 //!
 //! `visible` holds the rows of the table and `desktops` the hosts that have a card instead. Picking hosts for a batch
 //! needs the check boxes of the table, so all hosts are in it while any window is in `batches`.
+//!
+//! `Catalogue` is the hosts as they were at one time, for the costs that name them.
 
 use super::{HostRow, HostStatus, HostStatusFilter, Scope};
 use crate::backend::{BResult, BackendError};
+use crate::costs::{CostHost, CostText};
 use crate::format;
 use crate::i18n::Text;
 use crate::settings::{SortState, TableState};
@@ -46,7 +49,7 @@ const fn column(id: &'static str, title: &'static str, width: u32, min: u32, pri
 }
 
 pub(super) const SORT: Columns<Column, SortKey> = Columns(&COLUMNS, |c| (c.id, c.sort));
-pub(super) const COLUMNS: [Column; 19] = [
+pub(super) const COLUMNS: [Column; 20] = [
     column("name", "hosts-column-name", 168, 104, 0, true, Some(SortKey::Name)),
     column("host", "hosts-column-host", 176, 104, 1, true, Some(SortKey::Host)),
     column("os", "hosts-column-os", 112, 72, 2, true, None),
@@ -56,6 +59,7 @@ pub(super) const COLUMNS: [Column; 19] = [
     column("load", "hosts-column-load", 56, 48, 2, false, None),
     column("network", "hosts-column-network", 112, 96, 2, false, None),
     column("latency", "hosts-column-latency", 72, 56, 2, true, None),
+    column("expires", "hosts-column-expires", 80, 64, 2, false, None),
     column("user", "hosts-column-user", 112, 64, 3, false, Some(SortKey::User)),
     column("port", "hosts-column-port", 64, 48, 1, false, Some(SortKey::Port)),
     column("group", "hosts-column-group", 144, 80, 2, false, Some(SortKey::Group)),
@@ -89,6 +93,7 @@ pub(super) struct State {
     pub(super) scope: Scope,
     pub(super) filter: HostStatusFilter,
     pub(super) alerting: HashSet<Uuid>,
+    pub(super) costs: HashMap<Uuid, CostText>,
     pub(super) sort: SortState,
     pub(super) key: SortKey,
     pub(super) grouped: bool,
@@ -117,6 +122,43 @@ pub(crate) struct Data {
     pub(super) groups: Vec<GroupEntry>,
     pub(super) tags: Vec<(String, u32)>,
     keys: HashMap<Uuid, String>,
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct Catalogue {
+    pub(super) data: Arc<Data>,
+    pub(super) connected: HashSet<Uuid>,
+}
+
+impl PartialEq for Catalogue {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.data, &other.data) && self.connected == other.connected
+    }
+}
+
+impl Catalogue {
+    pub(crate) fn host(&self, id: Uuid) -> Option<CostHost> {
+        self.data.index.get(&id).map(|&i| self.shown(&self.data.entries[i as usize]))
+    }
+
+    pub(crate) fn without(&self, listed: &HashSet<Uuid>) -> Vec<CostHost> {
+        let entries = self.data.by_name.iter().map(|&i| &self.data.entries[i as usize]);
+        entries
+            .filter(|entry| !listed.contains(&entry.profile.id))
+            .map(|entry| self.shown(entry))
+            .collect()
+    }
+
+    fn shown(&self, entry: &Entry) -> CostHost {
+        let profile = &entry.profile;
+        CostHost {
+            connection: profile.id.to_string(),
+            name: profile.name.clone(),
+            address: address_of("", &profile.host, profile.port),
+            group: entry.group.map_or_else(String::new, |g| self.data.groups[g as usize].path.clone()),
+            connected: self.connected.contains(&profile.id),
+        }
+    }
 }
 
 pub(super) struct Entry {
@@ -283,6 +325,7 @@ impl State {
                 .collect::<Vec<_>>()
                 .join(" → "),
             status_text: status.text(self.authenticating.contains(&profile.id), lang),
+            expires: self.costs.get(&profile.id).cloned(),
             status,
         }
     }

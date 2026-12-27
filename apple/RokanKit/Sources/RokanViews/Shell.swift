@@ -23,6 +23,7 @@ public struct Shell: View {
     @Environment(CommandsStore.self) private var commands
     @Environment(ContainersStore.self) private var containers
     @Environment(FilesStore.self) private var files
+    @Environment(CostsStore.self) private var costs
 
     public init(model: AppModel, registry: ShortcutRegistry, sessions: SessionsStore, samples: [Panel] = []) {
         self.model = model
@@ -35,7 +36,7 @@ public struct Shell: View {
         guard let key = WindowState.layoutPage(model.page) else { return nil }
         var panels = Panels.list(
             page: model.page, activity: activity, hosts: hosts, forwards: forwards, transfers: transfers, commands: commands, files: files,
-            samples: samples, containers: containers, manage: model.manage, ai: model.ai, tunnels: model.tunnels
+            samples: samples, containers: containers, manage: model.manage, ai: model.ai, tunnels: model.tunnels, costs: costs
         )
         if model.page == .overview {
             if window.batch.active {
@@ -78,6 +79,7 @@ public struct Shell: View {
                             case .containers: ContainersPage()
                             case .manage: ManagePage()
                             case .ai: AiPage()
+                            case .costs: CostsPage()
                             case .forwards: ForwardsPage()
                             default: TerminalPage(store: sessions, registry: registry)
                             }
@@ -110,6 +112,7 @@ public struct Shell: View {
         .windowSheets(window)
         .modifier(LatencyPresentation())
         .modifier(TunnelPresentation())
+        .modifier(CostsPresentation())
         .modifier(DesktopFailures())
     }
 }

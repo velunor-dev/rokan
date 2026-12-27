@@ -1,12 +1,13 @@
 //! Rokan core: connection management, port forward storage (`forwards`), the encrypted command
-//! history (`commands`), the encrypted recently used remote paths (`recent`), sessions, credential
-//! vault and other core logic.
+//! history (`commands`), the encrypted recently used remote paths (`recent`), the encrypted costs of
+//! hosts and domains (`costs`), sessions, credential vault and other core logic.
 
 pub mod access;
 pub mod audit;
 pub mod cloud;
 pub mod commands;
 pub mod connections;
+pub mod costs;
 pub mod datadir;
 pub mod diag;
 pub mod engine;

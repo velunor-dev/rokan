@@ -2,7 +2,7 @@ use super::*;
 use crate::app::{App, AppError, BootState, SystemInfo};
 use crate::backend::BackendError;
 use crate::backend::mock::{MockBackend, MockScenario, method};
-use crate::layout::DockState;
+use crate::layout::{DetailSection, DockState, detail_sections};
 use crate::testing::{make, start, start_with, until};
 use serde_json::Value;
 use std::sync::Arc;
@@ -304,6 +304,9 @@ fn defaults(ui_scale: u32) -> SettingsSnapshot {
         update_auto_download: false,
         update_hidden: None,
         cert_notice: true,
+        cost_reminder: Some(30),
+        cost_lookup: true,
+        cost_currency: CostCurrency::Region,
         command_bar: true,
         editor_app: String::new(),
         editor_advanced: false,
@@ -1120,6 +1123,95 @@ async fn merged_prefs() {
     assert_eq!(other.get("recovery_saved"), None);
     assert!(store.merged_for_restore(b"[1]", true).is_err());
     assert!(!store.welcome_done());
+}
+
+#[tokio::test]
+async fn cost_settings_travel_with_a_backup() {
+    let code = |code: &str| CostCurrency::Code { code: code.into() };
+    let read = |prefs: &Prefs| (prefs.costs.reminder, prefs.costs.lookup, prefs.costs.currency.clone());
+    let (app, mock, _rec) = make(MockScenario::FirstRun).await;
+    let settings = app.settings();
+    settings.set_cost_reminder(None).await.unwrap();
+    settings.set_cost_lookup(false).await.unwrap();
+    settings.set_cost_currency(code("JPY")).await.unwrap();
+    assert_eq!(read(&Prefs::read(mock.settings().as_deref())), (None, false, code("JPY")));
+    let chosen: Vec<_> = settings.currency_choices().into_iter().filter(|choice| choice.chosen).collect();
+    assert_eq!(chosen.iter().map(|choice| choice.title.as_str()).collect::<Vec<_>>(), ["Japanese Yen JPY"]);
+    let backup = app.core.settings.portable_prefs();
+
+    let (other, _, _rec) = make(MockScenario::FirstRun).await;
+    let restored = other.core.settings.merged_for_restore(&backup, true).unwrap();
+    assert_eq!(read(&Prefs::read(Some(&restored))), (None, false, code("JPY")));
+    let backup = other.core.settings.portable_prefs();
+    let restored = app.core.settings.merged_for_restore(&backup, true).unwrap();
+    assert_eq!(read(&Prefs::read(Some(&restored))), (Some(30), true, CostCurrency::Region));
+
+    settings.set_cost_currency(CostCurrency::None).await.unwrap();
+    assert_eq!(read(&Prefs::read(mock.settings().as_deref())).2, CostCurrency::None);
+    settings.set_cost_currency(CostCurrency::Region).await.unwrap();
+    assert!(saved(&mock).get("cost_currency").is_none());
+    for (file, expected) in [
+        (r#"{"format":1,"cost_reminder":7,"cost_currency":"EUR"}"#, (Some(7), true, code("EUR"))),
+        (
+            r#"{"format":1,"cost_reminder":5,"cost_currency":"RUB"}"#,
+            (Some(30), true, CostCurrency::Region),
+        ),
+        (
+            r#"{"format":1,"cost_reminder":"no","cost_lookup":1,"cost_currency":3}"#,
+            (Some(30), true, CostCurrency::Region),
+        ),
+    ] {
+        assert_eq!(read(&Prefs::read(Some(file.as_bytes()))), expected, "{file}");
+    }
+}
+
+#[test]
+fn new_columns_and_sections_keep_their_place() {
+    let defaults = ["a", "b", "new", "c"];
+    for (saved, expected) in [
+        (vec![], ["a", "b", "new", "c"].as_slice()),
+        (vec!["a", "b", "c"], &["a", "b", "new", "c"]),
+        (vec!["c", "b", "a"], &["c", "b", "new", "a"]),
+        (vec!["c", "a"], &["c", "a", "b", "new"]),
+        (vec!["b", "c"], &["a", "b", "new", "c"]),
+        (vec!["c", "new", "gone", "new", "b"], &["a", "c", "new", "b"]),
+    ] {
+        let columns = |ids: &[&str]| -> Vec<ColumnState> {
+            let column = |id: &&str| ColumnState {
+                id: (*id).into(),
+                visible: true,
+                user_set: true,
+                width: Some(70),
+            };
+            ids.iter().map(column).collect()
+        };
+        let defs = defaults.map(|id| ColumnDef {
+            id: id.into(),
+            title: id.into(),
+            default_width: 80,
+            min_width: 64,
+            priority: 0,
+            default_visible: id != "new",
+            sortable: false,
+        });
+        let merged = merged_columns(defs.into(), columns(&saved));
+        assert_eq!(merged.iter().map(|column| column.id.as_str()).collect::<Vec<_>>(), expected, "{saved:?}");
+        for column in merged {
+            let kept = saved.contains(&column.id.as_str());
+            assert_eq!(
+                (column.visible, column.user_set, column.width),
+                (kept || column.id != "new", kept, kept.then_some(70))
+            );
+        }
+        let sections = |ids: &[&str]| -> Vec<DetailSection> {
+            let section = |id: &&str| DetailSection {
+                id: (*id).into(),
+                collapsed: false,
+            };
+            ids.iter().map(section).collect()
+        };
+        assert_eq!(detail_sections(sections(&saved), sections(&defaults)), sections(expected), "{saved:?}");
+    }
 }
 
 #[tokio::test]

@@ -70,11 +70,12 @@ pub struct Counts {
     pub keys: u32,
     pub secrets: u32,
     pub commands: u32,
+    pub costs: u32,
 }
 
 fn counts(store: &Store) -> Result<Counts, StoreError> {
     Ok(store.conn.query_row(
-        "SELECT (SELECT count(*) FROM connections),(SELECT count(*) FROM keys),(SELECT count(*) FROM secrets WHERE record_type NOT IN ('key',?1)),(SELECT count(*) FROM commands)",
+        "SELECT (SELECT count(*) FROM connections),(SELECT count(*) FROM keys),(SELECT count(*) FROM secrets WHERE record_type NOT IN ('key',?1)),(SELECT count(*) FROM commands),(SELECT count(*) FROM costs)",
         [super::secrets::RECORD_CLOUD],
         |r| {
             Ok(Counts {
@@ -82,6 +83,7 @@ fn counts(store: &Store) -> Result<Counts, StoreError> {
                 keys: r.get(1)?,
                 secrets: r.get(2)?,
                 commands: r.get(3)?,
+                costs: r.get(4)?,
             })
         },
     )?)

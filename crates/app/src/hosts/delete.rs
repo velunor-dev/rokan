@@ -70,6 +70,7 @@ impl Inner {
         }
         if let Some(app) = self.core.app.get().and_then(std::sync::Weak::upgrade) {
             app.manage().forget_plugins(&deleted);
+            app.costs().unlist(&deleted).await;
         }
         self.recents.deleted(&deleted);
         let cleanup = if deleted.is_empty() { Ok(()) } else { self.pins.removed(&deleted).await };

@@ -524,6 +524,7 @@ impl State {
                 past: None,
             });
         }
+        self.costs = super::costs::board();
         self.management.entry(SHOWCASE_HOSTS[11]).or_default().seed_sites(0);
         self.management.insert(SHOWCASE_HOSTS[12], manage::Fixture::mac());
         let modified = NOW as u64;

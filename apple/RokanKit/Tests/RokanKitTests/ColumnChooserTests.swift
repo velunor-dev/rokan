@@ -10,7 +10,7 @@ import Testing
 
 @MainActor @Suite(.serialized) struct ColumnChooserTests {
     enum Place: String, CaseIterable {
-        case overview, files, transfers, transfersPanel = "transfers-panel", forwards, forwardsPanel = "forwards-panel", processes
+        case overview, files, transfers, transfersPanel = "transfers-panel", forwards, forwardsPanel = "forwards-panel", processes, costs
     }
 
     private static let local = FileManager.default.temporaryDirectory.appendingPathComponent("rokan-chooser").path
@@ -35,6 +35,9 @@ import Testing
             rig.stub.script { $0.state = listing(host, .live, ["a1", "a2"].map { processRow($0) }) }
             s.stores.sessions.connect(connection: host)
             s.show(ProcessesPanel().environment(monitor.store).environment(rig.store))
+        case .costs:
+            #expect(await s.fixture.app.mockCosts(scene: .board))
+            s.show(CostsPage())
         }
         try await s.until { header(s).map { $0.visibleRect.width > 200 && ($0.tableView?.numberOfRows ?? 0) > 0 } == true }
         return s

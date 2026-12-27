@@ -147,6 +147,7 @@ fn released_versions_never_change() {
     for (sql, digest) in [
         (schema::TABLES, "3d24b2a953b6c5b6160d6e5f8537278213df54eaf9b95b25189623631e63df3c"),
         (schema::STEPS[0], "04b33d0caa3317821c34a234516bff9905cfb43b09f17dfe5ac1ac6f57474d6e"),
+        (schema::STEPS[1], "64421149bc804fc01e0033a06b2abc60c1e20d325fc3f7514e9609500141ca31"),
     ] {
         assert_eq!(hex::encode(Sha256::digest(sql)), digest);
     }
@@ -191,19 +192,21 @@ fn upgraded_and_new_databases_have_the_same_schema() {
 }
 
 #[test]
-fn a_failed_upgrade_changes_nothing() {
-    let tmp = tempfile::tempdir().unwrap();
-    let path = tmp.path().join(DB_FILE);
-    first_version(&path);
-    Connection::open(&path)
-        .unwrap()
-        .execute_batch("ALTER TABLE access_keys ADD COLUMN desktop TEXT")
-        .unwrap();
-    let before = contents(&path);
-    assert_eq!(before.0, 1);
-    assert!(matches!(Store::open_at(&path), Err(StoreError::Sqlite(_))));
-    assert_eq!(contents(&path), before);
-    assert_eq!(journal_mode(&path), "delete");
+fn a_failed_step_leaves_nothing() {
+    for (step, conflict) in ["ALTER TABLE access_keys ADD COLUMN desktop TEXT", "CREATE TABLE costs (id TEXT)"]
+        .into_iter()
+        .enumerate()
+    {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join(DB_FILE);
+        first_version(&path);
+        Connection::open(&path).unwrap().execute_batch(conflict).unwrap();
+        let before = (contents(&path), Store::schema_of(&path).unwrap());
+        assert_eq!(before.0.0, 1);
+        assert!(matches!(Store::open_at(&path), Err(StoreError::Sqlite(_))), "step {step}");
+        assert_eq!((contents(&path), Store::schema_of(&path).unwrap()), before, "step {step}");
+        assert_eq!(journal_mode(&path), "delete");
+    }
 }
 
 #[test]
@@ -236,8 +239,10 @@ fn platform_secrets_reset_with_vault() {
     assert!(store.has_user_data().unwrap());
     insert("other").unwrap();
     store.conn.execute("INSERT INTO host_info VALUES ('local', x'ff', 0)", []).unwrap();
+    store.conn.execute("INSERT INTO costs VALUES ('c', x'ff', 0)", []).unwrap();
     assert!(store.has_user_data().unwrap());
     store.wipe_vault(&sample_meta()).unwrap();
+    assert_eq!(count(&store, "costs"), 0);
     assert_eq!(count(&store, "host_info"), 0);
     assert_eq!(count(&store, "bench_results"), 0);
     assert_eq!(count(&store, "platform_secrets"), 0);
@@ -424,6 +429,7 @@ fn has_user_data_sees_any_table() {
         "INSERT INTO secrets VALUES ('host', 'h1', 'password', x'01', 0)",
         "INSERT INTO trusted_host_keys VALUES ('h', 22, 'a', 'k', 'f', 0)",
         "INSERT INTO commands (id, line) VALUES ('c', x'01')",
+        "INSERT INTO costs VALUES ('c', x'01', 0)",
     ] {
         let (_tmp, dir) = created();
         let store = Store::open(&dir).unwrap().unwrap();

@@ -92,7 +92,7 @@ async fn filters_scopes_and_sort_persist_only_supported_columns() {
     assert_eq!(hosts.state().sort, sort);
 
     for column in [
-        "tags", "bogus", "os", "cpu", "memory", "disk", "load", "network", "latency", "uptime", "kernel", "actions",
+        "tags", "bogus", "os", "cpu", "memory", "disk", "load", "network", "latency", "expires", "uptime", "kernel", "actions",
     ] {
         assert!(hosts.set_sort(column.into(), true).await.is_err(), "{column}");
     }

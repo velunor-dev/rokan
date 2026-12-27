@@ -12,6 +12,7 @@ uniffi = ["dep:uniffi"]
 
 [dependencies]
 log.workspace = true
+domain-expiry.workspace = true
 fluent-bundle.workspace = true
 fluent-syntax.workspace = true
 hex.workspace = true

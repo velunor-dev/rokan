@@ -4,18 +4,25 @@ import RokanCore
 import RokanKit
 import SwiftUI
 
-struct DetailGroup<Content: View>: View {
+struct DetailGroup<Trailing: View, Content: View>: View {
     let title: String
     var meta: String?
     var monitor = true
     var expansionRows: Int?
+    @ViewBuilder let trailing: () -> Trailing
     @ViewBuilder let content: Content
     @State private var expanded = true
 
     var body: some View {
-        PanelShell(title: title, meta: meta, monitor: monitor, embedded: !monitor, expanded: $expanded, expansionRows: expansionRows) {} content: {
+        PanelShell(title: title, meta: meta, monitor: monitor, embedded: !monitor, expanded: $expanded, expansionRows: expansionRows, trailing: trailing) {
             content
         }
+    }
+}
+
+extension DetailGroup where Trailing == EmptyView {
+    init(title: String, meta: String? = nil, monitor: Bool = true, expansionRows: Int? = nil, @ViewBuilder content: () -> Content) {
+        self.init(title: title, meta: meta, monitor: monitor, expansionRows: expansionRows, trailing: { EmptyView() }, content: content)
     }
 }
 

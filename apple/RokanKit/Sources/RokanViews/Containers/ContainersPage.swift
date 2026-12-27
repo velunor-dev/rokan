@@ -283,7 +283,7 @@ struct ContainerSidebar: View {
                 }
                 .overlayScrollers(fade: .background)
                 Button { expanded.toggle() } label: {
-                    SectionTitle(titleID: "ui-container-projects") {
+                    SectionTitle(title: L("ui-container-projects")) {
                         if !expanded { Image(icon: .caretRight).glyph(CGFloat(theme.metrics.iconSmall)).accessibilityHidden(true) }
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain)

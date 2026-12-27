@@ -19,7 +19,7 @@ struct ChipsField: View {
             if !tags.isEmpty {
                 Flow(spacing: theme.spacing(1)) {
                     ForEach(Array(tags.enumerated()), id: \.offset) { index, tag in
-                        chip(tag, index: index)
+                        RemovableChip(title: tag, identifier: "editor-tag-\(index)") { remove(index) }
                     }
                 }
             }
@@ -35,29 +35,5 @@ struct ChipsField: View {
                 }
             }
         }
-    }
-
-    private func chip(_ tag: String, index: Int) -> some View {
-        let theme = settings.theme
-        return HStack(spacing: 0) {
-            Text(tag)
-                .font(Font(theme.font(.small)))
-                .foregroundStyle(theme.color(.text))
-                .lineLimit(1)
-                .padding(.leading, theme.spacing(1))
-            Button { remove(index) } label: {
-                Image(icon: .x)
-                    .glyph(theme.spacing(1))
-                    .foregroundStyle(theme.color(.textTertiary))
-                    .frame(width: CGFloat(theme.metrics.h20), height: CGFloat(theme.metrics.h24))
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(L("ui-remove-named", ["name": tag]))
-            .accessibilityIdentifier("editor-tag-\(index)-remove")
-        }
-        .overlay(Capsule().strokeBorder(theme.color(.border), lineWidth: CGFloat(theme.metrics.separator)).allowsHitTesting(false))
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("editor-tag-\(index)")
     }
 }

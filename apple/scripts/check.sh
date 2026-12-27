@@ -133,7 +133,7 @@ code_guard 'catch let AppError\.Failed' "show error.message, which covers every 
 focus_ring='focusRing\((true|false)|focusRingType = \.(default|exterior)|drawFocusRingMask|strokeBorder\([^,]*\.statusInfo|nsColor\(\.statusInfo\)\.setStroke'
 focus_ring_files='^RokanKit/Sources/RokanViews/(Components/(Texture|ComponentsGallery)|Controls/(TextInput|Splitter)|Lock/LockView|Overview/HostCells|Sidebar/SidebarTable|Terminal/SearchBar)\.swift:'
 hosting='NSHosting(View|Controller)(<[A-Za-z]+>)?(\(| *\{)'
-hosting_files='^(Rokan/Probe(Shots)?|RokanKit/Sources/RokanViews/(Components/(Toast|Tooltip)|Files/FileTable|Forwards/ForwardCells|Overview/HostTable|Sidebar/Sidebar(Cells|Table)|Tray/TrayHostingView))\.swift:|focusRings\(\)'
+hosting_files='^(Rokan/Probe(Shots)?|RokanKit/Sources/RokanViews/(Components/(DropdownWindow|Toast|Tooltip)|Files/FileTable|Forwards/ForwardCells|Overview/HostTable|Sidebar/Sidebar(Cells|Table)|Tray/TrayHostingView))\.swift:|focusRings\(\)'
 focus_ring_guard() {
 allowed=$focus_ring_files code_guard "$focus_ring" "draw focus rings with focusRing, or in AppKit after asking showsFocusRing, and mark a default button by its kind" \
   '+.focusRing(true, theme: theme, radius: radius)' '-.focusRing(focused, theme: theme, radius: radius)' \

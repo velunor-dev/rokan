@@ -183,7 +183,7 @@ public struct ForwardsPage: View {
                 case .empty:
                     emptyState(model)
                 case .noMatch:
-                    NoMatches(title: "ui-forwards-no-match", page: "forwards", clear: model.clearFilter)
+                    NoMatches(title: L("ui-forwards-no-match"), page: "forwards", clear: model.clearFilter)
                 }
             }
             if let error = model.error {

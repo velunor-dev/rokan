@@ -2,7 +2,9 @@
 // AppKit rows expose AXMenu and AXMenuItem roles, including for VoiceOver presses.
 // The dropdown host owns placement and dismissal. Submenu anchors follow their scrolled parent row.
 // Escape cancels, which hands focus back to the trigger where the request asks for it; a pick or a click outside
-// only dismisses.
+// only dismisses. A choice that keeps the menu open runs at once, so several can be checked in a row.
+// Titles are measured when the menu opens or the font changes, not with every row the pointer crosses; other titles
+// dismiss the menu. A title that is cut is shown whole in the tooltip of its row.
 import AppKit
 import RokanKit
 import SwiftUI
@@ -21,6 +23,7 @@ struct ActionMenuLayer: View {
     @State private var pointer = true
     @State private var submenu = false
     @State private var scroll: CGFloat = 0
+    @State private var measured = MeasuredMenu()
     @FocusState private var focused: Bool
 
     private var children: [MenuEntry] {
@@ -32,7 +35,7 @@ struct ActionMenuLayer: View {
         let theme = settings.theme
         let main = MenuList(title: title, entries: entries, selected: selected, closing: $closing, pointer: pointer, hover: highlight,
                             pick: activate, scroll: { scroll = $0 })
-        let frame = Dropdown.listFrame(button: button, size: main.size(theme), gap: theme.spacing(0), bounds: bounds)
+        let frame = Dropdown.listFrame(button: button, size: measured.size(of: main, theme), gap: theme.spacing(0), bounds: bounds)
         ZStack(alignment: .topLeading) {
             main.frame(width: frame.width, height: frame.height).modifier(DropdownSurface())
                 .modifier(PopupSurface(button: button, frame: frame))
@@ -76,7 +79,7 @@ struct ActionMenuLayer: View {
             }
             pointer = false
         }
-        .onKeyPress(.return) {
+        .onKeyPress(keys: [.return, .space], phases: .down) { _ in
             guard !closing else { return .handled }
             pointer = false
             if !children.isEmpty {
@@ -115,8 +118,19 @@ struct ActionMenuLayer: View {
 
     private func run(_ item: MenuEntry) {
         guard item.enabled, !closing else { return }
+        if item.keepsOpen { return item.action() }
         dismiss()
         Task { item.action() }
+    }
+}
+
+@MainActor private final class MeasuredMenu {
+    private var font: NSFont?
+    private var size = CGSize.zero
+
+    func size(of menu: MenuList, _ theme: Theme) -> CGSize {
+        if font != theme.font(.body) { (font, size) = (theme.font(.body), menu.size(theme)) }
+        return size
     }
 }
 
@@ -150,8 +164,10 @@ struct MenuList: NSViewRepresentable {
         }.max() ?? 0
         let row = ceil(widest) + CGFloat(theme.metrics.icon) + 4 * theme.spacing(1) + 2 * theme.spacing(0)
         return CGSize(width: min(max(row, theme.spacing(6) * 5), theme.spacing(6) * 10),
-                      height: offset(entries.count, theme) + 2 * theme.spacing(0))
+                      height: height(theme))
     }
+
+    private func height(_ theme: Theme) -> CGFloat { offset(entries.count, theme) + 2 * theme.spacing(0) }
 
     func makeNSView(context: Context) -> NSScrollView {
         let view = Scroll()
@@ -196,7 +212,7 @@ struct MenuList: NSViewRepresentable {
                 subviews = value.entries.indices.map { _ in Row() }
                 setAccessibilityChildren(subviews)
             }
-            let size = CGSize(width: width, height: value.size(theme).height)
+            let size = CGSize(width: width, height: value.height(theme))
             if frame.size != size { setFrameSize(size) }
             layoutRows()
             if let selected = value.selected, selected != previous, subviews.indices.contains(selected) {
@@ -234,6 +250,8 @@ struct MenuList: NSViewRepresentable {
         private var hover: (() -> Void)?
         private var pick: (() -> Void)?
         private var available: (() -> Bool)?
+        private var fitted: CGFloat = 0
+        private var cut = false
 
         func configure(_ entry: MenuEntry, theme: Theme, active: Bool, fill: ThemeColorName, motion: Motion,
                        available: @escaping () -> Bool, hover: @escaping () -> Void, pick: @escaping () -> Void) {
@@ -250,13 +268,17 @@ struct MenuList: NSViewRepresentable {
                 }
             }
             if fill != self.fill { needsDisplay = true }
+            if bounds.width > 0, bounds.width != fitted || entry.title != self.entry?.title {
+                fitted = bounds.width
+                cut = (entry.title as NSString).size(withAttributes: [.font: theme.font(.body)]).width > title(entry, theme).width
+            }
             self.entry = entry
             self.theme = theme
             self.active = active
             self.fill = fill
             self.hover = hover
             self.pick = pick
-            setRokanTooltip(entry.hint, theme: theme)
+            setRokanTooltip(entry.hint ?? (cut ? entry.title : nil), theme: theme)
             setAccessibilityElement(!entry.divider)
             setAccessibilityRole(.menuItem)
             setAccessibilityLabel(entry.title)
@@ -279,6 +301,13 @@ struct MenuList: NSViewRepresentable {
             guard entry?.enabled == true, available?() == true else { return false }
             pick?()
             return true
+        }
+
+        private func title(_ entry: MenuEntry, _ theme: Theme) -> (x: CGFloat, width: CGFloat) {
+            let gap = theme.spacing(1)
+            let x = 2 * gap + CGFloat(entry.indent) * theme.spacing(2) + CGFloat(theme.metrics.icon)
+            let key = (MenuList.key(entry) as NSString).size(withAttributes: [.font: theme.font(.small)]).width
+            return (x, max(0, bounds.maxX - 2 * gap - key - x))
         }
 
         override func draw(_ dirtyRect: NSRect) {
@@ -313,17 +342,17 @@ struct MenuList: NSViewRepresentable {
             let right = bounds.maxX - gap - size.width
             key.draw(at: CGPoint(x: right, y: (bounds.height - size.height) / 2), withAttributes: attrs)
             let style = NSMutableParagraphStyle()
-            style.lineBreakMode = .byTruncatingTail
+            style.lineBreakMode = entry.cutsMiddle ? .byTruncatingMiddle : .byTruncatingTail
+            let (x, width) = self.title(entry, theme)
             if entry.isHeader {
                 let title = theme.groupLabel(entry.title, style: style)
                 let y = bounds.midY - title.size().height / 2 - CGFloat(theme.metrics.groupOffset)
-                title.draw(in: CGRect(x: left + side + gap, y: y, width: max(0, right - left - side - gap * 2), height: title.size().height))
+                title.draw(in: CGRect(x: x, y: y, width: width, height: title.size().height))
                 return
             }
             let font = theme.font(.body)
             let height = ceil(font.ascender - font.descender)
-            let x = left + side + gap
-            (entry.title as NSString).draw(in: CGRect(x: x, y: (bounds.height - height) / 2, width: max(0, right - x - gap), height: height),
+            (entry.title as NSString).draw(in: CGRect(x: x, y: (bounds.height - height) / 2, width: width, height: height),
                                           withAttributes: [.font: font, .foregroundColor: color, .paragraphStyle: style])
         }
     }

@@ -108,7 +108,7 @@ public struct TransfersPage: View {
                 case .noTransfers:
                     EmptyPage("ui-transfers-empty", identifier: "transfers-empty")
                 case .noMatch:
-                    NoMatches(title: "ui-transfers-no-match", page: "transfers") {
+                    NoMatches(title: L("ui-transfers-no-match"), page: "transfers") {
                         transfers.setFilter(TransferFilter(query: "", scope: .all, direction: nil, connection: nil))
                     }
                 }

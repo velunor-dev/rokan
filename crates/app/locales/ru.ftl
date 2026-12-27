@@ -41,6 +41,31 @@ date-month-day =
         [11] нояб.
        *[12] дек.
     }
+calendar-title =
+    { $month ->
+        [1] Январь
+        [2] Февраль
+        [3] Март
+        [4] Апрель
+        [5] Май
+        [6] Июнь
+        [7] Июль
+        [8] Август
+        [9] Сентябрь
+        [10] Октябрь
+        [11] Ноябрь
+       *[12] Декабрь
+    } { $year }
+calendar-weekday =
+    { $day ->
+        [1] Пн
+        [2] Вт
+        [3] Ср
+        [4] Чт
+        [5] Пт
+        [6] Сб
+       *[7] Вс
+    }
 
 duration-short-week = { $n } нед
 duration-short-day = { $n } дн
@@ -5861,6 +5886,292 @@ topology-drag = Перетащите на другой хост, чтобы до
 topology-add = Добавить проброс: { $entry } → { $target }
 topology-spoken = { $entry }: проброс на { $target }
 topology-spoken-both = { $entry } и { $target }: взаимный проброс
+
+ui-nav-costs = Расходы
+ui-settings-costs = Расходы
+ui-costs-reminder = Первое напоминание
+ui-costs-reminder-hint =
+    { $n ->
+        [0] Напоминания не отправляются
+        [3] Затем за 1 день и в день окончания срока
+        [7] Затем за 1 день и в день окончания срока
+       *[other] Затем за 7 дней, за 1 день и в день окончания срока
+    }
+ui-costs-lookup = Автоматически узнавать дату окончания
+ui-costs-lookup-hint = Запрос в реестр каждые 7 дней, а незадолго до окончания срока — ежедневно. Домены передаются соответствующим реестрам, некоторые из них не шифруют запросы
+ui-costs-currency = Пересчитывать в
+ui-costs-currency-hint = По справочным курсам Европейского центрального банка, которые публикуются каждый рабочий день. Только для оценки
+ui-costs-filter = Фильтр расходов
+ui-costs-todo = Требуют действий
+ui-costs-todo-count = Требуют действий: { $n }
+ui-costs-add-host = Хост…
+ui-costs-add-domains = Домены…
+ui-costs-add-cost = Добавить расходы
+ui-costs-first-host = Добавить хост
+ui-costs-first-domain = Добавить домены
+ui-costs-look-up = Запросить сейчас
+ui-costs-look-up-all = Запросить даты окончания всех доменов
+ui-costs-renewed = Продлено
+ui-costs-renew = Продлено…
+ui-costs-edit = Изменить…
+ui-costs-delete = Удалить…
+ui-costs-more = Другие действия
+ui-costs-other-currency = Другие валюты…
+ui-costs-failed = Не удалось прочитать расходы
+ui-costs-no-hosts = Нет связанных хостов
+ui-costs-no-notes = Нет заметок
+ui-costs-registry = Реестр
+ui-costs-pick-hosts = Выберите хосты (необязательно)
+ui-costs-pick-hosts-hint = Если один заказ включает несколько машин, можно связать несколько хостов
+ui-costs-due = Срок оплаты
+ui-costs-new-due = Новый срок оплаты
+ui-costs-source = Источник даты
+ui-costs-by-hand = Вручную
+ui-costs-auto-renew = Автопродление
+ui-costs-on = Вкл.
+ui-costs-off = Выкл.
+ui-costs-optional = Необязательно
+ui-costs-vendors = Уже указанные поставщики
+ui-costs-price-currency = Валюта
+ui-costs-cycle = Период оплаты
+ui-costs-cycle-month = Ежемесячно
+ui-costs-cycle-quarter = Ежеквартально
+ui-costs-cycle-half-year = Раз в полгода
+ui-costs-cycle-year = Ежегодно
+ui-costs-cycle-two-years = Раз в 2 года
+ui-costs-cycle-three-years = Раз в 3 года
+ui-costs-cycle-custom = Другой
+ui-costs-cycle-once = Разовый
+ui-costs-cycle-usage = По факту
+ui-costs-every = Каждые
+ui-costs-unit = Единица
+ui-costs-unit-day = Дни
+ui-costs-unit-month = Месяцы
+ui-costs-unit-year = Годы
+ui-costs-domains-hint = По одному в строке, без поддоменов
+ui-costs-results = Результаты
+ui-costs-domains-note = Цена, способ продления и поставщик относятся ко всем доменам выше; позже их можно изменить по отдельности
+ui-costs-reminders = Напоминания
+ui-costs-reminders-hint = Отправляются, только когда Rokan запущен и не заблокирован. Пропущенные придут при следующем открытии
+ui-costs-totals = Итоги
+ui-date-placeholder = ГГГГ-ММ-ДД
+ui-date-calendar = Открыть календарь
+ui-date-previous-month = Предыдущий месяц
+ui-date-next-month = Следующий месяц
+ui-costs-reminder-days =
+    { $n ->
+        [one] За { $n } день
+        [few] За { $n } дня
+       *[many] За { $n } дней
+    }
+hosts-column-expires = Срок
+costs-all = Все расходы
+costs-of-hosts = Расходы на хосты
+costs-of-domains = Расходы на домены
+costs-unrecorded = Хосты без записей
+costs-undated = Без даты окончания
+costs-scope-all = Все
+costs-scope-hosts = Хосты
+costs-scope-domains = Домены
+costs-scope-vendors = Поставщики
+costs-scope-missing = Нужно дополнить
+costs-yearly = В год
+costs-monthly = В среднем в месяц
+costs-soon = Срок в ближайшие 30 дней
+costs-expired-included = включая просроченные: { $count }
+costs-rates = Курсы на { $date } · справочные курсы Европейского центрального банка, только для оценки
+costs-rates-stale = Курсы на { $date }, сейчас обновить не удаётся
+costs-own-currencies = В исходных валютах
+costs-skipped = Не учтено: { $items }
+costs-unpriced = без цены: { $count }
+costs-once-count = разовые: { $count }
+costs-unrated = { $amount } (нет курса)
+costs-currency = Пересчёт: { $currency }
+costs-currency-none = Не пересчитывать
+costs-column-name = Название
+costs-column-vendor = Поставщик
+costs-column-price = Цена продления
+costs-column-monthly = В месяц
+costs-column-due = Срок
+costs-column-left = Осталось
+costs-column-renewal = Продление
+costs-section-expired = Просрочено
+costs-section-soon = В течение 30 дней
+costs-section-later = Позже
+costs-section-none = Без срока
+costs-hosts-count = Хосты: { $count }
+costs-unset = Не указано
+costs-once = Разовый
+costs-usage = По факту
+costs-auto = Авто
+costs-manual = Вручную
+costs-days =
+    { $count ->
+        [one] { $count } день
+        [few] { $count } дня
+        [many] { $count } дней
+       *[other] { $count } дня
+    }
+costs-today = Срок сегодня
+costs-overdue =
+    { $count ->
+        [one] { $count } день назад
+        [few] { $count } дня назад
+        [many] { $count } дней назад
+       *[other] { $count } дня назад
+    }
+costs-price-month = { $price } / мес.
+costs-price-quarter = { $price } / квартал
+costs-price-half-year = { $price } / полгода
+costs-price-year = { $price } / год
+costs-price-days = { $price } / { $count } дн.
+costs-price-months = { $price } / { $count } мес.
+costs-price-years =
+    { $count ->
+        [one] { $price } / { $count } год
+        [few] { $price } / { $count } года
+        [many] { $price } / { $count } лет
+       *[other] { $price } / { $count } года
+    }
+costs-price-usage = ~{ $price } / мес.
+costs-renewal = Продление
+costs-renewal-auto = Автоматическое
+costs-renewal-manual = Ручное
+costs-converted-title = В пересчёте
+costs-converted = { $month } / мес. · { $year } / год
+costs-registry-expires = Дата окончания
+costs-registrar = Регистратор
+costs-status = Статус
+costs-looked = Последний запрос
+costs-unpublished = Не публикуется
+costs-phase-active = Активен
+costs-phase-auto-renewed = Льготный период автопродления
+costs-phase-redemption = Период восстановления
+costs-phase-pending-delete = Ожидает удаления
+costs-unregistered = Не зарегистрирован
+costs-unpublished-note = Реестр не публикует дату окончания. Укажите её вручную и обновите после продления.
+costs-unconfirmed = Продление не подтверждено.
+costs-unconfirmed-note = Реестр автоматически продлил срок до { $date }. Без оплаты продление отменят
+costs-redemption = Домен в периоде восстановления и скоро будет удалён.
+costs-redemption-note = Возможность и стоимость восстановления уточните у регистратора
+costs-pinned-note = Дата окончания указана вручную. В реестре — { $date }.
+costs-not-found = В реестре нет такого домена. Проверьте написание.
+costs-not-found-note = Укажите зарегистрированный домен без поддомена
+costs-offline = Не удаётся связаться с реестром. Запрос будет повторён автоматически.
+costs-offline-once = Не удаётся связаться с реестром.
+costs-offline-note = Последний успешный запрос: { $time }
+costs-limited = Слишком много запросов. Следующая попытка — после { $time }.
+costs-limited-once = Слишком много запросов. Повторите позже.
+costs-refused = Реестр отклоняет запросы. Укажите дату вручную и обновите после продления.
+costs-unreadable = Не удалось распознать ответ реестра. Укажите дату вручную.
+costs-unsupported = Для этого суффикса нет службы запросов. Укажите дату вручную и обновите после продления.
+costs-empty = Расходов нет
+costs-empty-note = Записывайте цены продления и сроки хостов и доменов. Уведомления приходят до окончания срока.
+costs-no-match = Подходящих расходов нет
+costs-all-recorded = Расходы записаны для всех хостов
+costs-read-failed = Не удалось прочитать хранилище. Записи не изменены.
+costs-delete = Удалить запись о расходах «{ $name }»?
+costs-delete-host = Цена, срок и заметки будут удалены, напоминания прекратятся. Связанные хосты не изменятся.
+costs-delete-domain = Цена, срок и заметки будут удалены, напоминания и запросы прекратятся. Сам домен не изменится.
+costs-host-none = Нет записи
+costs-host-shared = { $name } · общий для хостов: { $count }
+costs-notice-ahead =
+    { $count ->
+        [one] Срок через { $count } день ({ $date })
+        [few] Срок через { $count } дня ({ $date })
+        [many] Срок через { $count } дней ({ $date })
+       *[other] Срок через { $count } дня ({ $date })
+    }
+costs-notice-tomorrow = Срок завтра ({ $date })
+costs-notice-price = { $text }, продление { $price }
+costs-notice-today = Срок сегодня, продления ещё не было
+costs-notice-overdue =
+    { $count ->
+        [one] Просрочено на { $count } день, продления ещё не было
+        [few] Просрочено на { $count } дня, продления ещё не было
+        [many] Просрочено на { $count } дней, продления ещё не было
+       *[other] Просрочено на { $count } дня, продления ещё не было
+    }
+costs-notice-auto =
+    { $count ->
+        [0] Автопродление сегодня ({ $date })
+        [one] Автопродление через { $count } день ({ $date })
+        [few] Автопродление через { $count } дня ({ $date })
+        [many] Автопродление через { $count } дней ({ $date })
+       *[other] Автопродление через { $count } дня ({ $date })
+    }
+costs-notice-auto-price = { $text }, { $price }
+costs-notice-many = Скоро срок: { $count }
+costs-notice-names = { $names } и другие, всего { $count }
+costs-form-host = Расходы на хост
+costs-form-domains = Добавление доменов
+costs-form-edit = Изменение «{ $name }»
+costs-form-renew = Отметить «{ $name }» как продлённое
+costs-form-add-count = Добавить: { $count }
+costs-form-estimate = Оценка за месяц
+costs-form-yearly = В пересчёте { $price } / год
+costs-form-vendor-hint = По умолчанию — регистратор
+costs-form-lookup-note = При запросе домен передаётся соответствующему реестру. Запросы к некоторым реестрам не шифруются. Автоматические запросы можно отключить в разделе «Настройки · Расходы».
+costs-form-manual-note = В реестре — { $date }. Дата, указанная вручную, больше не обновляется автоматически.
+costs-form-renew-price = Цена продления ({ $currency })
+costs-form-renew-note = Прежний срок: { $date }, период: { $cycle }. Если цена изменилась, укажите её здесь. Дальше действует новая цена.
+costs-form-no-name = Введите название
+costs-form-long-name = Слишком длинное название
+costs-form-invalid-amount = Введите корректную сумму
+costs-form-large-amount = Слишком большая сумма
+costs-form-precise-amount = { $currency }: знаков после запятой не более { $count }
+costs-form-invalid-every = Допустимо 1–{ $max }
+costs-form-invalid-date = Введите корректную дату, например 2027-01-01
+costs-form-long-notes = Слишком длинные заметки
+costs-form-no-domains = Введите хотя бы один домен
+costs-form-many-domains = За один раз можно добавить доменов: { $max }. Остальные не показаны
+costs-result-asking = Выполняется запрос
+costs-result-waiting = Ожидает запроса
+costs-result-not-asked = Не запрашивался
+costs-result-unpublished = Реестр не публикует дату окончания
+costs-result-refused = Реестр отклоняет запросы
+costs-result-unsupported = Для этого суффикса нет службы запросов
+costs-result-failed = Запрос не удался и будет повторён автоматически
+costs-result-unreadable = Не удалось распознать ответ реестра
+costs-result-not-found = В реестре нет такого домена. Укажите зарегистрированный домен
+costs-result-recorded = Запись уже есть, повторно не добавляется
+costs-result-invalid = Недопустимый домен
+currency-cny = китайский юань
+currency-usd = доллар США
+currency-eur = евро
+currency-gbp = фунт стерлингов
+currency-jpy = японская иена
+currency-hkd = гонконгский доллар
+currency-twd = новый тайваньский доллар
+currency-krw = южнокорейская вона
+currency-sgd = сингапурский доллар
+currency-rub = российский рубль
+currency-aud = австралийский доллар
+currency-cad = канадский доллар
+currency-nzd = новозеландский доллар
+currency-chf = швейцарский франк
+currency-sek = шведская крона
+currency-nok = норвежская крона
+currency-dkk = датская крона
+currency-isk = исландская крона
+currency-pln = польский злотый
+currency-czk = чешская крона
+currency-huf = венгерский форинт
+currency-ron = румынский лей
+currency-uah = украинская гривна
+currency-kzt = казахстанский тенге
+currency-try = турецкая лира
+currency-ils = новый израильский шекель
+currency-aed = дирхам ОАЭ
+currency-inr = индийская рупия
+currency-idr = индонезийская рупия
+currency-myr = малайзийский ринггит
+currency-php = филиппинское песо
+currency-thb = тайский бат
+currency-vnd = вьетнамский донг
+currency-brl = бразильский реал
+currency-mxn = мексиканское песо
+currency-zar = южноафриканский рэнд
 win-setup-key-mismatch = Ключ хоста не совпадает с данными для подключения, поэтому подключение остановлено. Выполните команду на этом хосте ещё раз и вставьте новые данные.
 win-setup-entry = Добавить хост Windows…
 win-setup-title = Добавить хост Windows

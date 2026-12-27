@@ -46,7 +46,14 @@ use rokan_app::{
     theme::Metrics,
 };
 const RAIL_WIDTH: f32 = 52.;
-const SIDEBARS: [&str; 5] = ["hosts", "transfers-filter", "forwards-filter", "container-hosts", "manage-hosts"];
+const SIDEBARS: [&str; 6] = [
+    "hosts",
+    "transfers-filter",
+    "forwards-filter",
+    "costs-filter",
+    "container-hosts",
+    "manage-hosts",
+];
 #[derive(Clone, Copy, PartialEq)]
 enum Slide {
     Rest,
@@ -145,6 +152,7 @@ impl DockArea {
                 ModelId::Manage => cx.observe(&features.manage.clone(), |a, _, cx| a.refresh(false, cx)),
                 ModelId::Containers => cx.observe(&features.containers.clone(), |a, _, cx| a.refresh(false, cx)),
                 ModelId::Ai => cx.observe(&features.ai.clone(), |a, _, cx| a.refresh(false, cx)),
+                ModelId::Costs => cx.observe(&features.costs.clone(), |a, _, cx| a.refresh(false, cx)),
                 _ => continue,
             }
             .detach();
@@ -562,10 +570,12 @@ impl DockArea {
                         | "container-hosts"
                         | "transfers-filter"
                         | "forwards-filter"
+                        | "costs-filter"
                         | "host-detail"
                         | "container-detail"
                         | "ai-detail"
                         | "forward-detail"
+                        | "cost-detail"
                         | "transfer-detail"
                         | "files"
                         | "transfers"
@@ -599,7 +609,7 @@ impl DockArea {
                         .right(px(t.metrics.spacing[0]))
                         .top(px(match active.id {
                             "host-detail" | "ai-detail" => t.metrics.spacing[1],
-                            "manage-detail" | "container-detail" | "forward-detail" => (t.metrics.h44 - t.metrics.h32) / 2.,
+                            "manage-detail" | "container-detail" | "forward-detail" | "cost-detail" => (t.metrics.h44 - t.metrics.h32) / 2.,
                             "transfer-detail" => (t.metrics.h40 - t.metrics.h32) / 2.,
                             _ => 0.,
                         })),
@@ -845,6 +855,7 @@ mod tests {
             ),
             (Manage, vec![("manage-hosts", Leading), ("manage-detail", Trailing)]),
             (Forwards, vec![("forwards-filter", Leading), ("forward-detail", Trailing)]),
+            (Costs, vec![("costs-filter", Leading), ("cost-detail", Trailing)]),
             (Ai, vec![("ai-sidebar", Leading), ("ai-history", Bottom), ("ai-detail", Trailing)]),
         ] {
             let panels = cx.update(|cx| panels::catalogue(page, store.clone(), cx));
@@ -1003,7 +1014,14 @@ mod tests {
         };
         let overview = field(AppPage::Overview, cx);
         assert!(overview.is_some());
-        for page in [AppPage::Terminal, AppPage::Transfers, AppPage::Forwards, AppPage::Containers, AppPage::Manage] {
+        for page in [
+            AppPage::Terminal,
+            AppPage::Transfers,
+            AppPage::Forwards,
+            AppPage::Containers,
+            AppPage::Manage,
+            AppPage::Costs,
+        ] {
             assert_eq!(field(page, cx), overview, "{page:?}");
             cx.update(|w, _| assert!(w.try_find(("dock-menu", Leading as usize)).is_none(), "{page:?}: the top bar closes it"));
         }
@@ -1014,7 +1032,7 @@ mod tests {
     fn the_first_row_of_a_sidebar_moves_it(cx: &mut TestAppContext) {
         use gpui_kit::test::{TestQueryExt as _, TestWindowExt as _};
         let (store, shell, cx) = open(cx, SCENARIO);
-        for page in [AppPage::Transfers, AppPage::Forwards, AppPage::Containers, AppPage::Manage] {
+        for page in [AppPage::Transfers, AppPage::Forwards, AppPage::Containers, AppPage::Manage, AppPage::Costs] {
             shell.update_in(cx, |s, w, cx| s.show(Some(page), w, cx));
             crate::shot::finish_frames(cx);
             let dock = shell.read_with(cx, |s, _| s.dock().unwrap().clone());

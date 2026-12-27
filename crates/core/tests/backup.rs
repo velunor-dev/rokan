@@ -40,7 +40,8 @@ fn v1_backup_restores() {
             hosts: 1,
             keys: 1,
             secrets: 1,
-            commands: 1
+            commands: 1,
+            costs: 0
         }
     );
     assert!(checked.current_counts().is_none());

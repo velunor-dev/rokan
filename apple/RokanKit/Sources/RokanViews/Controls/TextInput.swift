@@ -3,6 +3,7 @@
 // of focus nor a commit and puts the caret at the end. The plain field is an NSTextField because SwiftUI's
 // accessibility modifiers leave the selection and the text ranges of its own field readable, and AppKit reads a cell
 // both through the current protocol and through the older attribute calls.
+// An accessory is a small button inside the field, behind the text.
 // Keep the error's identifier as a scroll target. Server prompts supply a rendered label instead of a Fluent ID.
 import AppKit
 import RokanCore
@@ -27,6 +28,8 @@ struct TextInput: View {
     @Environment(\.forcedState) private var forcedState
     #endif
     private let focusOnAppear: Bool
+    private let compact: Bool
+    private let accessory: AnyView?
     private let commit: @MainActor () -> Void
     @Environment(SettingsStore.self) private var settings
     @Environment(\.displayScale) private var displayScale
@@ -38,18 +41,21 @@ struct TextInput: View {
     init(
         _ labelID: String, text: Binding<String>, identifier: String, secure: Bool = false, reveals: Bool = false, mono: Bool = false,
         error: String? = nil, placeholder: String = "", icon: Icon? = nil, focusOnAppear: Bool = false,
-        showsLabel: Bool = true, showsError: Bool = true, commit: @escaping @MainActor () -> Void = {}
+        showsLabel: Bool = true, showsError: Bool = true, compact: Bool = false, accessory: AnyView? = nil,
+        commit: @escaping @MainActor () -> Void = {}
     ) {
         self.init(
             label: L(labelID), text: text, identifier: identifier, secure: secure, reveals: reveals, mono: mono, error: error, placeholder: placeholder, icon: icon,
-            focusOnAppear: focusOnAppear, showsLabel: showsLabel, showsError: showsError, commit: commit
+            focusOnAppear: focusOnAppear, showsLabel: showsLabel, showsError: showsError, compact: compact,
+            accessory: accessory, commit: commit
         )
     }
 
     init(
         label: String, hint: String = "", text: Binding<String>, identifier: String, secure: Bool = false, reveals: Bool = false, mono: Bool = false,
         error: String? = nil, placeholder: String = "", icon: Icon? = nil, focusOnAppear: Bool = false,
-        showsLabel: Bool = true, showsError: Bool = true, commit: @escaping @MainActor () -> Void = {}
+        showsLabel: Bool = true, showsError: Bool = true, compact: Bool = false, accessory: AnyView? = nil,
+        commit: @escaping @MainActor () -> Void = {}
     ) {
         self.label = label
         self.hint = hint
@@ -64,6 +70,8 @@ struct TextInput: View {
         self.placeholder = placeholder
         self.icon = icon
         self.focusOnAppear = focusOnAppear
+        self.compact = compact
+        self.accessory = accessory
         self.commit = commit
     }
 
@@ -89,7 +97,7 @@ struct TextInput: View {
             field
                 .labelsHidden()
                 .textFieldStyle(.plain)
-                .font(Font(theme.font(mono ? .mono : .body)))
+                .font(Font(theme.font(mono ? .mono : compact ? .small : .body)))
                 .foregroundStyle(theme.color(.text))
                 .focused($focused)
                 .onSubmit(commit)
@@ -116,8 +124,9 @@ struct TextInput: View {
                     }
                 }
                 .modifier(Reveal(shown: reveals ? revealed : nil, identifier: identifier, toggle: reveal))
+                .modifier(Accessory(view: accessory))
                 .padding(.horizontal, theme.spacing(1))
-                .frame(height: CGFloat(theme.metrics.h32))
+                .frame(height: CGFloat(compact ? theme.metrics.h24 : theme.metrics.h32))
                 .background {
                     shape.fill(theme.color(.field).shadow(.inner(
                         color: theme.color(.terminal).opacity(invalid ? 0.35 : 0.24),
@@ -171,6 +180,18 @@ private struct Reveal: ViewModifier {
             }
         } else {
             content
+        }
+    }
+}
+
+private struct Accessory: ViewModifier {
+    let view: AnyView?
+    @Environment(SettingsStore.self) private var settings
+
+    func body(content: Content) -> some View {
+        HStack(spacing: settings.theme.spacing(0)) {
+            content
+            if let view { view.fixedSize().padding(.trailing, -settings.theme.spacing(0)) }
         }
     }
 }

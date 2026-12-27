@@ -23,6 +23,7 @@ pub enum TabMark {
 pub struct Choice {
     pub(crate) id: Option<&'static str>,
     pub title: SharedString,
+    pub(crate) brief: Option<SharedString>,
     pub(crate) spoken: Option<String>,
     pub(crate) help: Option<String>,
     pub detail: Option<SharedString>,
@@ -38,6 +39,7 @@ impl Choice {
         Self {
             id: None,
             title: title.into(),
+            brief: None,
             spoken: None,
             help: None,
             detail: None,
@@ -48,6 +50,10 @@ impl Choice {
             enabled: true,
             hovered: false,
         }
+    }
+    pub fn brief(mut self, brief: impl Into<SharedString>) -> Self {
+        self.brief = Some(brief.into());
+        self
     }
     pub fn detail(mut self, detail: impl Into<SharedString>) -> Self {
         self.detail = Some(detail.into());

@@ -108,7 +108,7 @@ struct FilesPanel: View {
     @ViewBuilder private var empty: some View {
         if files.snapshot.status == .ready, files.snapshot.shown == 0, let session = files.session {
             if files.snapshot.total > 0 {
-                NoMatches(title: "ui-files-no-match", page: "files") { files.setFilter(session: session, text: "") }
+                NoMatches(title: L("ui-files-no-match"), page: "files") { files.setFilter(session: session, text: "") }
             } else {
                 EmptyPage("ui-files-empty", identifier: "files-empty").allowsHitTesting(false)
             }

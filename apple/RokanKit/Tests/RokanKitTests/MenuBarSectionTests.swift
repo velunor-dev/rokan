@@ -13,7 +13,8 @@ import Testing
         let s = try await Scene()
         defer { s.close() }
         let order = SettingsPage.Category.allCases
-        #expect(order.neighbour(of: .monitor, moving: .down, vertical: true) == .menuBar)
+        #expect(order.neighbour(of: .monitor, moving: .down, vertical: true) == .costs)
+        #expect(order.neighbour(of: .costs, moving: .down, vertical: true) == .menuBar)
         #expect(order.neighbour(of: .menuBar, moving: .down, vertical: true) == .security)
         s.mountRoot()
         try s.host.press("settings-menubar")

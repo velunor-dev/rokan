@@ -4,6 +4,7 @@ use super::*;
 use crate::app::{RootAccess, RootChangeOutcome};
 use crate::backend::real::write_atomically;
 use crate::backend::{Backend, CountedSecret, DesktopLink, EnvRead, GrantedKey, ImportSource, SecretValues, SourceProbe};
+use crate::costs::lookup as domain;
 use crate::{
     ai::{EnvSource, InstallResult, SecretGrant},
     backend::ServerStatus,
@@ -388,6 +389,7 @@ impl Backend for MockBackend {
             state.keys.clear();
             state.deployments.clear();
             state.commands.clear();
+            state.costs.clear();
             state.recent.clear();
             Ok(state.root_id())
         }))
@@ -716,6 +718,9 @@ impl Backend for MockBackend {
             state.recent.retain(|recent| recent.connection != id);
             state.bench_results.retain(|r| r.connection != id);
             state.host_info.remove(&id);
+            for cost in &mut state.costs {
+                cost.entry.hosts.retain(|host| *host != id);
+            }
             Ok(())
         })
     }
@@ -1515,6 +1520,36 @@ impl Backend for MockBackend {
             state.commands.clear();
             Ok(())
         })
+    }
+
+    fn costs(&self) -> BoxFuture<'_, BResult<Vec<Cost>>> {
+        self.run(method::COSTS, |state| {
+            state.unlocked()?;
+            Ok(state.costs.clone())
+        })
+    }
+
+    fn save_costs(&self, costs: Vec<(Option<Uuid>, CostEntry)>) -> BoxFuture<'_, BResult<Vec<Cost>>> {
+        self.run(method::SAVE_COSTS, move |state| {
+            state.unlocked()?;
+            state.save_costs(costs)
+        })
+    }
+
+    fn delete_cost(&self, id: Uuid) -> BoxFuture<'_, BResult<()>> {
+        self.run(method::DELETE_COST, move |state| {
+            state.unlocked()?;
+            state.costs.retain(|cost| cost.id != id);
+            Ok(())
+        })
+    }
+
+    fn look_up_domain(&self, name: String) -> BoxFuture<'_, Result<domain::Found, domain::Fault>> {
+        self.ask_registry(name)
+    }
+
+    fn exchange_rates(&self) -> BoxFuture<'_, BResult<Vec<u8>>> {
+        self.finish(self.quiet(method::EXCHANGE_RATES), |state| state.exchange_rates())
     }
 
     fn recent_paths(&self) -> BoxFuture<'_, BResult<Vec<RecentPath>>> {

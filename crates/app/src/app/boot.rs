@@ -339,7 +339,7 @@ impl Core {
                 self.opened(locked, Ok(locked), root);
                 if !locked {
                     self.settings.load_quick().await;
-                    self.load_host_info().await;
+                    self.load_records().await;
                     self.notify(ModelId::Settings);
                 }
                 Boot::Ready
@@ -365,7 +365,7 @@ impl Core {
             Ok(root) => {
                 self.opened(false, Ok(false), root);
                 self.settings.load_quick().await;
-                self.load_host_info().await;
+                self.load_records().await;
                 self.notify(ModelId::Settings);
                 self.publish(generation, Boot::Ready).await;
                 Ok(())
@@ -398,7 +398,7 @@ impl Core {
             Ok(root) => {
                 self.opened(false, Ok(protected), root);
                 self.settings.load_quick().await;
-                self.load_host_info().await;
+                self.load_records().await;
                 self.notify(ModelId::Settings);
                 self.publish(generation, Boot::Ready).await;
                 Ok(())

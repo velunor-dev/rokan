@@ -111,7 +111,7 @@ struct HostInspector: View {
                 .padding(.bottom, theme.spacing(2))
             }
             DetailSections(
-                page: "overview", order: DetailOrder(ids: ["desktop", "resources", "system", "processes", "containers"], closed: ["system"]),
+                page: "overview", order: DetailOrder(ids: ["desktop", "resources", "system", "costs", "processes", "containers"], closed: ["system"]),
                 hidden: Set(model.connected ? [] : ["resources", "processes", "containers"])
                     .union(card?.picture == nil && !settable ? ["desktop"] : [])
                     .union(desktop || usage?.distroId == "windows" ? ["containers"] : [])
@@ -127,6 +127,8 @@ struct HostInspector: View {
                     section(L("hosts-column-os"), meta: model.details.summary, expanded: expanded, rows: model.details.lines.count) {
                         Self.lines(theme, model.details.lines, identifier: "host-detail").padding(theme.spacing(3))
                     }
+                case "costs":
+                    HostCostsSection(connection: model.row.id, expanded: expanded)
                 case "processes":
                     let snapshot = processes.snapshot
                     let by = snapshot.sort.column == "cpu" ? L("ui-host-by-cpu") : TopProcesses.title(snapshot)

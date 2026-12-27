@@ -101,6 +101,7 @@ public struct Root: View {
         .environment(stores.ai)
         .environment(stores.containers)
         .environment(stores.processes)
+        .environment(stores.costs)
         .modifier(MotionSetting())
     }
 }

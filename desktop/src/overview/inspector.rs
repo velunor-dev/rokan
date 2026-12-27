@@ -2,7 +2,7 @@
 use super::*;
 use rokan_app::{
     hosts::{HostAction, HostRow, HostStatus, host_action_icon},
-    layout::{DetailSection, LayoutEdit, detail_sections},
+    layout::{LayoutEdit, detail_sections},
     monitor::host_details,
     tunnels::TopologyDetail,
 };
@@ -46,15 +46,7 @@ impl Render for Inspector {
             desktop_detail::follow(host, &self.store, w, cx)
         }
         let s = self.store.read(cx);
-        let defaults: Vec<_> = desktop
-            .iter()
-            .map(|_| "desktop")
-            .chain(["resources", "system", "processes", "containers"])
-            .map(|id| DetailSection {
-                id: id.into(),
-                collapsed: id == "system",
-            })
-            .collect();
+        let defaults = detail_defaults(desktop.is_some());
         let settings = s.core().settings();
         let stored = settings.layout("overview".into()).map(|l| l.sections).unwrap_or_default();
         let mut sections = detail_sections(stored, defaults.clone());
@@ -215,6 +207,7 @@ impl Render for Inspector {
         for (section, progress) in sections.into_iter().zip(progress) {
             let open = !section.collapsed;
             let id = section.id;
+            let (mut costs, mut action) = (None, None);
             let (label, content) = match id.as_str() {
                 "desktop" => (
                     "ai-desktop",
@@ -225,6 +218,15 @@ impl Render for Inspector {
                 ),
                 "resources" if connected => ("ui-host-resources", crate::monitor::inspector_resources(&row.id, s, w, cx)),
                 "system" => ("hosts-column-os", None),
+                "costs" => {
+                    let section = crate::costs::host(&self.store, &row.id, cx);
+                    let body = section.map(|section| {
+                        costs = Some(section.meta);
+                        action = section.action;
+                        section.body
+                    });
+                    ("ui-nav-costs", body)
+                }
                 "processes" if connected => ("ui-panel-processes", crate::processes::inspector_section(&row.id, s, w, cx)),
                 "containers" if connected && !windows => ("ui-nav-containers", crate::containers::inspector_section(&row.id, s, w, cx)),
                 _ => continue,
@@ -253,12 +255,14 @@ impl Render for Inspector {
                     }
                 }
                 "system" if !open => Some(details.summary.clone()),
+                "costs" => costs,
                 _ => None,
             };
             let section = ui::disclosure(gpui_kit::SharedString::from(key.clone()), t(label), open)
                 .build(theme)
                 .debug_selector(move || key)
-                .w_full()
+                .flex_1()
+                .min_w_0()
                 .h(px(m.h32))
                 .px(px(m.spacing[2]))
                 .gap(px(m.spacing[1]))
@@ -284,6 +288,8 @@ impl Render for Inspector {
                     );
                     a.update(cx, |s, cx| s.run(async move { write.wait().await }, cx))
                 });
+            let action = action.map(|action| div().flex_none().pr(px(m.spacing[1])).child(action));
+            let section = div().flex().items_center().child(section).children(action);
             let mut group = div().border_b(px(m.separator)).border_color(theme.host_detail_separator).child(section);
             if progress.shown() {
                 let body = div().opacity(progress.progress).overflow_hidden();

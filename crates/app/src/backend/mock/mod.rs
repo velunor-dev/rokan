@@ -24,6 +24,7 @@ use rokan_core::connections::{
     AuthRef, ConnectionDraft, ConnectionError, ConnectionOptions, ConnectionProfile, Deployment, RevokeStatus, SecretChange, VerifyStatus, WriteStatus,
     normalized_tags,
 };
+use rokan_core::costs::{Cost, CostEntry};
 use rokan_core::forwards::{Forward, ForwardDraft, validate};
 use rokan_core::groups::Group;
 use rokan_core::import::{
@@ -65,6 +66,7 @@ mod ai;
 mod connections;
 #[cfg(feature = "mock")]
 mod controls;
+pub(crate) mod costs;
 mod deployment;
 mod desktops;
 mod docker;
@@ -88,6 +90,7 @@ mod transfers;
 mod tunnels;
 mod vault;
 
+pub use costs::MockCostScene;
 #[cfg(feature = "mock")]
 pub use desktops::MockDesktopScene;
 pub use desktops::{MockDesktop, MockScreen};
@@ -321,13 +324,16 @@ impl App {
     pub fn mock(scenario: MockScenario, listener: Arc<dyn Listener>) -> Arc<App> {
         let mock = MockBackend::new(scenario);
         let app = App::owned(|_| mock.clone(), listener);
+        if matches!(scenario, MockScenario::Showcase | MockScenario::Overview | MockScenario::Management) {
+            costs::seed(&app);
+        }
         #[cfg(feature = "mock")]
         let _ = app.mock.set(mock);
         app
     }
 }
 
-const GATE_WAIT: Duration = Duration::from_secs(5);
+const GATE_WAIT: Duration = Duration::from_secs(30);
 
 #[derive(Clone)]
 pub struct Gate(Arc<GateState>);
@@ -489,6 +495,8 @@ struct State {
     discards: Vec<TransferRequest>,
     quick_commands: Option<Vec<u8>>,
     commands: Vec<Command>,
+    costs: Vec<Cost>,
+    registries: costs::Registries,
     recent: Vec<RecentPath>,
     bench_results: Vec<rokan_core::vault::secrets::BenchResult>,
     host_info: super::HostInfo,

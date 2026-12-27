@@ -15,7 +15,7 @@ encoding_rs.workspace = true
 getrandom.workspace = true
 hex.workspace = true
 hkdf.workspace = true
-jiff.workspace = true
+jiff = { workspace = true, features = ["serde"] }
 log.workspace = true
 miniz_oxide.workspace = true
 rokan-bench = { path = "../bench" }

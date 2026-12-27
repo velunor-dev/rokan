@@ -17,7 +17,7 @@ import Testing
         let fixture = try await Fixture.make(Fixture.showcase)
         defer { fixture.model.shutdown() }
         func widths(_ count: Int) -> [CGFloat] {
-            TopBar.pages(tabs: count, forwards: UInt32(count)).map { choice in
+            TopBar.pages(tabs: count, forwards: UInt32(count), costs: UInt32(count)).map { choice in
                 let tab = TabChoice(choice: choice, selected: count > 0, segment: nil) {}
                 return NSHostingView(rootView: tab.fixedSize().environment(fixture.model.settings)).fittingSize.width
             }
@@ -25,7 +25,7 @@ import Testing
         for scale: UInt32 in [80, 100, 150] {
             let settings = fixture.model.settings
             try await settings.setUiScale(scale)
-            let plain = TopBar.pages(tabs: 0, forwards: 0).map { page in
+            let plain = TopBar.pages(tabs: 0, forwards: 0, costs: 0).map { page in
                 let choice = Choice(value: page.value, title: page.title, identifier: page.identifier)
                 let tab = TabChoice(choice: choice, selected: false, segment: nil) {}
                 return NSHostingView(rootView: tab.fixedSize().environment(settings)).fittingSize.width
@@ -156,18 +156,18 @@ import Testing
     }
 
     @Test func pageArrowsAndCounts() {
-        let tabs = TopBar.pages(tabs: 4, forwards: 1)
+        let tabs = TopBar.pages(tabs: 4, forwards: 1, costs: 2)
         let pages = tabs.map(\.value)
-        #expect(pages == [.overview, .terminal, .containers, .manage, .forwards])
-        #expect(tabs.map(\.detail) == [nil, "4", nil, nil, "1"])
-        #expect(TopBar.pages(tabs: 0, forwards: 0).allSatisfy { $0.detail == nil })
+        #expect(pages == [.overview, .terminal, .containers, .manage, .forwards, .costs])
+        #expect(tabs.map(\.detail) == [nil, "4", nil, nil, "1", "2"])
+        #expect(TopBar.pages(tabs: 0, forwards: 0, costs: 0).allSatisfy { $0.detail == nil })
         #expect(pages.neighbour(of: .overview, moving: .right) == .terminal)
         #expect(pages.neighbour(of: .forwards, moving: .left) == .manage)
-        #expect(pages.neighbour(of: .forwards, moving: .right) == nil)
+        #expect(pages.neighbour(of: .costs, moving: .right) == nil)
         #expect(pages.neighbour(of: .overview, moving: .left) == nil)
         for page: AppPage in [.transfers, .ai, .settings] {
             #expect(pages.neighbour(of: page, moving: .right) == .overview)
-            #expect(pages.neighbour(of: page, moving: .left) == .forwards)
+            #expect(pages.neighbour(of: page, moving: .left) == .costs)
         }
         #expect(pages.neighbour(of: .overview, moving: .up) == nil)
     }
@@ -195,7 +195,7 @@ import Testing
             let more = try #require(AX.find("nav-more", in: scene.frame))
             #expect(AX.name(more) == "More pages")
             #expect(!AX.selected(more))
-            let ids = TopBar.pages(tabs: 0, forwards: 0).map(\.identifier)
+            let ids = TopBar.pages(tabs: 0, forwards: 0, costs: 0).map(\.identifier)
             let visible = ids.filter { AX.find($0, in: scene.frame) != nil }
             #expect(!visible.isEmpty && visible.count < ids.count)
             #expect(visible == Array(ids.prefix(visible.count)))
@@ -250,7 +250,7 @@ import Testing
                 try await s.until { s.window.size.width == width }
                 let field = try #require(s.field("global-search"))
                 let box = s.frame.convertToScreen(field.convert(field.bounds, to: nil))
-                let last = try #require(AX.frame("nav-more", in: s.frame) ?? AX.frame("nav-forwards", in: s.frame))
+                let last = try #require(AX.frame("nav-more", in: s.frame) ?? AX.frame("nav-costs", in: s.frame))
                 let button = try #require(AX.frame("topbar-local-terminal", in: s.frame))
                 #expect(box.width > 0 && last.maxX < box.minX && box.maxX < button.minX, "\(width): \(last), \(box), \(button)")
             }

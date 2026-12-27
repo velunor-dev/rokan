@@ -11,6 +11,7 @@
 //! quick-command textarea and the terminal command bar use it, and every single-line field renders through FieldView
 //! (check.sh keeps base::Input::new here and PressEnter matching inside ui). on_enter also skips a composing PressEnter,
 //! for inputs rendered elsewhere.
+//! `trailing` puts a button that opens a list or a calendar at the end of the field, and `compact` fits it into a table row.
 //! A field that loses focus mid-composition keeps the text as typed (gpui-base); on Windows os::ime ends the composition.
 //! Command bars (terminal, batch) edit a textarea through command_input and command_field: single-line inputs silently
 //! strip line breaks and tabs, so a multi-line command would run changed. It shows up to COMMAND_ROWS lines, as many as
@@ -213,6 +214,8 @@ pub struct TextInput<'a> {
     focused: bool,
     escape: Option<Listener<Escape>>,
     holds_press: bool,
+    trailing: Option<gpui_kit::AnyElement>,
+    compact: bool,
 }
 pub fn sidebar_filter<'a>(input: &'a Entity<InputState>, theme: &'a Theme) -> TextInput<'a> {
     TextInput {
@@ -235,6 +238,8 @@ pub fn text_input<'a>(input: &'a Entity<InputState>, theme: &'a Theme) -> TextIn
         focused: false,
         escape: None,
         holds_press: false,
+        trailing: None,
+        compact: false,
     }
 }
 impl TextInput<'_> {
@@ -274,10 +279,19 @@ impl TextInput<'_> {
         self.escape = Some(std::rc::Rc::new(escape));
         self
     }
+    pub(super) fn trailing(mut self, button: impl IntoElement) -> Self {
+        self.trailing = Some(button.into_any_element());
+        self
+    }
+    pub(super) fn compact(mut self, compact: bool) -> Self {
+        self.compact = compact;
+        self
+    }
     fn field(&self, invalid: bool) -> FieldView {
         let t = self.theme;
         let m = &t.metrics;
         let field = input_surface(t, invalid, self.focused)
+            .when(self.compact, |e| e.h(px(m.h24)).text_size(px(m.caption)))
             .when(self.mono, |e| e.font_family(t.terminal_family.clone()))
             .when_some(self.icon, |e, g| e.child(icon(g, px(m.icon_small), t.color(Icon))));
         self.editor(field, t.color(Field), (!invalid).then_some(m.accent_line))
@@ -291,6 +305,7 @@ impl TextInput<'_> {
             focus_line,
             escape: self.escape.clone(),
             holds_press: self.holds_press,
+            trailing: None,
             dots: self.large_mask.then_some(px(t.metrics.h24)),
             reveal: self.reveal.clone().map(|(id, disabled)| {
                 ["ui-ai-secret-show", "ui-ai-secret-hide"].map(|title| {
@@ -367,7 +382,8 @@ impl TextInput<'_> {
         let t = self.theme;
         let input = self.input.entity_id();
         let m = &t.metrics;
-        let field = self.field(self.invalid || self.error.is_some());
+        let mut field = self.field(self.invalid || self.error.is_some());
+        field.trailing = self.trailing;
         div()
             .flex()
             .flex_col()
@@ -419,6 +435,7 @@ struct FieldView {
     escape: Option<Listener<Escape>>,
     holds_press: bool,
     dots: Option<gpui_kit::Pixels>,
+    trailing: Option<gpui_kit::AnyElement>,
     reveal: Option<[ButtonFace; 2]>,
     style: InputEditorStyle,
 }
@@ -496,6 +513,10 @@ impl RenderOnce for FieldView {
                     .child(base::Input::new(&self.input)),
             )
             .children(reveal.map(|(_, button)| div().flex_none().capture_any_mouse_down(|_, w, _| w.prevent_default()).child(button)))
+            .children(
+                self.trailing
+                    .map(|button| div().flex_none().capture_any_mouse_down(|_, w, _| w.prevent_default()).child(button)),
+            )
             .children(first_input(
                 focus.clone(),
                 editable,

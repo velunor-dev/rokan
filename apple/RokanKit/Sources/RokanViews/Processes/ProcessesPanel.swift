@@ -137,7 +137,7 @@ struct ProcessesPanel: View {
             }
             Group {
                 if Self.presentation(snapshot) == .noMatch {
-                    NoMatches(title: "ui-processes-empty", page: "processes") { processes.setFilter("") }
+                    NoMatches(title: L("ui-processes-empty"), page: "processes") { processes.setFilter("") }
                 } else if processes.rows.isEmpty {
                     EmptyPage("ui-processes-empty", identifier: "processes-empty")
                 } else {

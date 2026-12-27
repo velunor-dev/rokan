@@ -234,6 +234,23 @@ import RokanCore
 
     public func setOptionAsMeta(_ on: Bool) async throws { try await apply { try await model.setOptionAsMeta(on: on) } }
 
+    public func setCostReminder(_ days: UInt16?) async throws {
+        try await apply { try await model.setCostReminder(days: days) }
+    }
+
+    public func setCostLookup(_ on: Bool) async throws {
+        try await apply { try await model.setCostLookup(on: on) }
+    }
+
+    public func setCostCurrency(_ code: String?) async throws {
+        try await apply { try await model.setCostCurrency(currency: code.map { .code(code: $0) } ?? CostCurrency.none) }
+    }
+
+    public func currencyChoices() -> [CurrencyChoice] {
+        _ = (snapshot, Labels.shared.language)
+        return model.currencyChoices()
+    }
+
     public func setCertNotice(_ on: Bool) async throws {
         try await apply { try await model.setCertNotice(on: on) }
     }

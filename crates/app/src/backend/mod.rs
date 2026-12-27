@@ -13,6 +13,7 @@
 //! cancel can fail and an in-flight channel open can outlive it.
 //!
 //! Check a supplied file route before dialing. `FilesLink::route` must be a local read.
+//! `look_up_domain` takes a name in its ASCII form.
 //! `list_ahead` never shares the session of a `FilesLink`, never dials and does not say why it failed.
 //! Private mkdir needs mode verification. A false `set_mode` result means the operation
 //! could follow a link. Local entry metadata follows links while the link flag describes
@@ -34,6 +35,7 @@ mod local;
 #[cfg(any(test, feature = "mock"))]
 pub mod mock;
 pub mod real;
+mod registry;
 
 use std::future::Future;
 use std::io;
@@ -43,6 +45,7 @@ use std::sync::Arc;
 
 use crate::ai::{EnvSource, InstallResult, SecretGrant};
 use crate::app::{RootAccess, RootChangeOutcome};
+use crate::costs::lookup as domain;
 use rokan_core::cloud::CloudError;
 use rokan_core::collect::desktop::DesktopSettings;
 use rokan_core::collect::docker;
@@ -50,6 +53,7 @@ use rokan_core::collect::route::{RouteRequest, RouteUpdate};
 use rokan_core::collect::{Filesystem, Info, Listing, Past, Reading, Signal, Signalled, System, Target};
 use rokan_core::commands::Command;
 use rokan_core::connections::{ConnectionDraft, ConnectionError, ConnectionProfile, Deployment, SecretChange};
+use rokan_core::costs::{Cost, CostEntry};
 use rokan_core::datadir::DataDirError;
 use rokan_core::forwards::{Forward, ForwardDraft};
 use rokan_core::groups::Group;
@@ -591,6 +595,11 @@ pub trait Backend: Send + Sync {
     fn record_command(&self, line: String) -> BoxFuture<'_, BResult<Vec<Command>>>;
     fn delete_command(&self, id: Uuid) -> BoxFuture<'_, BResult<()>>;
     fn clear_commands(&self) -> BoxFuture<'_, BResult<()>>;
+    fn costs(&self) -> BoxFuture<'_, BResult<Vec<Cost>>>;
+    fn save_costs(&self, costs: Vec<(Option<Uuid>, CostEntry)>) -> BoxFuture<'_, BResult<Vec<Cost>>>;
+    fn delete_cost(&self, id: Uuid) -> BoxFuture<'_, BResult<()>>;
+    fn look_up_domain(&self, name: String) -> BoxFuture<'_, Result<domain::Found, domain::Fault>>;
+    fn exchange_rates(&self) -> BoxFuture<'_, BResult<Vec<u8>>>;
 
     fn recent_paths(&self) -> BoxFuture<'_, BResult<Vec<RecentPath>>>;
     fn record_recent_paths(&self, connection: Uuid, used: Vec<(bool, String)>) -> BoxFuture<'_, BResult<Vec<RecentPath>>>;

@@ -284,7 +284,7 @@ public struct OverviewPage: View {
                 .modifier(ContentEntrance(id: mode))
                 .overlay {
                     if content == .noMatch {
-                        NoMatches(title: "ui-hosts-no-match", page: "overview", detail: snapshot.noMatchNote) {
+                        NoMatches(title: L("ui-hosts-no-match"), page: "overview", detail: snapshot.noMatchNote) {
                             hosts.setQuery("")
                             hosts.setStatusFilter(.all)
                             hosts.setScope(.all)

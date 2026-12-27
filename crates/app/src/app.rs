@@ -16,6 +16,9 @@
 //! on a borrowed current-thread runtime it would block the executor its open tasks need, so the
 //! wait runs to the deadline. Move the wait off the caller if a caller ever needs to shut down
 //! from inside the runtime.
+//!
+//! The costs show the names of hosts and follow the settings, so `notify_many` brings them up to date first.
+//! `Core::costs` is there for that: notices come from tasks, where the last handle of the `App` must not be dropped.
 
 mod backup;
 mod restore;
@@ -38,6 +41,7 @@ use crate::bench::Bench;
 pub use crate::cert_watch::CertAlert;
 use crate::commands::Commands;
 use crate::containers::Containers;
+use crate::costs::Costs;
 use crate::deployments::RevokeTarget;
 use crate::desktops::Desktops;
 use crate::editor::Editor;
@@ -74,6 +78,7 @@ pub struct Counts {
     pub keys: u32,
     pub secrets: u32,
     pub commands: u32,
+    pub costs: u32,
 }
 
 pub use rokan_core::vault::restore::RestoreRecord;
@@ -131,6 +136,7 @@ pub enum ModelId {
     Latency,
     Tunnels,
     Desktops,
+    Costs,
     WindowsSetup,
 }
 
@@ -262,6 +268,7 @@ pub enum AppPage {
     Manage,
     Forwards,
     Ai,
+    Costs,
     Settings,
 }
 
@@ -469,6 +476,7 @@ pub struct App {
     tunnels: Arc<Tunnels>,
     manage: Arc<ManageModel>,
     commands: Arc<Commands>,
+    costs: Arc<Costs>,
     files: Arc<Files>,
     transfers: Arc<Transfers>,
     monitor: Arc<Monitor>,
@@ -484,6 +492,7 @@ pub(crate) struct Core {
     pub(crate) info_version: std::sync::atomic::AtomicU64,
     pub(crate) host_info: Mutex<Option<crate::backend::HostInfo>>,
     pub(crate) app: OnceLock<Weak<App>>,
+    costs: OnceLock<Weak<Costs>>,
     pub(crate) backend: Arc<dyn Backend>,
     listener: Arc<dyn Listener>,
     pub(crate) runtime: Handle,
@@ -571,6 +580,7 @@ impl App {
             info_version: Default::default(),
             host_info: Mutex::default(),
             app: OnceLock::new(),
+            costs: OnceLock::new(),
             dns_wake: Arc::default(),
             latency_wake: Arc::default(),
             tunnel_wake: Arc::default(),
@@ -676,6 +686,7 @@ impl App {
             manage,
             containers: Arc::new(Containers::new(core.clone(), hosts.clone(), sessions.clone(), monitor.clone())),
             commands: Arc::new(Commands::new(core.clone(), sessions.clone())),
+            costs: Arc::new(Costs::new(core.clone(), hosts.clone())),
             prompts,
             sessions,
             forwards,
@@ -693,8 +704,10 @@ impl App {
         app.latency.start();
         app.desktops.start();
         app.tunnels.start_polling();
+        app.costs.start();
         app.manage.start_dns();
         app.core.app.set(Arc::downgrade(&app)).unwrap();
+        let _ = app.core.costs.set(Arc::downgrade(&app.costs));
         app
     }
 
@@ -920,6 +933,10 @@ impl App {
         self.commands.clone()
     }
 
+    pub fn costs(&self) -> Arc<Costs> {
+        self.costs.clone()
+    }
+
     pub fn files(&self) -> Arc<Files> {
         self.files.clone()
     }
@@ -1009,6 +1026,7 @@ impl App {
         let containers = self.containers.clone();
         let batches = self.batches.clone();
         let (commands, editor, import, files) = (self.commands.clone(), self.editor.clone(), self.import.clone(), self.files.clone());
+        let costs = self.costs.clone();
         let windows_setup = self.windows_setup.clone();
         let (prompts, sessions, rechecks) = (self.prompts.clone(), self.sessions.clone(), self.rechecks.clone());
         let clear = move || {
@@ -1021,6 +1039,7 @@ impl App {
             manage.unwatch();
             manage.forget_all_plugins();
             commands.forget();
+            costs.forget();
             files.forget_recent();
             editor.close();
             windows_setup.close();
@@ -1188,8 +1207,16 @@ impl Core {
         if models.iter().any(|model| matches!(model, ModelId::Manage | ModelId::App)) {
             self.tunnel_wake.notify_one();
         }
+        let mut models = models.to_vec();
+        if models.iter().any(|model| matches!(model, ModelId::Hosts | ModelId::Settings))
+            && let Some(costs) = self.costs.get().and_then(Weak::upgrade)
+        {
+            let mut more = costs.refresh();
+            more.retain(|model| !models.contains(model));
+            models.append(&mut more);
+        }
         let mut tray = false;
-        for &model in models {
+        for model in models {
             tray |= matches!(
                 model,
                 ModelId::App
@@ -1630,7 +1657,8 @@ mod tests {
                 method::LOAD_SETTINGS,
                 method::USER_THEMES,
                 method::OPEN_VAULT,
-                method::QUICK_COMMANDS
+                method::QUICK_COMMANDS,
+                method::COSTS
             ]
         );
         assert_eq!(app.state(), ready(false, Some(BootState::DataDirInUse)));

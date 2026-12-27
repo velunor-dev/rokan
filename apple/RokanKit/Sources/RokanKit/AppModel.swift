@@ -269,6 +269,7 @@ import RokanCore
     public let manage: ManageStore
     public let containers: ContainersStore
     public let processes: ProcessesStore
+    public let costs: CostsStore
 
     public init(
         app: RokanCore.App, model: AppModel, bridge: Bridge, importer: (any ImportProtocol)? = nil,
@@ -296,5 +297,6 @@ import RokanCore
         containers = ContainersStore(containers: app.containers(), bridge: bridge)
         model.onLock { [containers] in containers.clearWindow() }
         processes = ProcessesStore(processes: app.processes(), bridge: bridge)
+        costs = CostsStore(costs: app.costs(), bridge: bridge)
     }
 }

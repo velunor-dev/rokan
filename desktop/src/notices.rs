@@ -15,12 +15,13 @@ const CLOUD: &str = "rokan-cloud-backup";
 #[cfg(test)]
 const BATCH: &str = "transfers-done";
 
-const SOURCES: [(ModelId, Option<NoticeSource>); 6] = [
+const SOURCES: [(ModelId, Option<NoticeSource>); 7] = [
     (ModelId::Sessions, Some(NoticeSource::Session)),
     (ModelId::Transfers, Some(NoticeSource::Transfer)),
     (ModelId::Transfers, Some(NoticeSource::Batch)),
     (ModelId::CertAlerts, Some(NoticeSource::Cert)),
     (ModelId::Monitor, Some(NoticeSource::Monitor)),
+    (ModelId::Costs, Some(NoticeSource::Cost)),
     (ModelId::Cloud, None),
 ];
 
@@ -41,6 +42,7 @@ enum Route {
     Latency,
     Transfers,
     Certificates(String),
+    Costs,
 }
 
 impl Route {
@@ -57,6 +59,7 @@ impl Route {
             }
             Route::Session | Route::Latency => Some(AppPage::Terminal),
             Route::Transfers => Some(AppPage::Transfers),
+            Route::Costs => Some(AppPage::Costs),
             Route::Certificates(host) => {
                 root.read(cx)
                     .store
@@ -69,7 +72,7 @@ impl Route {
             }
         };
         crate::shell::raise(page, w, cx);
-        if page == Some(AppPage::Terminal)
+        if matches!(page, Some(AppPage::Terminal | AppPage::Costs))
             && let Some(dock) = root.read(cx).dock().cloned()
             && dock.read(cx).maximized
         {
@@ -207,6 +210,7 @@ impl<C: Center> Poster<C> {
                 return Route::Session;
             }
             NoticeRoute::Certificates { connection } => return Route::Certificates(connection),
+            NoticeRoute::Cost => return Route::Costs,
             NoticeRoute::Monitor => {}
         }
         match self.core.open_monitor_notice(id.into()) {
@@ -309,6 +313,7 @@ mod tests {
                 (ModelId::Transfers, Some(Batch)),
                 (ModelId::CertAlerts, Some(Cert)),
                 (ModelId::Monitor, Some(Monitor)),
+                (ModelId::Costs, Some(Cost)),
                 (ModelId::Cloud, None)
             ]
         );
@@ -383,6 +388,7 @@ mod tests {
             ("cert-expired", Route::Raise, AppPage::Transfers),
             ("cpu-expired", Route::Raise, AppPage::Transfers),
             ("unknown", Route::Ignore, AppPage::Transfers),
+            ("cost-due", Route::Costs, AppPage::Costs),
         ] {
             let actual = poster.route(key);
             assert_eq!(actual, route);
@@ -390,6 +396,12 @@ mod tests {
             assert_eq!(core.state().page, expected);
         }
         assert_eq!(core.sessions().state().focused, Some(id));
+        let dock = cx.update(|w, cx| crate::sheet::root(w, cx).unwrap().read(cx).dock().unwrap().clone());
+        dock.update(cx, |dock, _| dock.maximized = true);
+        core.navigate(AppPage::Overview);
+        let route = poster.route("cost-due");
+        cx.update(|w, cx| route.open(w, cx));
+        assert!(!dock.read_with(cx, |dock, _| dock.maximized), "the table is not covered");
         let host = SHOWCASE_HOSTS[0].to_string();
         cx.update(|w, cx| Route::Certificates(host.clone()).open(w, cx));
         assert_eq!(core.state().page, AppPage::Manage);

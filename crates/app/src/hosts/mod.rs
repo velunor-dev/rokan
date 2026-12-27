@@ -21,7 +21,7 @@ mod tests;
 mod types;
 
 use data::{COLUMNS, Data, Entry, SORT, State, connected, count, default_sort, parse, parse_all, parse_optional, status};
-pub(crate) use data::{Data as Catalog, address, address_of, group_paths, natural, tokens};
+pub(crate) use data::{Catalogue, Data as Catalog, address, address_of, group_paths, natural, tokens};
 pub use menu::{HostAction, MenuItem, host_action_destructive, host_action_icon, merge_search_results, replace_search_files};
 use rokan_core::zone;
 pub use types::{
@@ -32,6 +32,7 @@ pub use types::{
 use crate::ai::{MoveApproval, approved};
 use crate::app::{AppError, Core, ModelId, failed};
 use crate::backend::{BResult, Backend};
+use crate::costs::CostText;
 use crate::errors::error_text;
 use crate::forwards::Forwards;
 use crate::i18n::{self, Arg, Text};
@@ -477,6 +478,7 @@ impl Hosts {
             scope: Scope::All,
             filter: HostStatusFilter::All,
             alerting: HashSet::new(),
+            costs: HashMap::new(),
             sort,
             key,
             grouped: true,
@@ -552,6 +554,25 @@ impl Hosts {
         state.alerting = alerting;
         state.refresh();
         true
+    }
+
+    pub(crate) fn update_costs(&self, costs: HashMap<Uuid, CostText>) -> bool {
+        let mut state = self.inner.lock();
+        if state.costs == costs {
+            return false;
+        }
+        state.costs = costs;
+        state.revision += 1;
+        true
+    }
+
+    pub(crate) fn catalogue(&self) -> Catalogue {
+        let state = self.inner.lock();
+        let connected = state.sessions.iter().filter(|(_, status)| matches!(status, HostStatus::Connected { .. }));
+        Catalogue {
+            data: state.data.clone(),
+            connected: connected.map(|(id, _)| *id).collect(),
+        }
     }
 
     pub(crate) fn set_carded(&self, carded: HashSet<Uuid>) {

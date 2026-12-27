@@ -194,6 +194,13 @@ impl Core {
         Some(generation)
     }
 
+    pub(super) async fn load_records(&self) {
+        self.load_host_info().await;
+        if let Some(costs) = self.costs.get().and_then(std::sync::Weak::upgrade) {
+            costs.load().await;
+        }
+    }
+
     pub(super) async fn install(&self, generation: u64, root: RootKey) -> Result<bool, BackendError> {
         let _commit = self.commit.lock().await;
         let _working = self.busy.start();
@@ -207,7 +214,7 @@ impl Core {
             app.cloud.load_if_needed().await;
             app.cloud.resume()
         }
-        self.load_host_info().await;
+        self.load_records().await;
         self.reconcile_monitor();
         self.notify_many(&[ModelId::Activity, ModelId::Pins, ModelId::Settings, ModelId::Monitor]);
         Ok(true)

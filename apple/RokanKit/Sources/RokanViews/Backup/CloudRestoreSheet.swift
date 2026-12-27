@@ -52,6 +52,7 @@ struct RestorePreviewSheet: View {
                 row("ui-cloud-keys", .keys, \.keys)
                 row("ui-cloud-secrets", .secrets, \.secrets)
                 row("ui-cloud-commands", .commands, \.commands)
+                row("ui-nav-costs", .costs, \.costs)
             }
             .padding(theme.spacing(3))
             .background(theme.color(.panel), in: RoundedRectangle(cornerRadius: CGFloat(theme.metrics.radiusPanel)))

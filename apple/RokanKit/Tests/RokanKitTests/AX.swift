@@ -1,7 +1,8 @@
 // In-process accessibility helpers for package and app-hosted tests.
 // Enable AXEnhancedUserInterface to expose SwiftUI's tree. Balance each hold because parallel scenes overlap.
 // Only the last release may restore the state found on first use. Some AppKit elements expose attributes
-// only through the legacy API. AX frames are in screen coordinates.
+// only through the legacy API. AX frames are in screen coordinates. A menu without room in its sheet has a child window,
+// which counts as part of the sheet.
 import AppKit
 
 @MainActor enum AX {
@@ -37,7 +38,8 @@ import AppKit
     }
 
     static func children(_ element: NSObject) -> [NSObject] {
-        (get(element, "accessibilityChildren", legacy: "AXChildren") as? [Any])?.compactMap { $0 as? NSObject } ?? []
+        let inside = (get(element, "accessibilityChildren", legacy: "AXChildren") as? [Any])?.compactMap { $0 as? NSObject } ?? []
+        return inside + ((element as? NSWindow)?.childWindows ?? [])
     }
 
     static func identifier(_ element: NSObject) -> String? {

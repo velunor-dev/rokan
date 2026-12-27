@@ -1,5 +1,5 @@
 // One keyboard focus stop with arrow navigation. The native radio group exposes the selected choice
-// and each individual identifier to VoiceOver.
+// and each individual identifier to VoiceOver, with the count beside a title as part of its name.
 import RokanKit
 import SwiftUI
 
@@ -29,7 +29,7 @@ struct SegControl<Value: Hashable>: View {
         .accessibilityRepresentation {
             Picker(L(labelID), selection: Binding(get: { selected }, set: { pick($0) })) {
                 ForEach(choices, id: \.value) { choice in
-                    Text(choice.title).tag(choice.value).selectionDisabled(!choice.enabled)
+                    Text([choice.title, choice.detail].compactMap(\.self).joined(separator: " ")).tag(choice.value).selectionDisabled(!choice.enabled)
                         .accessibilityIdentifier(choice.identifier)
                         .accessibilityHint(choice.help ?? "")
                 }

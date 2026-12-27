@@ -226,6 +226,15 @@ pub fn settings_search(query: &str, platform: SettingsPlatform, actions: Vec<Sho
         ],
     );
     section(
+        "settings-costs",
+        "ui-settings-costs",
+        &[
+            ("ui-costs-reminder", Some("ui-costs-reminder-hint")),
+            ("ui-costs-lookup", Some("ui-costs-lookup-hint")),
+            ("ui-costs-currency", Some("ui-costs-currency-hint")),
+        ],
+    );
+    section(
         if mac { "settings-menubar" } else { "settings-tray" },
         if mac { "ui-settings-menubar" } else { "ui-settings-tray" },
         &[

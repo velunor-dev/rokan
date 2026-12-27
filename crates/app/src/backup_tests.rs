@@ -671,6 +671,7 @@ fn restore_banner_and_preview_compare_only_current_data() {
         keys: 4,
         secrets: 7,
         commands: 15,
+        costs: 0,
     };
     for (current, changed) in [
         (None, vec![]),
@@ -686,9 +687,10 @@ fn restore_banner_and_preview_compare_only_current_data() {
             Some(Counts {
                 keys: 1,
                 commands: 0,
+                costs: 3,
                 ..backup
             }),
-            vec![Keys, Commands],
+            vec![Keys, Commands, Costs],
         ),
     ] {
         let view = RestorePreview::new("Origin".into(), 123, backup, current);

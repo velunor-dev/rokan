@@ -18,6 +18,21 @@ pub fn sidebar_row(
     selected: bool,
     t: &Theme,
 ) -> base::Button {
+    row(id, title, Some(leading.into_any_element()), count, selected, t)
+}
+
+pub fn sidebar_text_row(id: impl Into<ElementId>, title: impl Into<SharedString>, count: Option<SharedString>, selected: bool, t: &Theme) -> base::Button {
+    row(id, title, None, count, selected, t)
+}
+
+fn row(
+    id: impl Into<ElementId>,
+    title: impl Into<SharedString>,
+    leading: Option<gpui_kit::AnyElement>,
+    count: Option<SharedString>,
+    selected: bool,
+    t: &Theme,
+) -> base::Button {
     let m = &t.metrics;
     let title = title.into();
     let row = control(id, title.clone(), t)
@@ -29,7 +44,7 @@ pub fn sidebar_row(
         .gap(px(m.spacing[1]))
         .rounded(px(m.radius_panel));
     selectable(row, selected, RowKind::Nav, t)
-        .child(div().size(px(m.icon_small)).flex_none().flex().items_center().justify_center().child(leading))
+        .children(leading.map(|leading| div().size(px(m.icon_small)).flex_none().flex().items_center().justify_center().child(leading)))
         .child(
             div()
                 .flex_1()

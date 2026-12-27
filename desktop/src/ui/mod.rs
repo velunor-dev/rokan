@@ -45,9 +45,11 @@ mod spinner;
 mod splitter;
 mod stack;
 mod steps;
+mod suggest_input;
 mod table;
 pub mod table_layout;
 mod tabs;
+mod text_area;
 mod text_input;
 mod toast;
 mod toggle;
@@ -93,8 +95,10 @@ pub use spinner::*;
 pub use splitter::*;
 pub use stack::*;
 pub use steps::*;
+pub use suggest_input::*;
 pub use table::*;
 pub use tabs::*;
+pub use text_area::*;
 pub use text_input::*;
 pub(crate) use toast::Status as Announcement;
 pub use toast::{Toast, clear as clear_toast, show as show_toast, show_failure};
@@ -377,6 +381,12 @@ mod tests {
         click(cx, "action");
         click(cx, "close");
         f.read_with(cx, |f, _| assert_eq!(f.events, [1, 2]));
+    }
+    #[test]
+    fn a_caution_is_yellow_with_its_symbol() {
+        let (theme, drawn) = sprites(|t| div().id("banner").child(panel_banner("Late", t).detail("Soon").caution()));
+        let of = |name| drawn.iter().filter(|(color, _)| *color == theme.color(name)).count();
+        assert_eq!((of(StatusWarn), of(TextTertiary)), ("Late".len() + 1, "Soon".len()));
     }
     #[gpui_kit::test]
     fn command_line_copies_on_click_only(cx: &mut TestAppContext) {

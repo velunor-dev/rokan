@@ -83,7 +83,7 @@ impl Core {
         matches!(self.boot.lock().unwrap().restore, Restore::Staging | Restore::Pending)
     }
 
-    pub(super) fn restore_record(&self) -> Option<RestoreRecord> {
+    pub(crate) fn restore_record(&self) -> Option<RestoreRecord> {
         self.unlocked()?;
         let dir = self.backend.cloud_dir()?;
         let mut record: RestoreRecord = serde_json::from_slice(&fs::read(dir.join(RECORD)).ok()?).ok()?;

@@ -130,7 +130,7 @@ impl MockBackend {
 
 impl State {
     pub(super) fn has_data(&self) -> bool {
-        !(self.connections.is_empty() && self.groups.is_empty() && self.keys.is_empty() && self.commands.is_empty())
+        !(self.connections.is_empty() && self.groups.is_empty() && self.keys.is_empty() && self.commands.is_empty() && self.costs.is_empty())
     }
 
     pub(super) fn locked(&self) -> BResult<()> {
@@ -196,6 +196,7 @@ impl State {
                 hosts: self.connections.len() as u32,
                 keys: self.keys.len() as u32,
                 commands: self.commands.len() as u32,
+                costs: self.costs.len() as u32,
                 ..Counts::default()
             }),
             replaces_data,

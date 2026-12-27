@@ -151,6 +151,7 @@ pub(crate) fn preview(p: &RestorePreview, s: &Store, plan: &rokan_app::app::Rest
         ("ui-cloud-keys", CountField::Keys, b.keys, p.current.map(|c| c.keys)),
         ("ui-cloud-secrets", CountField::Secrets, b.secrets, p.current.map(|c| c.secrets)),
         ("ui-cloud-commands", CountField::Commands, b.commands, p.current.map(|c| c.commands)),
+        ("ui-nav-costs", CountField::Costs, b.costs, p.current.map(|c| c.costs)),
     ] {
         fields = fields.child(
             ui::hstack(theme.metrics.spacing[2])

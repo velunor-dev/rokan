@@ -392,6 +392,12 @@ struct HostTable: NSViewRepresentable {
                     cell.show(host, theme: theme)
                 case let cell as TextCell:
                     guard let id else { return }
+                    if id == "expires" {
+                        let expires = host?.expires ?? CostText(text: MonitorDisplay.dash, tone: .muted)
+                        cell.label.alignment = .left
+                        cell.show(expires.text, font: theme.font(.numeric), color: theme.nsColor(expires.tone.color), theme: theme)
+                        return
+                    }
                     let text = host.map { TextCell.text($0, column: id) } ?? ""
                     cell.label.lineBreakMode = id == "host" ? .byTruncatingMiddle : .byTruncatingTail
                     cell.label.alignment = id == "port" ? .right : .left

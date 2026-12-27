@@ -1,6 +1,7 @@
 //! Persist dock layout in points at 100% scale. Edit the settled record, preserving unknown
 //! panel IDs and temporarily unavailable active choices. The displayed arrangement filters
 //! against the current catalogue and must never replace those saved preferences.
+//! A section or column that a saved order does not know goes behind the one it follows by default.
 //! Ignore malformed sizes independently so the rest of the dock survives.
 
 use serde::{Deserialize, Deserializer, Serialize};
@@ -170,10 +171,22 @@ impl LayoutEdit {
 }
 
 #[cfg_attr(feature = "uniffi", uniffi::export)]
-pub fn detail_sections(mut stored: Vec<DetailSection>, defaults: Vec<DetailSection>) -> Vec<DetailSection> {
-    let mut missing: HashSet<_> = defaults.iter().map(|section| section.id.as_str()).collect();
-    stored.retain(|row| missing.remove(row.id.as_str()));
-    stored.extend(defaults.iter().filter(|row| missing.contains(row.id.as_str())).cloned());
+pub fn detail_sections(stored: Vec<DetailSection>, defaults: Vec<DetailSection>) -> Vec<DetailSection> {
+    filled_in(stored, defaults, |section| &section.id)
+}
+
+pub(crate) fn filled_in<T>(mut stored: Vec<T>, defaults: Vec<T>, id: impl Fn(&T) -> &str) -> Vec<T> {
+    let mut missing: HashSet<_> = defaults.iter().map(|row| id(row).to_owned()).collect();
+    stored.retain(|row| missing.remove(id(row)));
+    let mut at = 0;
+    for row in defaults {
+        if missing.contains(id(&row)) {
+            stored.insert(at, row);
+            at += 1;
+        } else {
+            at = stored.iter().position(|kept| id(kept) == id(&row)).map_or(at, |kept| kept + 1);
+        }
+    }
     stored
 }
 
@@ -286,16 +299,13 @@ mod tests {
     }
 
     #[test]
-    fn detail_sections_keep_saved_order_once_and_append_defaults() {
+    fn detail_sections_keep_saved_order_once_and_fill_in_defaults() {
         let defaults = ["resources", "system", "processes"].map(|id| DetailSection {
             id: id.into(),
             collapsed: id == "system",
         });
         let saved = vec![defaults[1].clone(), defaults[1].clone()];
-        assert_eq!(
-            detail_sections(saved, defaults.to_vec()),
-            [defaults[1].clone(), defaults[0].clone(), defaults[2].clone()]
-        );
+        assert_eq!(detail_sections(saved, defaults.to_vec()), defaults.to_vec());
     }
 
     #[test]

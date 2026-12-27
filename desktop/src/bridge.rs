@@ -61,6 +61,7 @@ pub struct Features {
     pub containers: Entity<crate::containers::store::ContainersStore>,
     pub cloud: Entity<crate::cloud::store::CloudStore>,
     pub ai: Entity<crate::ai::store::AiStore>,
+    pub costs: Entity<crate::costs::store::CostsStore>,
 }
 pub struct Store {
     pub(crate) features: Features,
@@ -225,6 +226,7 @@ impl Store {
             | ModelId::Route
             | ModelId::Latency
             | ModelId::Tunnels
+            | ModelId::Costs
             | ModelId::WindowsSetup
             | ModelId::Desktops => false,
         }
@@ -342,6 +344,7 @@ pub fn attach(source: Source, system: SystemInfo, cx: &mut gpui_kit::App) -> Ent
         ModelId::Route,
         ModelId::Latency,
         ModelId::Tunnels,
+        ModelId::Costs,
         ModelId::WindowsSetup,
         ModelId::Desktops,
     ]
@@ -366,6 +369,7 @@ pub fn attach(source: Source, system: SystemInfo, cx: &mut gpui_kit::App) -> Ent
             containers: crate::containers::store::new(core.clone(), pulses[&ModelId::Containers].clone(), cx),
             cloud: crate::cloud::store::new(core.clone(), pulses[&ModelId::Cloud].clone(), real, cx),
             ai: crate::ai::store::new(core.clone(), pulses[&ModelId::Ai].clone(), cx),
+            costs: crate::costs::store::new(core.clone(), pulses[&ModelId::Costs].clone(), cx),
         },
         pulses,
         visible: true,

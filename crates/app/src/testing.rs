@@ -22,6 +22,9 @@ use tokio::sync::Notify;
 use tokio::time::Instant;
 use uuid::Uuid;
 
+#[path = "../../https/src/server.rs"]
+pub(crate) mod server;
+
 thread_local! {
     pub(crate) static BEFORE_UNPIN_NOTIFY: Cell<Option<tokio::sync::oneshot::Receiver<()>>> = const { Cell::new(None) };
     pub(crate) static AFTER_SNAPSHOT_READ: Cell<Option<Box<dyn FnOnce()>>> = const { Cell::new(None) };
@@ -101,8 +104,13 @@ pub(crate) async fn start(mock: Arc<MockBackend>, locale: &str) -> (Arc<App>, Ar
 }
 
 pub(crate) async fn start_with(mock: Arc<MockBackend>, system: SystemInfo) -> (Arc<App>, Arc<Recorder>) {
+    start_prepared(mock, system, |_| ()).await
+}
+
+pub(crate) async fn start_prepared(mock: Arc<MockBackend>, system: SystemInfo, prepare: impl FnOnce(&App)) -> (Arc<App>, Arc<Recorder>) {
     let rec = Arc::new(Recorder::default());
     let app = App::with_backend(mock, rec.clone(), Handle::current());
+    prepare(&app);
     app.start(system);
     rec.until_named("app startup", |_| app.state().boot != BootState::Starting).await;
     (app, rec)

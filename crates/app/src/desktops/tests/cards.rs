@@ -341,6 +341,7 @@ fn row(status: HostStatus) -> HostRow {
         jump: String::new(),
         status_text: status.text(false, "en"),
         status,
+        expires: None,
     }
 }
 

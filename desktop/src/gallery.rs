@@ -254,6 +254,7 @@ impl Samples<'_> {
                 choice("ui-nav-containers"),
                 choice("ui-nav-manage"),
                 forwards,
+                choice("ui-nav-costs").detail("2"),
             ],
             0,
             t,

@@ -7,7 +7,7 @@ macro_rules! icons {
         }
 
         impl Icon {
-            pub const ALL: [Icon; 108] = [$(Icon::$name,)*];
+            pub const ALL: [Icon; 110] = [$(Icon::$name,)*];
 
             pub fn file(self) -> &'static str {
                 match self {
@@ -48,6 +48,7 @@ icons! {
     Check = "check",
     CheckCircle = "check-circle",
     SealCheck = "seal-check",
+    CalendarBlank = "calendar-blank",
     CaretDown = "caret-down",
     Code = "code",
     CaretRight = "caret-right",
@@ -60,6 +61,7 @@ icons! {
     Cloud = "cloud",
     Cpu = "cpu",
     Cube = "cube",
+    CurrencyCircleDollar = "currency-circle-dollar",
     File = "file",
     ClipboardText = "clipboard-text",
     Copy = "copy",
@@ -166,8 +168,8 @@ mod tests {
             .filter(|name| name.ends_with(".svg"))
             .collect();
         let listed: BTreeSet<_> = Icon::ALL.iter().map(|icon| format!("{}.svg", icon.file())).collect();
-        assert_eq!(files.len(), 108);
-        assert_eq!(listed.len(), 108);
+        assert_eq!(files.len(), 110);
+        assert_eq!(listed.len(), 110);
         assert!(listed.contains("puzzle-piece.svg"));
         assert_eq!(files, listed);
     }

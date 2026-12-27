@@ -167,7 +167,7 @@ pub struct PanelBanner<'a> {
     title: SharedString,
     detail: Option<SharedString>,
     symbol: Option<Glyph>,
-    alert: bool,
+    ink: crate::theme::ThemeColorName,
     progress: bool,
     actions: Vec<gpui_kit::AnyElement>,
     dismiss: Option<gpui_kit::AnyElement>,
@@ -178,7 +178,7 @@ pub fn panel_banner(title: impl Into<SharedString>, theme: &Theme) -> PanelBanne
         theme,
         detail: None,
         symbol: None,
-        alert: false,
+        ink: Text,
         progress: false,
         actions: Vec::new(),
         dismiss: None,
@@ -194,11 +194,15 @@ impl<'a> PanelBanner<'a> {
         self
     }
     pub fn alert(mut self) -> Self {
-        self.alert = true;
+        self.ink = TextAlert;
         self
     }
     pub fn warning(self) -> Self {
         self.symbol(Glyph::Warning).alert()
+    }
+    pub fn caution(mut self) -> Self {
+        self.ink = StatusWarn;
+        self.symbol(Glyph::Warning)
     }
     pub fn progress(mut self) -> Self {
         self.progress = true;
@@ -236,7 +240,7 @@ impl IntoElement for PanelBanner<'_> {
             title,
             detail,
             symbol,
-            alert,
+            ink,
             progress,
             actions,
             dismiss,
@@ -266,7 +270,9 @@ impl IntoElement for PanelBanner<'_> {
                         .child(spinner(t)),
                 )
             })
-            .when_some(symbol, |e, g| e.child(icon(g, px(m.icon), t.color(Icon))))
+            .when_some(symbol, |e, g| {
+                e.child(icon(g, px(m.icon), t.color(if ink == Text { Icon } else { ink })).flex_none())
+            })
             .child(
                 div()
                     .debug_selector(|| "banner-text".into())
@@ -276,7 +282,7 @@ impl IntoElement for PanelBanner<'_> {
                     .min_w_0()
                     .gap(px(m.spacing[0]))
                     .text_size(px(m.body))
-                    .text_color(t.color(if alert { TextAlert } else { Text }))
+                    .text_color(t.color(ink))
                     .child(title)
                     .when_some(detail, |e, d| {
                         e.child(
@@ -436,8 +442,13 @@ pub(crate) struct DetailSection {
     meta: Option<String>,
     body: Div,
     flush: bool,
+    action: Option<gpui_kit::AnyElement>,
 }
 impl DetailSection {
+    pub(crate) fn with_action(mut self, action: impl IntoElement) -> Self {
+        self.action = Some(action.into_any_element());
+        self
+    }
     pub(crate) fn flush(mut self) -> Self {
         self.flush = true;
         self
@@ -451,12 +462,14 @@ pub(crate) fn detail_section(root: &Entity<crate::bridge::Store>, id: &'static s
         meta,
         body,
         flush: false,
+        action: None,
     }
 }
 impl RenderOnce for DetailSection {
     fn render(self, w: &mut Window, cx: &mut App) -> impl IntoElement {
         let mut group = DetailGroup::new(self.id, self.root.read(cx).theme().motion, w, cx);
         group.flush = self.flush;
+        group.action = self.action;
         group
             .render(self.title, self.meta, self.body, self.root.read(cx).theme())
             .debug_selector(move || self.id.into())

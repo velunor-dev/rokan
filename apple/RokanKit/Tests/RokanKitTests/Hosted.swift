@@ -2,6 +2,7 @@
 // Commit pending animations before waiting for their completion. Other main-actor tests
 // can occupy the run loop before AppKit gets its usual end-of-turn commit.
 import AppKit
+import SwiftUI
 import Testing
 
 @MainActor protocol HostedScene {
@@ -84,4 +85,19 @@ extension NSView {
         }
         return false
     }
+}
+
+struct Observed<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    var body: some View { content() }
+}
+
+@MainActor @Observable final class Entry {
+    var text = ""
+    var chosen: Set<String> = []
+    var commits = 0
+    var closed = 0
+    var binding: Binding<String> { Binding { self.text } set: { self.text = $0 } }
+
+    init(_ text: String = "") { self.text = text }
 }

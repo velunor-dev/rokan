@@ -23,10 +23,11 @@
 use crate::app::{AppError, Core, ModelId, SystemInfo, app_error, failed};
 use crate::backend::real::storage;
 use crate::backend::{BResult, Backend, BackendError, ThemeFile};
+use crate::costs::{CostCurrency, CostPrefs, Currency, CurrencyChoice, currency_choices, offered_reminder};
 use crate::errors::error_text;
 use crate::hosts::ColumnDef;
 use crate::i18n::{self, LanguageChoice, LanguageOption, Text};
-use crate::layout::{LayoutEdit, PageLayout, PanelSlot};
+use crate::layout::{LayoutEdit, PageLayout, PanelSlot, filled_in};
 use crate::pins::{LIMIT, PinMetric, PinStyle, valid_metrics, valid_order};
 use crate::sessions::{Busy, Sessions, Working};
 use crate::shortcuts::{self, Keys, Modifier, Overrides, Shortcut, ShortcutAction, ShortcutCheck};
@@ -38,7 +39,7 @@ use rokan_term::palette::Palette;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::ops::RangeInclusive;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -65,7 +66,7 @@ const DEFAULT_LIMIT: u32 = 85;
 pub const IDLE_MINUTES: [u32; 6] = [0, 1, 5, 15, 30, 60];
 pub const DESKTOP_REFRESH_SECONDS: [u32; 5] = [2, 5, 10, 30, 60];
 const DEFAULT_DESKTOP_REFRESH: u32 = 5;
-const PORTABLE: [&str; 33] = [
+const PORTABLE: [&str; 36] = [
     "language",
     "ui_scale",
     "density",
@@ -87,6 +88,9 @@ const PORTABLE: [&str; 33] = [
     "transfer_conflict",
     "transfer_notice",
     "cert_notice",
+    "cost_reminder",
+    "cost_lookup",
+    "cost_currency",
     "monitor_enabled",
     "monitor_local",
     "monitor_cpu_limit",
@@ -100,7 +104,7 @@ const PORTABLE: [&str; 33] = [
     "layouts",
     "shortcuts",
 ];
-pub(crate) const MODELS: [ModelId; 28] = [
+pub(crate) const MODELS: [ModelId; 29] = [
     ModelId::Ai,
     ModelId::App,
     ModelId::Hosts,
@@ -127,6 +131,7 @@ pub(crate) const MODELS: [ModelId; 28] = [
     ModelId::Containers,
     ModelId::Manage,
     ModelId::Cloud,
+    ModelId::Costs,
     ModelId::Route,
     ModelId::Desktops,
 ];
@@ -153,6 +158,9 @@ pub struct SettingsSnapshot {
     pub update_auto_download: bool,
     pub update_hidden: Option<HiddenUpdate>,
     pub cert_notice: bool,
+    pub cost_reminder: Option<u16>,
+    pub cost_lookup: bool,
+    pub cost_currency: CostCurrency,
     pub command_bar: bool,
     pub editor_app: String,
     pub editor_advanced: bool,
@@ -295,16 +303,14 @@ impl ColumnsEdit {
 }
 
 #[cfg_attr(feature = "uniffi", uniffi::export)]
-pub fn merged_columns(defs: Vec<ColumnDef>, mut stored: Vec<ColumnState>) -> Vec<ColumnState> {
-    let mut seen = HashSet::new();
-    stored.retain(|column| defs.iter().any(|def| def.id == column.id) && seen.insert(column.id.clone()));
-    stored.extend(defs.into_iter().filter(|def| !seen.contains(&def.id)).map(|def| ColumnState {
+pub fn merged_columns(defs: Vec<ColumnDef>, stored: Vec<ColumnState>) -> Vec<ColumnState> {
+    let defaults = defs.into_iter().map(|def| ColumnState {
         id: def.id,
         visible: def.default_visible,
         user_set: false,
         width: None,
-    }));
-    stored
+    });
+    filled_in(stored, defaults.collect(), |column| &column.id)
 }
 
 #[cfg_attr(feature = "uniffi", derive(uniffi::Object))]
@@ -527,6 +533,7 @@ struct Prefs {
     update_hidden: Option<HiddenUpdate>,
     dns_renewals: Vec<crate::manage::DnsRenewal>,
     cert_notice: bool,
+    costs: CostPrefs,
     command_bar: bool,
     editor_app: Option<String>,
     editor_advanced: bool,
@@ -590,6 +597,9 @@ impl SettingsModel {
             update_auto_download: state.prefs.update_auto_download,
             update_hidden: state.prefs.update_hidden.clone(),
             cert_notice: state.prefs.cert_notice,
+            cost_reminder: state.prefs.costs.reminder,
+            cost_lookup: state.prefs.costs.lookup,
+            cost_currency: state.prefs.costs.currency.clone(),
             command_bar: state.prefs.command_bar,
             editor_app: state.prefs.editor_app.clone().unwrap_or_default(),
             editor_advanced: state.prefs.editor_advanced,
@@ -738,6 +748,22 @@ impl SettingsModel {
         }
         self.core.notify(ModelId::Settings);
         wait(written).await
+    }
+
+    pub async fn set_cost_reminder(&self, days: Option<u16>) -> Result<(), AppError> {
+        self.prefs(|prefs| prefs.costs.reminder = offered_reminder(days)).await
+    }
+
+    pub async fn set_cost_lookup(&self, on: bool) -> Result<(), AppError> {
+        self.prefs(|prefs| prefs.costs.lookup = on).await
+    }
+
+    pub async fn set_cost_currency(&self, currency: CostCurrency) -> Result<(), AppError> {
+        self.prefs(|prefs| prefs.costs.currency = currency.offered()).await
+    }
+
+    pub fn currency_choices(&self) -> Vec<CurrencyChoice> {
+        currency_choices(self.store().cost_currencies(&self.core.locale()).1, |_| true, i18n::current_tag())
     }
 
     pub async fn set_transfer_notice(&self, on: bool) -> Result<(), AppError> {
@@ -1432,6 +1458,19 @@ impl Store {
         self.state.lock().unwrap().prefs.cert_notice
     }
 
+    pub(crate) fn cost_reminder(&self) -> Option<u16> {
+        self.state.lock().unwrap().prefs.costs.reminder
+    }
+
+    pub(crate) fn cost_lookup(&self) -> bool {
+        self.state.lock().unwrap().prefs.costs.lookup
+    }
+
+    pub(crate) fn cost_currencies(&self, locale: &str) -> (&'static str, Option<&'static Currency>) {
+        let prefs = &self.state.lock().unwrap().prefs;
+        prefs.costs.currencies(&prefs.language, locale)
+    }
+
     pub(crate) fn monitor_enabled(&self) -> bool {
         self.state.lock().unwrap().prefs.monitor_enabled
     }
@@ -1701,6 +1740,7 @@ impl Prefs {
             update_hidden: field(&doc, "update_hidden"),
             dns_renewals: field(&doc, "dns_renewals").unwrap_or_default(),
             cert_notice: field(&doc, "cert_notice").unwrap_or(true),
+            costs: CostPrefs::read(&doc),
             monitor_widgets: field::<Vec<MonitorWidget>>(&doc, "monitor_widgets")
                 .filter(|items| valid_widgets(items))
                 .unwrap_or_else(default_widgets),
@@ -1820,6 +1860,7 @@ impl Prefs {
                 doc[key] = value;
             }
         }
+        self.costs.write(&mut doc);
         doc
     }
 }

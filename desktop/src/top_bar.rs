@@ -11,12 +11,13 @@ use rokan_app::{
     shortcuts::{ShortcutAction as A, shortcut_label_id},
     update::UpdateButton,
 };
-pub(crate) const PAGES: [(AppPage, &str); 5] = [
+pub(crate) const PAGES: [(AppPage, &str); 6] = [
     (AppPage::Overview, "ui-nav-overview"),
     (AppPage::Terminal, "ui-nav-terminal"),
     (AppPage::Containers, "ui-nav-containers"),
     (AppPage::Manage, "ui-nav-manage"),
     (AppPage::Forwards, "ui-nav-forwards"),
+    (AppPage::Costs, "ui-nav-costs"),
 ];
 pub struct TopBar {
     owner: WeakEntity<Shell>,
@@ -62,6 +63,7 @@ impl TopBar {
         cx.observe(&settings, |_, _, cx| cx.notify()).detach();
         cx.observe(&store.read(cx).features.transfers.clone(), |_, _, cx| cx.notify()).detach();
         cx.observe(&store.read(cx).features.forwards.clone(), |_, _, cx| cx.notify()).detach();
+        cx.observe(&store.read(cx).features.costs.clone(), |_, _, cx| cx.notify()).detach();
         Self {
             owner,
             settings,
@@ -113,6 +115,7 @@ impl Render for TopBar {
                 let (count, key) = match page {
                     AppPage::Terminal => (s.sessions().tabs.len() as u32, None),
                     AppPage::Forwards => (s.features.forwards.read(cx).snapshot.running, Some("ui-forwards-running-count")),
+                    AppPage::Costs => (s.features.costs.read(cx).snapshot.todo, Some("ui-costs-todo-count")),
                     _ => (0, None),
                 };
                 let mut choice = ui::Choice::new(t(title));
@@ -178,6 +181,7 @@ impl Render for TopBar {
                         let core = core.clone();
                         let mut item = ui::MenuItem::choice(c.title, i + visible == selected, move |_, _| core.navigate(PAGES[i + visible].0));
                         item.shortcut = c.detail.map(|v| v.to_string());
+                        item.name = c.spoken.map(Into::into);
                         item
                     })
                     .collect(),

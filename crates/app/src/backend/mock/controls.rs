@@ -200,6 +200,11 @@ impl App {
         self.hosts().reload().await.is_ok() && self.forwards().reload().await.is_ok()
     }
 
+    pub async fn mock_costs(&self, scene: MockCostScene) -> bool {
+        let Some(mock) = self.mock.get() else { return false };
+        costs::show(self, mock, scene).await
+    }
+
     pub async fn mock_tunnels(&self, scene: MockTunnelScene) -> bool {
         let Some(mock) = self.mock.get() else { return false };
         mock.set_tunnel_scene(scene);

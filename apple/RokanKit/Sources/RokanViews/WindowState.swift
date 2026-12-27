@@ -82,6 +82,7 @@ public enum Sheet: String, Identifiable, Sendable {
     public let hostTable = HostTableProbe()
     let overviewStatus = PickStatus()
     let forwardsStatus = PickStatus()
+    let costsStatus = PickStatus()
     let forwardCopied = CopyMark()
     public let toasts = Toasts()
     let transfersStatus = PickStatus()
@@ -110,6 +111,7 @@ public enum Sheet: String, Identifiable, Sendable {
         case .manage: "manage"
         case .forwards: "forwards"
         case .ai: "ai"
+        case .costs: "costs"
         case .settings: nil
         }
     }

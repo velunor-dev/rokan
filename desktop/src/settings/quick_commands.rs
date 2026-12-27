@@ -1,8 +1,6 @@
 //! Mirrors QuickCommandsSection.swift and CommandPanel.swift. Drops never cross groups.
-//! The command textarea's wrapper registers as a gpui-base control root, so keyboard focus reveals it.
 use super::*;
-use base::input::{InputAccessibility, InputEditorStyle, TextareaState};
-use gpui_kit::base::A11yDisabledExt as _;
+use base::input::TextareaState;
 use rokan_app::{
     format::{DateStyle, display_date},
     settings::{QuickClick, quick_edit},
@@ -13,6 +11,8 @@ pub(super) const SECTION: Section = Section {
     title: "ui-quick",
     view: SettingsView::quick,
 };
+
+const COMMAND_ROWS: usize = 3;
 
 pub(super) struct Editor {
     original: Option<QuickCommand>,
@@ -47,11 +47,7 @@ impl SettingsView {
         }
         let name = ui::input_state(t("ui-quick-name"), "", false, w, cx);
         let group = ui::input_state(t("ui-editor-group"), "", false, w, cx);
-        let command = cx.new(|cx| {
-            let mut state = TextareaState::new(w, cx).rows(3);
-            state.set_accessibility(InputAccessibility::new(Some(gpui_kit::Role::TextInput)).with_label(Some(t("ui-quick-command").into())));
-            state
-        });
+        let command = ui::text_area_state(t("ui-quick-command"), COMMAND_ROWS, w, cx);
         if let Some(q) = &item {
             ui::fill_input(&name, q.name.clone(), w, cx);
             ui::fill_input(&group, q.group.clone(), w, cx);
@@ -130,7 +126,7 @@ impl SettingsView {
         self.write_quick(close, async move { model.delete_quick_command(id).await }, cx)
     }
 
-    fn form(&self, disabled: bool, w: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
+    fn form(&self, disabled: bool, cx: &mut Context<Self>) -> Option<Div> {
         let e = self.editor.as_ref()?;
         let click = self.segments(
             "ui-quick-click",
@@ -235,18 +231,7 @@ impl SettingsView {
                             .child(group),
                     )
                     .child(t("ui-quick-command"))
-                    .child(
-                        ui::input_surface(theme, invalid, e.command.focus_handle(cx).is_focused(w) && ui::keyboard_focus())
-                            .h(px(m.h32 * 2. + 2. * m.spacing[1]))
-                            .p(px(m.spacing[1]))
-                            .font_family(theme.terminal_family.clone())
-                            .child(
-                                ui::composition_keys(div().id("quick-command-text"), &e.command)
-                                    .size_full()
-                                    .child(base::Textarea::new(&e.command))
-                                    .track_control_focus(&e.command.focus_handle(cx)),
-                            ),
-                    )
+                    .child(ui::text_area(&e.command, COMMAND_ROWS, true, invalid, theme))
                     .when(invalid, |d| {
                         d.child(ui::error_text("quick-command-required", t("ui-quick-command-required"), theme))
                     })
@@ -425,19 +410,9 @@ impl SettingsView {
         if let Some(e) = &self.editor {
             e.name.update(cx, |i, cx| i.set_disabled(disabled, cx));
             e.group.update(cx, |i, cx| i.set_disabled(disabled, cx));
-            e.command.update(cx, |i, cx| {
-                i.set_disabled(disabled, cx);
-                let theme = self.theme(cx);
-                i.set_editor_style(InputEditorStyle {
-                    foreground: theme.color(Text),
-                    muted_foreground: theme.color(TextTertiary),
-                    background: theme.color(Field),
-                    caret: theme.color(StatusInfo),
-                    ..Default::default()
-                })
-            });
+            e.command.update(cx, |i, cx| i.set_disabled(disabled, cx));
         }
-        let form = self.form(disabled, w, cx);
+        let form = self.form(disabled, cx);
         let theme = self.theme(cx);
         let add = ui::button(t("ui-quick-add"), ButtonKind::Secondary, ControlSize::Regular)
             .icon(Glyph::Plus)

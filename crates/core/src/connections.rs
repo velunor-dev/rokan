@@ -435,6 +435,7 @@ impl Vault {
         if !by.is_empty() {
             return Err(ConnectionError::InUse { by });
         }
+        self.unlink_costs(&tx, id)?;
         let id = id.to_string();
         if tx.execute("DELETE FROM connections WHERE id = ?1", [&id])? == 0 {
             return Err(ConnectionError::NotFound);

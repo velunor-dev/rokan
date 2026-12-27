@@ -1061,6 +1061,7 @@ mod tests {
             jump: String::new(),
             status: HostStatus::Idle,
             status_text: String::new(),
+            expires: None,
         };
         RowsPage {
             revision,
@@ -1073,7 +1074,7 @@ mod tests {
     }
 
     #[test]
-    fn the_status_column_is_shorter_than_its_sentence() {
+    fn columns_say_what_they_show() {
         use rokan_app::i18n::t;
         let mut row = page(1, 0, 1).rows.remove(0);
         for (status, text) in [
@@ -1084,6 +1085,11 @@ mod tests {
             (row.status, row.status_text) = (status, "sentence".into());
             assert_eq!(cells::text(&row, "status"), Some(text));
         }
+        assert_eq!(cells::text(&row, "expires"), None);
+        let text = "Expired 12 days ago".to_owned();
+        let tone = rokan_app::costs::CostTone::Alert;
+        row.expires = Some(rokan_app::costs::CostText { text: text.clone(), tone });
+        assert_eq!(cells::text(&row, "expires"), Some(text), "the width that fits it counts");
     }
 
     #[test]
@@ -1431,16 +1437,16 @@ mod tests {
             shape(&columns),
             [
                 ("host", 450.0),
-                ("name", 252.),
-                ("port", 96.),
                 ("os", 168.),
                 ("cpu", 132.),
                 ("memory", 132.),
+                ("name", 252.),
+                ("port", 96.),
                 ("latency", 108.),
                 ("actions", 156.)
             ]
         );
-        assert_eq!(usage_span(&columns), Some((4..6, 264.)));
+        assert_eq!(usage_span(&columns), Some((2..4, 264.)));
         core.shutdown();
     }
 
@@ -1518,7 +1524,7 @@ mod tests {
         assert!((open.top() - name.bottom()).abs() <= px(1.) && open.left() <= name.left(), "{open:?} {name:?}");
         cx.simulate_keystrokes("down");
         let mut stops = vec![];
-        for key in ["tab"; 40].into_iter().chain(["shift-tab"; 3]) {
+        for key in ["tab"; 44].into_iter().chain(["shift-tab"; 3]) {
             cx.simulate_keystrokes(key);
             crate::bridge::draw(cx);
             let at = cx.update(|w, _| {
@@ -1529,7 +1535,7 @@ mod tests {
             stops.push(format!("{at:?}"));
         }
         let first = stops[0].clone();
-        assert!(stops[1..40].contains(&first) && stops[1] != first, "Tab goes around: {stops:?}");
+        assert!(stops[1..44].contains(&first) && stops[1] != first, "Tab goes around: {stops:?}");
         cx.simulate_keystrokes("escape");
         crate::shot::finish_frames(cx);
         assert_eq!(panel(cx), None);

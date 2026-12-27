@@ -38,6 +38,7 @@ pub(super) fn text(row: &HostRow, id: &str) -> Option<String> {
         "tags" => row.tags.join(" · "),
         "last_used" => row.last_used.clone(),
         "auth" => row.auth.clone(),
+        "expires" => row.expires.as_ref()?.text.clone(),
         "status" => match row.status {
             HostStatus::Connected { .. } => t("ui-host-status-connected"),
             HostStatus::LoginFailed { .. } => t("ui-host-login-failed"),
@@ -189,6 +190,13 @@ pub(super) fn cell(
                 .shown(text(row, "status").unwrap_or_default())
                 .min_w_0(),
         ),
+        "expires" => match &row.expires {
+            Some(left) => line
+                .font_features(ui::numeric())
+                .text_color(theme.color(crate::costs::tone(left.tone)))
+                .child(ui::clipped(("cell", index), left.text.clone(), theme).min_w_0()),
+            None => line.text_color(theme.color(TextTertiary)).child("—"),
+        },
         "tags" => line.children(row.tags.iter().map(|tag| ui::tag(tag.clone(), theme))),
         id => {
             if let Some(value) = text(row, id) {

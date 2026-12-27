@@ -147,7 +147,7 @@ import Testing
         let s = try await Scene.make()
         defer { s.close() }
         let wide = CGFloat(s.metrics.sidebarWidth)
-        for page in [AppPage.overview, .terminal, .transfers, .forwards, .manage] {
+        for page in [AppPage.overview, .terminal, .transfers, .forwards, .manage, .costs] {
             s.fixture.model.page = page
             let key = try #require(WindowState.layoutPage(page))
             try await s.until { s.state.dockAuto[key] == [] && abs(Scene.leading(in: s.window) - wide) < 1 }

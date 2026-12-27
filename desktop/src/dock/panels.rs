@@ -90,6 +90,10 @@ pub fn catalogue(page: AppPage, store: Entity<Store>, cx: &mut App) -> Vec<Panel
             crate::ai::panel("ai-history", store.clone(), cx),
             crate::ai::panel("ai-detail", store.clone(), cx),
         ],
+        Costs => vec![
+            crate::costs::panel("costs-filter", store.clone(), cx),
+            crate::costs::panel("cost-detail", store.clone(), cx),
+        ],
         Settings => vec![],
     }
 }
@@ -97,13 +101,14 @@ pub fn catalogue(page: AppPage, store: Entity<Store>, cx: &mut App) -> Vec<Panel
 pub fn pulses(page: AppPage) -> &'static [ModelId] {
     use ModelId::*;
     match page {
-        AppPage::Overview => &[Tunnels],
+        AppPage::Overview => &[Tunnels, Costs],
         AppPage::Terminal => &[Files, Transfers, Forwards, Monitor, Processes],
         AppPage::Transfers => &[Transfers],
         AppPage::Forwards => &[Forwards],
         AppPage::Manage => &[Manage],
         AppPage::Containers => &[Containers],
         AppPage::Ai => &[Ai],
+        AppPage::Costs => &[Costs],
         _ => &[],
     }
 }

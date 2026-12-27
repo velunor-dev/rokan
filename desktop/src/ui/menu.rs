@@ -7,7 +7,8 @@
 //! set the mark; a choice may add a decorative icon after the check, as the Mac dropdown row does.
 //! `state` writes a word about an item, such as «offline», where a shortcut stands and makes it part of the spoken name.
 //! A submenu item holds its children and opens them in place of the list with Enter, Right or a click; Left or Escape
-//! go back to it. The cursor ignores a row the list no longer has, so a menu whose items change while open never acts
+//! go back to it. An item that `stays` leaves the menu open when it is chosen, also with Space, so that several can be ticked.
+//! The cursor ignores a row the list no longer has, so a menu whose items change while open never acts
 //! on a lost row. Labels show on one line: a multi-line label (a quick command) joins its lines with spaces, since
 //! `shape_line` takes a single line. A menu is as wide as its widest row (measured like the Mac `MenuList.size`),
 //! between 160 and 320 pt; a select list (`fit`) is at least as wide as its trigger. Both stay inside the window.
@@ -33,11 +34,12 @@ pub struct MenuItem {
     pub(crate) svg: Option<SharedString>,
     pub shortcut: Option<String>,
     pub hint: Option<SharedString>,
-    name: Option<SharedString>,
+    pub name: Option<SharedString>,
     pub separator: bool,
     pub action: MenuAction,
     pub destructive: bool,
     pub disabled: bool,
+    stays: bool,
 }
 impl MenuItem {
     fn marked(label: impl Into<SharedString>, mark: Mark, action: impl Fn(&mut Window, &mut App) + 'static) -> Self {
@@ -59,6 +61,7 @@ impl MenuItem {
             action: Rc::new(action),
             destructive: false,
             disabled: false,
+            stays: false,
         }
     }
     pub fn new(label: impl Into<SharedString>, icon: Glyph, action: impl Fn(&mut Window, &mut App) + 'static) -> Self {
@@ -81,6 +84,10 @@ impl MenuItem {
     }
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+    pub fn stays(mut self) -> Self {
+        self.stays = true;
         self
     }
     pub(crate) fn state(mut self, state: &str) -> Self {
@@ -169,7 +176,7 @@ impl Menu {
                     } else {
                         text
                     };
-                    actions.push((!item.disabled).then_some(item.action));
+                    actions.push((!item.disabled).then_some((item.action, item.stays)));
                     let (glyph, decor) = match item.mark {
                         Mark::Icon(g) => (Some(g), None),
                         Mark::Check(on, decor) => (on.then_some(Glyph::Check), decor),
@@ -344,7 +351,7 @@ pub(crate) fn title_menu(trigger: base::Button, store: Entity<crate::bridge::Sto
     .into_any_element()
 }
 
-type Actions = Rc<Vec<Option<MenuAction>>>;
+type Actions = Rc<Vec<Option<(MenuAction, bool)>>>;
 struct Row {
     divider: Option<Div>,
     button: base::Button,
@@ -384,8 +391,10 @@ impl Cursor {
     fn choose(&self, i: usize, actions: &Actions, opens: &[bool], w: &mut Window, cx: &mut App) {
         if opens.get(i) == Some(&true) {
             self.set(Some(i), None, cx)
-        } else if let Some(Some(action)) = actions.get(i) {
-            self.popup.update(cx, |p, cx| p.dismiss(w, cx));
+        } else if let Some(Some((action, stays))) = actions.get(i) {
+            if !stays {
+                self.popup.update(cx, |p, cx| p.dismiss(w, cx))
+            }
             action(w, cx);
         }
     }
@@ -483,7 +492,7 @@ pub(crate) struct ActionMenu {
     id: ElementId,
     pub(super) trigger: base::Button,
     list: Box<dyn FnOnce(&App) -> MenuList>,
-    anchor: Anchor,
+    pub(super) anchor: Anchor,
     initial: Option<usize>,
     gap: f32,
     motion: rokan_app::theme::MotionTokens,
@@ -669,7 +678,13 @@ impl RenderOnce for ActionMenu {
                         let arrow = super::arrows(at, enabled.len()).wrap().reveal(&reveal).key(ev, w, cx).map(|p| enabled[p]);
                         let next = match ev.keystroke.key.as_str() {
                             _ if arrow.is_some() => arrow,
-                            key @ ("enter" | "right") if key == "enter" || current.is_some_and(|i| opens.get(i) == Some(&true)) => {
+                            key @ ("enter" | "right" | "space")
+                                if key == "enter"
+                                    || current.is_some_and(|i| match key {
+                                        "right" => opens.get(i) == Some(&true),
+                                        _ => matches!(&actions[i], Some((_, true))),
+                                    }) =>
+                            {
                                 if let Some(i) = current {
                                     cursor.choose(i, &actions, &opens, w, cx);
                                 }
@@ -763,6 +778,21 @@ mod tests {
                 cx.update(|w, _| assert!(w.try_find_by_label("Choice").is_some(), "opens again"));
             }
         }
+    }
+
+    #[gpui_kit::test]
+    fn a_label_that_is_cut_shows_whole_in_a_tooltip(cx: &mut TestAppContext) {
+        const LONG: &str = "production-database-replica-with-a-long-name.eu-central.example.com";
+        let (_, cx) = fixture(cx, 100, |s, _| {
+            let item = MenuItem::choice(LONG, false, |_, _| {}).stays();
+            div().child(menu(vec![item]).build("hosts", control("more", "More", &s.theme).child("More"), &s.theme))
+        });
+        click(cx, "more");
+        crate::shot::finish_frames(cx);
+        let label = cx.debug_bounds("menu-label").unwrap().center();
+        cx.simulate_mouse_move(label, None, Default::default());
+        crate::shot::finish_frames(cx);
+        assert!(cx.debug_bounds(format!("tooltip: {LONG}").leak()).is_some());
     }
 
     #[gpui_kit::test]

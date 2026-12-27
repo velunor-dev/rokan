@@ -7,7 +7,7 @@ import SwiftUI
 
 public struct SettingsPage: View {
     public enum Category: CaseIterable, Sendable {
-        case general, appearance, terminal, monitor, menuBar, security, keys, ai, shortcuts, quickCommands, backup, account, about
+        case general, appearance, terminal, monitor, costs, menuBar, security, keys, ai, shortcuts, quickCommands, backup, account, about
 
         var titleID: String {
             switch self {
@@ -15,6 +15,7 @@ public struct SettingsPage: View {
             case .appearance: "ui-settings-appearance"
             case .terminal: "ui-settings-terminal"
             case .monitor: "ui-settings-monitor"
+            case .costs: "ui-settings-costs"
             case .menuBar: "ui-settings-menubar"
             case .security: "ui-settings-security"
             case .keys: "ui-settings-keys"
@@ -33,6 +34,7 @@ public struct SettingsPage: View {
             case .appearance: "settings-appearance"
             case .terminal: "settings-terminal"
             case .monitor: "settings-monitor"
+            case .costs: "settings-costs"
             case .menuBar: "settings-menubar"
             case .security: "settings-security"
             case .keys: "settings-keys"
@@ -185,6 +187,7 @@ public struct SettingsPage: View {
         case .appearance: AppearanceSection(rows: rows)
         case .terminal: TerminalSection(rows: rows)
         case .monitor: MonitorSection(rows: rows)
+        case .costs: CostsSection(rows: rows)
         case .menuBar: MenuBarSection(rows: rows)
         case .security: SecuritySection(rows: rows)
         case .keys: KeysSection()

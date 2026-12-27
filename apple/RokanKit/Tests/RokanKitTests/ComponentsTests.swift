@@ -189,6 +189,20 @@ import Testing
         try await fixture.waitUntil { done.value == ["remove", "dismiss"] }
     }
 
+    @Test func theToneOfABannerAndOfATailColoursTheText() async throws {
+        let s = try await StoreScene.make()
+        defer { s.close() }
+        let theme = s.fixture.model.settings.theme
+        let shows = { (color: ThemeColorName) in s.hosting.draws(theme.nsColor(color)) }
+        s.show(PanelBanner(title: "Look", symbol: .warning, warning: true).frame(width: 300, height: 60))
+        try await s.until { shows(.statusWarn) }
+        s.show(KeyValueLine(title: "Due", value: "2027-01-01", identifier: "due", tail: ("8 days", .statusWarn)).frame(width: 300))
+        try await s.until { shows(.statusWarn) && s.element("due") != nil }
+        #expect(AX.texts(in: s.frame).joined().contains("2027-01-01 · 8 days"))
+        s.show(KeyValueLine(title: "Due", value: "2027-01-01", identifier: "due").frame(width: 300))
+        try await s.until { !shows(.statusWarn) }
+    }
+
     private static func block(_ text: String, at first: UInt64, truncated: Bool = false) -> OutputBlock {
         let bytes = Data(text.utf8)
         return OutputBlock(version: 0, first: first, next: first + UInt64(bytes.count), bytes: bytes, truncated: truncated)

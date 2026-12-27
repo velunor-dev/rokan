@@ -60,6 +60,8 @@ struct MenuEntry {
     var hint: String?
     var indent: Int
     var children: [MenuEntry]
+    private(set) var keepsOpen = false
+    private(set) var cutsMiddle = false
     let action: @MainActor () -> Void
 
     private init(title: String, icon: Icon?, checked: Bool, shortcut: String?, enabled: Bool, danger: Bool, identifier: String,
@@ -84,10 +86,13 @@ struct MenuEntry {
         self.image = image
     }
 
-    static func choice(title: String, checked: Bool, enabled: Bool = true, identifier: String = "", hint: String? = nil,
-                       action: @escaping @MainActor () -> Void) -> Self {
-        Self(title: title, icon: nil, checked: checked, shortcut: nil, enabled: enabled, danger: false, identifier: identifier,
-             hint: hint, indent: 0, children: [], action: action)
+    static func choice(title: String, checked: Bool, enabled: Bool = true, identifier: String = "", hint: String? = nil, keepsOpen: Bool = false,
+                       cutsMiddle: Bool = false, action: @escaping @MainActor () -> Void) -> Self {
+        var entry = Self(title: title, icon: nil, checked: checked, shortcut: nil, enabled: enabled, danger: false, identifier: identifier,
+                         hint: hint, indent: 0, children: [], action: action)
+        entry.keepsOpen = keepsOpen
+        entry.cutsMiddle = cutsMiddle
+        return entry
     }
 
     static func header(_ title: String) -> Self {
@@ -350,11 +355,12 @@ extension NSView {
 }
 
 struct MenuAnchor: View {
+    let place: DropdownPlace
     static let request = Notification.Name("RokanMenuRequest")
     @State private var current: (menu: ActionMenu, point: CGPoint)?
 
     var body: some View {
-        Receiver { current = ($0, $1) }
+        Receiver(place: place) { current = ($0, $1) }
             .allowsHitTesting(false)
             .anchorPreference(key: DropdownKey.self, value: .bounds) { anchor in
                 guard let current else { return nil }
@@ -363,6 +369,7 @@ struct MenuAnchor: View {
     }
 
     private struct Receiver: NSViewRepresentable {
+        let place: DropdownPlace
         let present: (ActionMenu, CGPoint) -> Void
 
         final class Listener: NSView {
@@ -392,7 +399,12 @@ struct MenuAnchor: View {
             }
         }
 
-        func makeNSView(context: Context) -> Listener { Listener() }
+        func makeNSView(context: Context) -> Listener {
+            let view = Listener()
+            place.view = view
+            return view
+        }
+
         func updateNSView(_ view: Listener, context: Context) { view.present = present }
     }
 }

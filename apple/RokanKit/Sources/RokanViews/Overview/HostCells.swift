@@ -655,25 +655,9 @@ final class ActionsCell: NSTableCellView {
             button.shown = (host, action)
             button.target = self
             button.action = #selector(clicked(_:))
-            button.setAccessibilityLabel(name)
             button.setAccessibilityIdentifier("host-\(action.rawValue)-\(host.id)")
-            if let icon = action.icon {
-                button.setRokanTooltip(name, theme: theme)
-                button.isBordered = false
-                button.imagePosition = .imageOnly
-                button.image = .icon(icon, size: CGFloat(theme.metrics.iconSmall))
-                button.contentTintColor = theme.nsColor(.textSecondary)
-            } else {
-                button.isBordered = false
-                button.wantsLayer = true
-                button.layer?.backgroundColor = theme.nsColor(.control).cgColor
-                button.layer?.borderColor = theme.nsColor(.border).cgColor
-                button.layer?.borderWidth = CGFloat(theme.metrics.separator)
-                button.layer?.cornerRadius = CGFloat(theme.metrics.radius)
-                button.attributedTitle = NSAttributedString(
-                    string: name, attributes: [.font: theme.font(.small), .foregroundColor: theme.nsColor(.textEmphasis)]
-                )
-            }
+            button.isBordered = false
+            if let icon = action.icon { button.show(icon: icon, label: name, theme: theme) } else { button.show(title: name, theme: theme) }
             addSubview(button)
             return button
         }

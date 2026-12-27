@@ -37,6 +37,34 @@ private struct RowActions: ViewModifier {
 class RowActionButton: NSButton {
     private var shownAction: Bool?
 
+    func show(icon: Icon, label: String, theme: Theme) {
+        setRokanTooltip(label, theme: theme)
+        setAccessibilityLabel(label)
+        imagePosition = .imageOnly
+        image = .icon(icon, size: CGFloat(theme.metrics.iconSmall))
+        contentTintColor = theme.nsColor(.textSecondary)
+        paint(fill: nil, theme: theme)
+    }
+
+    func show(title: String, theme: Theme) {
+        setRokanTooltip(nil, theme: theme)
+        setAccessibilityLabel(title)
+        image = nil
+        imagePosition = .noImage
+        attributedTitle = NSAttributedString(
+            string: title, attributes: [.font: theme.font(.small), .foregroundColor: theme.nsColor(.textEmphasis)]
+        )
+        paint(fill: .control, theme: theme)
+    }
+
+    private func paint(fill: ThemeColorName?, theme: Theme) {
+        if fill != nil { wantsLayer = true }
+        layer?.backgroundColor = fill.map { theme.nsColor($0).cgColor }
+        layer?.borderColor = theme.nsColor(.border).cgColor
+        layer?.borderWidth = fill == nil ? 0 : CGFloat(theme.metrics.separator)
+        layer?.cornerRadius = CGFloat(theme.metrics.radius)
+    }
+
     func resetAction() {
         layer?.removeAnimation(forKey: "rowAction")
         shownAction = nil

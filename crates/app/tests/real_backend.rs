@@ -626,6 +626,8 @@ mod probe {
     use rokan_app::app::{RootAccess, RootChangeOutcome};
     use rokan_app::backend::ServerStatus;
     use rokan_app::backend::{CountedSecret, EnvRead, GrantedKey, SecretValues};
+    use rokan_app::costs::lookup::{Fault, Found};
+    use rokan_core::costs::{Cost, CostEntry};
     use rokan_core::platform_secrets::SecretDraft;
     use rokan_core::{access, audit};
 
@@ -843,6 +845,11 @@ mod probe {
             fn record_command(&self, line: String) -> BoxFuture<'_, BResult<Vec<Command>>>;
             fn delete_command(&self, id: Uuid) -> BoxFuture<'_, BResult<()>>;
             fn clear_commands(&self) -> BoxFuture<'_, BResult<()>>;
+            fn costs(&self) -> BoxFuture<'_, BResult<Vec<Cost>>>;
+            fn save_costs(&self, costs: Vec<(Option<Uuid>, CostEntry)>) -> BoxFuture<'_, BResult<Vec<Cost>>>;
+            fn delete_cost(&self, id: Uuid) -> BoxFuture<'_, BResult<()>>;
+            fn look_up_domain(&self, name: String) -> BoxFuture<'_, Result<Found, Fault>>;
+            fn exchange_rates(&self) -> BoxFuture<'_, BResult<Vec<u8>>>;
             fn recent_paths(&self) -> BoxFuture<'_, BResult<Vec<RecentPath>>>;
             fn record_recent_paths(&self, connection: Uuid, used: Vec<(bool, String)>) -> BoxFuture<'_, BResult<Vec<RecentPath>>>;
             fn delete_recent_path(&self, id: Uuid) -> BoxFuture<'_, BResult<()>>;

@@ -186,11 +186,9 @@ impl Dns {
     }
 }
 #[cfg(test)]
-#[path = "../../../https/src/server.rs"]
-mod server;
-#[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::server;
     use std::sync::{Arc, Mutex};
     fn records() -> Vec<DnsRecord> {
         ["first", "second"]

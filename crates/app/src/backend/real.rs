@@ -22,6 +22,7 @@
 //! are unstable in std, and file tunnelling can carry a creation time over to a replacement made
 //! within 15 s. Switch to the file index once windows_by_handle is stable.
 
+use super::registry::{self, Registries};
 use super::{
     AgentFault, AgentInfo, BResult, Backend, BackendError, BoxFuture, CheckedBackup, DesktopLink, DockerFuture, DockerLink, DockerOperation as Operation,
     DockerStream, FilesLink, ForwardLink, ImportSource, Inspection, Installed, Keep, KeychainWrite, LIST_LIMIT, LeftPart, LocalEntry, MonitorError,
@@ -31,6 +32,7 @@ use super::{ServerError, ServerStatus};
 use crate::ai::{EnvSource, InstallResult, SecretGrant, install_cli_at};
 use crate::app::{RootAccess, RootChangeOutcome};
 use crate::backend::{CountedSecret, EnvRead, GrantedKey, SecretValues};
+use crate::costs::lookup::{Fault, Found};
 use crate::settings::LocalShell;
 use rokan_core::cloud::{self, CloudError};
 use rokan_core::collect::desktop::DesktopSettings;
@@ -41,6 +43,7 @@ use rokan_core::commands::Command;
 use rokan_core::connections::{
     ConnectionDraft, ConnectionError, ConnectionProfile, Deployment, Reached, RevokeStatus, SecretChange, VerifyStatus, WriteStatus,
 };
+use rokan_core::costs::{Cost, CostEntry};
 use rokan_core::datadir::{DataDir, DataDirError, SETTINGS_FILE};
 use rokan_core::engine::{Engine, EngineError, Stage};
 use rokan_core::forwards::{Forward, ForwardDraft};
@@ -118,6 +121,7 @@ pub struct RealBackend {
     tools_endpoint: PathBuf,
     tools: Arc<Tools>,
     servers: Mutex<Option<Servers>>,
+    registries: Arc<Registries>,
     me: Weak<RealBackend>,
     engine: Arc<Engine>,
     home: PathBuf,
@@ -181,6 +185,7 @@ impl RealBackend {
             tools_endpoint: config.tools_endpoint,
             tools: Tools::with_paused_message(engine.clone(), runtime, || crate::i18n::t("error-access-paused")),
             servers: Mutex::new(Some(Servers::default())),
+            registries: Arc::new(Registries::new(&engine.data_dir)),
             engine,
             home: config.home,
             agents: config.agents,
@@ -1054,6 +1059,14 @@ impl TerminalLink for PtyGuard {
 
     fn shell(&self) -> Option<Shell> {
         None
+    }
+}
+
+struct AbortOnDrop(Arc<Cancel>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort()
     }
 }
 
@@ -2140,6 +2153,32 @@ impl Backend for RealBackend {
 
     fn clear_commands(&self) -> BoxFuture<'_, BResult<()>> {
         self.vault(|vault| vault.clear_commands().map_err(BackendError::Vault))
+    }
+
+    fn costs(&self) -> BoxFuture<'_, BResult<Vec<Cost>>> {
+        self.access(Vault::costs)
+    }
+
+    fn save_costs(&self, costs: Vec<(Option<Uuid>, CostEntry)>) -> BoxFuture<'_, BResult<Vec<Cost>>> {
+        self.access(move |vault| vault.save_costs(&costs))
+    }
+
+    fn delete_cost(&self, id: Uuid) -> BoxFuture<'_, BResult<()>> {
+        self.access(move |vault| vault.delete_cost(id))
+    }
+
+    fn look_up_domain(&self, name: String) -> BoxFuture<'_, Result<Found, Fault>> {
+        let registries = self.registries.clone();
+        Box::pin(async move {
+            let cancel = Arc::new(Cancel::default());
+            let _abort = AbortOnDrop(cancel.clone());
+            let answer = tokio::task::spawn_blocking(move || registries.look_up(&name, cancel)).await;
+            answer.unwrap_or(Err(Fault::Offline))
+        })
+    }
+
+    fn exchange_rates(&self) -> BoxFuture<'_, BResult<Vec<u8>>> {
+        Box::pin(self.blocking(registry::exchange_rates))
     }
 
     fn recent_paths(&self) -> BoxFuture<'_, BResult<Vec<RecentPath>>> {
