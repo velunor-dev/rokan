@@ -272,6 +272,18 @@ fn saving_and_connecting_opens_a_terminal(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn enter_on_the_close_button_saves_nothing(cx: &mut TestAppContext) {
+    let (store, view, cx) = fixture(cx, ShotPage::WinSetupFilled);
+    let core = store.read_with(cx, |s, _| s.core().clone());
+    drop(view);
+    crate::shot::tab_to("win-setup-close", cx);
+    crate::shot::press("enter", cx);
+    settles(cx, |cx| cx.debug_bounds("sheet-windows-setup").is_none());
+    assert_eq!(core.mock_calls("save_connection".into()), 0);
+    shutdown(&store, cx)
+}
+
+#[gpui_kit::test]
 fn a_group_that_a_key_covers_is_asked_about(cx: &mut TestAppContext) {
     let (store, view, cx) = fixture(cx, ShotPage::WinSetupFilled);
     let core = store.read_with(cx, |s, _| s.core().clone());

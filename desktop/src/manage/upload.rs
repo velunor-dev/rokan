@@ -513,6 +513,8 @@ mod tests {
             crate::shot::finish_frames(cx);
             let form = mounted(&s, cx);
             cx.update(|w, cx| assert!(form.read(cx).chain.focus_handle(cx).is_focused(w)));
+            let chain = form.read_with(cx, |f, _| f.chain.clone());
+            super::super::tests::assert_tab_leaves(&chain, cx);
             shutdown(&s.root, cx)
         }
     }

@@ -1,7 +1,7 @@
 //! Mirrors ConfigEditor and SiteText in SiteSheets.swift. The number column ends at
 //! the h44 inset, followed by the text inset. Folding reserves an extra column.
 //! SiteText adds the native 5 pt text container padding inside the 8 pt frame.
-//! Its placeholder has a second 8 pt inset and uses the body font size.
+//! Its placeholder has a second 8 pt inset and uses the body font size. Tab leaves it as it leaves a `TextArea`.
 //! The root binds focus as a gpui-base control root, so keyboard focus reveals the whole editor.
 //! Editors expose the multi-line text role, which tells them apart from single-line fields.
 //! A reader is read-only, not disabled: a disabled gpui-base editor takes no focus, so its text could not be selected.
@@ -74,6 +74,7 @@ pub(super) fn site_text_surface(height: f32, invalid: bool, placeholder: bool, t
 pub fn site_text(input: &Entity<EditorState>, height: f32, invalid: bool, size: ControlSize, t: &Theme, cx: &App) -> gpui_kit::Div {
     let placeholder = size == ControlSize::Compact && input.read(cx).text().len() == 0;
     site_text_surface(height, invalid, placeholder, t)
+        .key_context("TextArea")
         .child(code_editor(input, t).when(size == ControlSize::Compact && !placeholder, |e| e.text_size(px(t.metrics.caption))))
 }
 

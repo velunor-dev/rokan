@@ -595,7 +595,8 @@ impl Importer {
             let commit = ui::button(t("ui-import-commit"), ButtonKind::Primary, ControlSize::Regular)
                 .id("import-commit")
                 .disabled(!self.can_commit(cx))
-                .on_click(cx.listener(|s, _, w, cx| s.commit(w, cx)));
+                .on_click(cx.listener(|s, _, w, cx| s.commit(w, cx)))
+                .own_enter();
             footer = footer.child(ui::action_button(commit, self.activity(self.committing && self.confirm.is_none(), w), theme));
         }
         footer
@@ -923,9 +924,10 @@ mod tests {
         let store = view.update_in(cx, |s, w, cx| {
             s.import.overwrite_duplicates(true);
             ui::fill_input(&s.passphrases[&0], "temporary", w, cx);
-            s.commit(w, cx);
             s.store.clone()
         });
+        crate::shot::tab_to("import-commit", cx);
+        crate::shot::press("enter", cx);
         wait_until(cx, |cx| view.read_with(cx, |s, _| s.snapshot.report.is_some()));
         draw(cx);
         assert!(cx.debug_bounds("import-report").is_some());

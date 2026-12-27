@@ -569,6 +569,7 @@ impl Render for Form {
                             s.submit(true, cx)
                         }
                     }))
+                    .when(pulling, |b| b.own_enter())
                     .build(theme),
             );
         let height = (f32::from(w.viewport_size().height) - m.editor_footer_height - m.h44 * 3.)

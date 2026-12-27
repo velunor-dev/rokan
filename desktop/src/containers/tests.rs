@@ -288,7 +288,7 @@ fn pull_sheet_layers(cx: &mut TestAppContext) {
     shutdown(&root, cx)
 }
 #[gpui_kit::test]
-fn pull_sheet_closes_on_escape_after_enter(cx: &mut TestAppContext) {
+fn pull_sheet_starts_stops_and_closes_from_the_keyboard(cx: &mut TestAppContext) {
     let (root, shell, m, cx) = ready(cx);
     m.present(Some(ContainerSheet::Pull), "nginx:latest".into());
     wait_until(cx, |cx| shell.read_with(cx, |s, _| s.sheet.is_some()));
@@ -300,10 +300,12 @@ fn pull_sheet_closes_on_escape_after_enter(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("enter");
     wait_until(cx, |cx| root.read_with(cx, |s, cx| s.features.containers.read(cx).pull.running));
     crate::shot::finish_frames(cx);
+    crate::shot::tab_to("container-submit", cx);
+    crate::shot::press("enter", cx);
+    wait_until(cx, |cx| root.read_with(cx, |s, cx| !s.features.containers.read(cx).pull.running));
     cx.simulate_keystrokes("escape");
     crate::shot::finish_frames(cx);
     assert_eq!(m.state().sheet, None);
-    m.cancel_pull();
     shutdown(&root, cx)
 }
 #[gpui_kit::test]

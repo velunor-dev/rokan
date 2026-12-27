@@ -13,7 +13,6 @@ use std::cell::Cell;
 thread_local! { static NAVIGATING: Cell<bool> = const { Cell::new(false) } }
 
 pub(crate) fn track(cx: &mut App) {
-    // A button in here takes Enter itself, instead of leaving it to the default button of the dialog.
     cx.bind_keys([gpui_kit::KeyBinding::new("enter", gpui_kit::NoAction, Some("Dialog > OwnEnter"))]);
     cx.intercept_keystrokes(|e, w, cx| {
         let k = &e.keystroke;
@@ -30,6 +29,11 @@ pub(crate) fn track(cx: &mut App) {
         })
     })
     .detach()
+}
+
+// A control in here takes Enter itself, instead of leaving it to the default button of the dialog.
+pub(crate) fn own_enter<E: InteractiveElement>(element: E) -> E {
+    element.key_context("OwnEnter")
 }
 
 pub(crate) fn presses() -> impl IntoElement {

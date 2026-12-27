@@ -315,6 +315,8 @@ fn a_press_on_a_button_leaves_the_keyboard_in_the_text(cx: &mut TestAppContext) 
     press(&mut pane, "document-wrap", 120.);
     pane.typed("4");
     assert_eq!(pane.text(), format!("1234{before}"));
+    crate::shot::press("tab", &mut pane.cx);
+    assert!(pane.text().len() > before.len() + 4, "Tab indents");
     pane.cx.simulate_keystrokes("secondary-f");
     pane.typed("loc");
     press(&mut pane, &t("ui-search-next"), 0.);

@@ -558,7 +558,8 @@ impl RenderOnce for ActionMenu {
         let trigger = if self.mouse == gpui_kit::MouseButton::Right && !controlled {
             super::context_key(trigger, |w, cx| w.dispatch_action(Box::new(base::actions::Confirm { secondary: false }), cx))
         } else {
-            trigger
+            // The popover opens on Enter, not the button.
+            trigger.key_context(gpui_kit::KeyContext::default())
         };
         let trigger = motion::press(trigger, self.id.clone(), self.motion, self.anchor == Anchor::TopRight, self.height, w, cx).0;
         let anchor = self.anchor;

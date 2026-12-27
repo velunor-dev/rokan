@@ -803,6 +803,30 @@ mod tests {
             let request = m.order.pane.current.as_ref().unwrap().request.as_ref();
             assert_eq!(request.unwrap().domains, m.sites.pane.detail.as_ref().unwrap().settings.domains)
         });
+        let wizard = s.shell.read_with(cx, |sh, _| sh.sheet.clone().unwrap().downcast::<Wizard>().ok().unwrap());
+        let domains = wizard.read_with(cx, |f, _| f.domains.clone());
+        super::super::tests::assert_tab_leaves(&domains, cx);
+        shutdown(&s.root, cx)
+    }
+    #[gpui_kit::test]
+    fn enter_on_the_terms_opens_them_and_orders_nothing(cx: &mut TestAppContext) {
+        let (s, cx) = Scene::ready(cx, 0, ManageSection::Certs);
+        cx.update(|w, cx| w.click("cert-issue", cx));
+        s.wait(cx, |m| m.order.pane.visible);
+        crate::bridge::wait_until(cx, |cx| s.shell.read_with(cx, |sh, _| sh.sheet.is_some()));
+        let wizard = s.shell.read_with(cx, |sh, _| sh.sheet.clone().unwrap().downcast::<Wizard>().ok().unwrap());
+        wizard.update_in(cx, |f, w, cx| {
+            ui::fill_input(&f.domains, "example.test", w, cx);
+            ui::fill_input(&f.email, "ops@example.test", w, cx);
+            f.validate(cx);
+            assert!(f.check.problem.is_none())
+        });
+        crate::shot::tab_to("issue-terms", cx);
+        crate::shot::press("enter", cx);
+        assert_eq!(cx.opened_url().as_deref(), Some("https://letsencrypt.org/repository/"));
+        s.store.read_with(cx, |m, _| {
+            assert!(m.order.pane.visible && m.order.pane.current.as_ref().is_none_or(|j| j.state.is_none()))
+        });
         shutdown(&s.root, cx)
     }
     #[gpui_kit::test]

@@ -188,7 +188,7 @@ impl<F: Fn(&ClickEvent, &mut Window, &mut App) + 'static> IconButton<F> {
         let (button, marks) = spec.face(t);
         IconFace {
             press,
-            button: Outlined::new(button, id, base::Button::track_focus, state, radius, t),
+            button: Outlined::new(own_enter(button), id, base::Button::track_focus, state, radius, t),
             marks,
             click: click.map(|f| Box::new(f) as _),
         }

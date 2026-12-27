@@ -654,6 +654,7 @@ pub(super) mod tests {
     }
     pub(crate) fn setup(cx: &mut TestAppContext, page: Page) -> (Entity<Store>, Entity<Vault>, &mut VisualTestContext) {
         let store = showcase(cx);
+        cx.update(crate::ui::track);
         let (v, cx) = cx.add_window_view(|w, cx| Vault::new(store.clone(), page, w, cx));
         draw(cx);
         wait_until(cx, |cx| {
@@ -814,6 +815,9 @@ pub(super) mod tests {
         });
         cx.simulate_keystrokes("enter enter");
         draw(cx);
+        crate::shot::tab_to("vault-confirm", cx);
+        crate::shot::press("enter", cx);
+        assert!(!core.settings().state().recovery_saved);
         v.read_with(cx, |s, _| assert!(!s.busy && s.recovery.is_some()));
         v.read_with(cx, |s, _| {
             let recovery = s.recovery.as_ref().unwrap();

@@ -239,6 +239,7 @@ mod tests {
     };
     use rokan_app::{
         backend::mock::{MockPrompt, SHOWCASE_HOSTS},
+        hosts::HostStatus,
         prompts::SudoAction,
     };
     #[gpui_kit::test]
@@ -255,6 +256,17 @@ mod tests {
             cx.simulate_keystrokes("enter");
             wait_until(cx, |cx| store.read_with(cx, |s, _| s.prompts().pending.is_empty()));
         }
+        let host = SHOWCASE_HOSTS[4].to_string();
+        core.mock_prompt_next(MockPrompt::HostKey);
+        core.sessions().connect(host.clone());
+        wait_until(cx, |cx| store.read_with(cx, |s, _| !s.prompts().pending.is_empty()));
+        draw(cx);
+        crate::shot::tab_to("ui-prompt-trust", cx);
+        crate::shot::press("enter", cx);
+        wait_until(cx, |cx| store.read_with(cx, |s, _| s.prompts().pending.is_empty()));
+        let status = || core.hosts().row(host.clone()).unwrap().status;
+        wait_until(cx, |_| !matches!(status(), HostStatus::Connecting { .. }));
+        assert!(!matches!(status(), HostStatus::Connected { .. }), "Enter never trusts a host key");
         assert!(!default_accept(&PromptKind::Sudo {
             user: "root".into(),
             action: SudoAction::Uninstall,

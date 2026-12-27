@@ -155,7 +155,7 @@ mod tests {
     }
 
     #[gpui_kit::test]
-    fn a_revoke_question_the_stack_refuses_is_cancelled(cx: &mut TestAppContext) {
+    fn a_revoke_question_is_cancelled_by_enter_and_by_a_stack_that_refuses_it(cx: &mut TestAppContext) {
         use futures::executor::block_on;
         use rokan_app::deployments::{DeleteTarget, PromptAnswer, RevokeStep};
         let (store, _, cx) = open(cx, MockScenario::Showcase);
@@ -167,6 +167,20 @@ mod tests {
             block_on(keys.deploy(id.clone(), target.connection.clone(), target.target)).unwrap();
             target.connection
         });
+        let actions = store.read_with(cx, |s, _| s.overview.clone());
+        let total = core.hosts().state().total;
+        let RevokeStep::Ask { prompt } = block_on(core.begin_delete(DeleteTarget::Hosts { ids: ids.to_vec() })) else {
+            panic!()
+        };
+        let (ticket, local) = (prompt.ticket, gpui_kit::SharedString::from(prompt.other.clone().unwrap()));
+        cx.update(|w, cx| actions.update(cx, |a, cx| a.ask(actions::Question::Revoke(prompt.into()), w, cx)));
+        draw(cx);
+        crate::shot::tab_to(local, cx);
+        crate::shot::press("enter", cx);
+        cx.run_until_parked();
+        assert_eq!(core.hosts().state().total, total);
+        assert_eq!(block_on(core.answer_revoke(ticket, PromptAnswer::Action)), RevokeStep::Cancelled);
+
         core.mock_alternative(rokan_app::backend::mock::MockAlternative::Confirm);
         let mut step = block_on(core.begin_delete(DeleteTarget::Hosts { ids: ids.to_vec() }));
         for _ in 0..2 {
@@ -175,7 +189,6 @@ mod tests {
         }
         let RevokeStep::Ask { prompt } = step else { panic!("{step:?}") };
         let ticket = prompt.ticket;
-        let actions = store.read_with(cx, |s, _| s.overview.clone());
         cx.update(|w, cx| {
             crate::import::open(&crate::shortcuts::OpenImporter { kind: None }, w, cx);
             actions.update(cx, |a, cx| a.ask(actions::Question::Revoke(prompt.into()), w, cx))

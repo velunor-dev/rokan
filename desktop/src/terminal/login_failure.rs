@@ -80,6 +80,7 @@ impl TerminalPage {
                             cx,
                         );
                     }))
+                    .own_enter()
                     .build(theme),
             )
             .child(self.dismiss("ui-close", cx));

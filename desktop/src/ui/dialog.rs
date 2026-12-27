@@ -188,6 +188,7 @@ impl ConfirmDialog {
                 .id(id)
                 .disabled(exiting || confirmed && self.disabled)
                 .on_click(move |_, w, cx| reply(&confirmed, w, cx));
+            let b = if confirmed { b } else { b.own_enter() };
             match (self.cancel_first, confirmed) {
                 (true, true) => b.no_return().build(t),
                 (true, false) => b.build(t).initial(),
@@ -236,8 +237,8 @@ impl ConfirmDialog {
                 .gap(px(m.spacing[if self.danger { 5 } else { 1 }]))
                 .mt(px(m.spacing[4]))
                 .items_center()
-                .when_some(self.alternative, |row, button| row.child(own_enter(button)).child(div().flex_1()))
-                .when(!self.single, |row| row.child(own_enter(cancel)))
+                .when_some(self.alternative, |row, button| row.child(own_enter(div()).child(button)).child(div().flex_1()))
+                .when(!self.single, |row| row.child(cancel))
                 .child(confirm),
         );
         Modal {
@@ -251,9 +252,6 @@ impl ConfirmDialog {
             ..form_popup(self.title, popup, reply, t)
         }
     }
-}
-fn own_enter(button: ButtonFace) -> Div {
-    div().key_context("OwnEnter").child(button)
 }
 #[derive(IntoElement)]
 pub struct Modal {
@@ -1441,12 +1439,7 @@ mod tests {
                     |s: &Fixture, cx: &mut Context<Fixture>| dialog(s, false, cx)
                 };
                 let (s, cx) = fixture(cx, 100, render);
-                for _ in 0..3 {
-                    key(cx, "tab");
-                    if cx.update(|w, _| w.find(id).focused() == Some(true)) {
-                        break;
-                    }
-                }
+                crate::shot::tab_to(id, cx);
                 key(cx, "enter");
                 s.read_with(cx, |s, _| assert_eq!(s.events, [expected], "{danger} {id}"));
             }
@@ -1470,6 +1463,77 @@ mod tests {
                     .alternative(other.build(&s.theme))
                     .build(&s.theme, reply),
             )
+        }
+    }
+    #[gpui_kit::test]
+    fn enter_in_a_form_presses_what_has_the_focus_unless_it_accepts(cx: &mut TestAppContext) {
+        let close = rokan_app::i18n::t("ui-close");
+        for (id, expected) in [
+            (close.as_str(), 0),
+            ("Cancel", 2),
+            ("Copy", 3),
+            ("Reveal", 4),
+            ("Terms", 5),
+            ("Save", 1),
+            ("Delete", 1),
+            ("Upgrade", 1),
+        ] {
+            let (s, cx) = fixture(cx, 100, form);
+            crate::shot::tab_to(SharedString::from(id.to_owned()), cx);
+            key(cx, "enter");
+            s.read_with(cx, |s, _| assert_eq!(s.events, [expected], "{id}"));
+        }
+        fn form(s: &Fixture, cx: &mut Context<Fixture>) -> Div {
+            let t = &s.theme;
+            let press = |event| cx.listener(move |s: &mut Fixture, _: &gpui_kit::ClickEvent, _, _| s.events.push(event));
+            let face = |name: &'static str, kind, event| button(name, kind, ControlSize::Regular).on_click(press(event));
+            let actions = div()
+                .flex()
+                .child(face("Cancel", ButtonKind::Secondary, 2).build(t))
+                .child(face("Copy", ButtonKind::Text, 3).build(t))
+                .child(face("Save", ButtonKind::Primary, 6).build(t))
+                .child(face("Delete", ButtonKind::Danger, 7).build(t))
+                .child(face("Upgrade", ButtonKind::Secondary, 8).no_return().build(t));
+            let fields = div()
+                .child(icon_button("Reveal", Glyph::X, IconButtonSize::Inline).on_click(press(4)).build(t))
+                .child(control("Terms", "Terms", t).child("Terms").on_click(press(5)));
+            let reply = cx.listener(|s, yes: &bool, _, _| s.events.push(*yes as usize));
+            div().child(form_dialog("Edit", None, fields, actions, t, reply))
+        }
+    }
+    #[gpui_kit::test]
+    fn enter_on_a_trigger_in_a_form_opens_its_menu_once(cx: &mut TestAppContext) {
+        for id in ["Choice", "Plain", "Button", "Icon"] {
+            let (s, cx) = fixture(cx, 100, form);
+            let shown = |cx: &mut VisualTestContext| cx.update(|w, _| w.try_find(("menu-item", 0usize)).is_some());
+            crate::shot::tab_to(id, cx);
+            crate::shot::press("enter", cx);
+            assert!(shown(cx), "{id}");
+            crate::shot::press("down", cx);
+            crate::shot::press("enter", cx);
+            assert!(!shown(cx), "{id}");
+            s.read_with(cx, |s, _| assert_eq!(s.events, [9], "{id}"));
+        }
+        fn form(s: &Fixture, cx: &mut Context<Fixture>) -> Div {
+            let t = &s.theme;
+            let owner = cx.entity();
+            let pick = move || {
+                let owner = owner.clone();
+                move |_: &mut Window, cx: &mut App| owner.update(cx, |s, _| s.events.push(9))
+            };
+            let item = || menu(vec![MenuItem::new("Pick", Glyph::X, pick())]);
+            let choose = pick();
+            let fields = div()
+                .child(dropdown("Choice", vec![Choice::new("Pick")], 0, t, move |_, w, cx| choose(w, cx)))
+                .child(item().build("plain-menu", control("Plain", "Plain", t).child("Plain"), t))
+                .child(item().build(
+                    "button-menu",
+                    button("Button", ButtonKind::Secondary, ControlSize::Regular).build(t).trigger(t),
+                    t,
+                ))
+                .child(item().build("icon-menu", icon_button("Icon", Glyph::X, IconButtonSize::Inline).trigger(t), t));
+            let reply = cx.listener(|s, yes: &bool, _, _| s.events.push(*yes as usize));
+            div().child(form_dialog("Edit", None, fields, div(), t, reply))
         }
     }
     #[gpui_kit::test]

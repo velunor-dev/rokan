@@ -1244,6 +1244,22 @@ pub(crate) fn press(key: &str, cx: &mut gpui_kit::VisualTestContext) {
 }
 
 #[cfg(test)]
+pub(crate) fn tab_to(id: impl Into<gpui_kit::ElementId>, cx: &mut gpui_kit::VisualTestContext) {
+    use gpui_kit::test::TestWindowExt as _;
+    let id = id.into();
+    cx.update(|w, cx| {
+        for _ in 0..200 {
+            if w.find(id.clone()).focused() == Some(true) {
+                return;
+            }
+            w.focus_next(cx);
+            w.render_frame(cx)
+        }
+        panic!("no tab stop is {id:?}")
+    })
+}
+
+#[cfg(test)]
 shot_tests!(prepared_shots_show_the_requested_surface:
     Welcome(MockScenario::FirstRun, AppPage::Overview, "welcome"),
     AccountSignedOut(MockScenario::Showcase, AppPage::Settings, "cloud-account-card"),

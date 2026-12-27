@@ -120,6 +120,7 @@ impl Render for PackageDialog {
             )
             .id(if yes { "package-confirm" } else { "package-cancel" })
             .on_click(move |_, _, cx| answer(yes, cx))
+            .no_return()
             .build(theme)
         };
         let fields = div()

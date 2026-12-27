@@ -336,6 +336,9 @@ mod tests {
         let editor = s.store.read_with(cx, |m, _| m.sites.config.as_ref().unwrap().editor.clone().unwrap());
         editor.update(cx, |_, cx| cx.emit(InputEvent::Change));
         assert_eq!(line(cx), None);
+        cx.update(|w, cx| editor.update(cx, |e, cx| e.focus(w, cx)));
+        crate::shot::press("tab", cx);
+        assert!(cx.update(|_, cx| ui::input_value(&editor, cx).len()) > original.content.len(), "Tab indents");
         save(&s, &format!("{}\n", original.content), cx);
         let file = open(&s, cx);
         let backup = file.backups[0].clone();

@@ -160,6 +160,7 @@ impl Vault {
                     button(other.clone(), ButtonKind::Secondary, ControlSize::Regular)
                         .disabled(self.busy || self.life.closing())
                         .on_click(cx.listener(|s, _, w, cx| s.answer(PromptAnswer::Other, w, cx)))
+                        .no_return()
                         .build(theme),
                 );
             }
@@ -666,8 +667,16 @@ mod tests {
         crate::bridge::draw(cx);
         assert!(v.read_with(cx, |s, _| s.prompt.is_some()));
         cx.simulate_keystrokes("escape");
-        crate::bridge::wait_until(cx, |cx| v.read_with(cx, |s, _| s.sheet.is_none() || s.life.closing()));
+        crate::shot::settles(cx, |cx| v.read_with(cx, |s, _| s.sheet.is_none()));
         assert_eq!(keys.state().selected.unwrap().deployments, before);
+        let ids = vec![d.connection.clone()];
+        let step = futures::executor::block_on(core.begin_delete(rokan_app::deployments::DeleteTarget::Hosts { ids }));
+        cx.update(|w, cx| v.update(cx, |s, cx| s.revoke(step, w, cx)));
+        crate::bridge::draw(cx);
+        crate::shot::tab_to(gpui_kit::SharedString::from(rokan_app::i18n::t("ui-delete-revoke-local-only")), cx);
+        crate::shot::press("enter", cx);
+        crate::shot::settles(cx, |cx| v.read_with(cx, |s, _| s.sheet.is_none()));
+        assert!(core.hosts().row(d.connection.clone()).is_some());
         shutdown(&store, cx);
     }
     #[gpui_kit::test]

@@ -75,7 +75,11 @@ fn editor_opens_from_entries(cx: &mut TestAppContext) {
     let connection = SHOWCASE_HOSTS[4].to_string();
     page.update(cx, |p, cx| p.show_login_failure(connection.clone(), cx));
     draw(cx);
-    click(cx, gpui_kit::SharedString::from(t("ui-host-login-edit")));
+    crate::shot::tab_to(gpui_kit::SharedString::from(t("ui-host-login-edit")), cx);
+    cx.simulate_keystrokes("enter");
+    cx.simulate_event(gpui_kit::KeyUpEvent {
+        keystroke: gpui_kit::Keystroke::parse("enter").unwrap(),
+    });
     shown(&shell, cx);
     assert_eq!(core.editor().state().id, Some(connection));
     shutdown(&store, cx)
@@ -263,7 +267,8 @@ fn renaming_a_host_keeps_a_note_with_line_breaks(cx: &mut TestAppContext) {
 fn save_and_connect(cx: &mut TestAppContext) {
     let (store, view, cx) = fixture(cx, false);
     let core = store.read_with(cx, |s, _| s.core().clone());
-    click(cx, "editor-save-connect");
+    crate::shot::tab_to("editor-save-connect", cx);
+    crate::shot::press("enter", cx);
     wait_until(cx, |_| !core.editor().state().open && core.state().page == AppPage::Terminal);
     assert!(view.read_with(cx, |s, cx| s.value(Password, cx).is_empty()));
     shutdown(&store, cx)

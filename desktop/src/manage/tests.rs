@@ -14,6 +14,20 @@ use rokan_app::backend::mock::MockScenario;
 pub(super) fn host(i: u32) -> String {
     format!("5c020000-0000-4000-8000-{i:012x}")
 }
+pub(super) fn assert_tab_leaves(input: &Entity<gpui_kit::base::input::EditorState>, cx: &mut VisualTestContext) {
+    use gpui_kit::Focusable as _;
+    let text = cx.update(|w, cx| {
+        input.update(cx, |i, cx| i.focus(w, cx));
+        ui::input_value(input, cx)
+    });
+    for (key, here) in [("tab", false), ("shift-tab", true), ("shift-tab", false)] {
+        crate::shot::press(key, cx);
+        cx.update(|w, cx| {
+            assert_eq!(ui::input_value(input, cx), text, "{key}");
+            assert_eq!(input.focus_handle(cx).is_focused(w), here, "{key}")
+        })
+    }
+}
 pub(super) struct Scene {
     pub(super) root: Entity<Store>,
     pub(super) shell: Entity<Shell>,
@@ -416,9 +430,11 @@ fn manage_sheets_follow_store_keys(cx: &mut TestAppContext) {
     let ticket = model.package_state().prompt.unwrap().ticket;
     draw(cx);
     assert_eq!(cx.debug_bounds("form-dialog").unwrap().size.width, px(448.));
-    cx.update(|w, cx| w.press("enter", cx));
+    crate::shot::tab_to("package-confirm", cx);
+    crate::shot::press("enter", cx);
     wait_until(cx, |_| model.package_state().prompt.is_none_or(|p| p.ticket != ticket));
     crate::shot::finish_frames(cx);
+    assert!(model.package_state().job.is_none(), "Enter never accepts an upgrade of the system");
     assert!(s.shell.read_with(cx, |s, _| s.sheet.is_none()));
     shutdown(&s.root, cx)
 }

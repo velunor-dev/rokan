@@ -1552,6 +1552,8 @@ pub(super) mod tests {
         let (s, cx) = Scene::ready(cx, 0, ManageSection::Sites);
         let form = draft(&s, "new.test", cx);
         assert!(cx.update(|w, cx| form.read(cx).fields["ui-manage-name"].focus_handle(cx).is_focused(w)));
+        let domains = form.read_with(cx, |f, _| f.domains.clone());
+        super::super::tests::assert_tab_leaves(&domains, cx);
         form.update_in(cx, |f, w, cx| {
             ui::fill_input(&f.fields["ui-site-http"], "8098", w, cx);
             f.fields["ui-site-http"].update(cx, |_, cx| cx.emit(InputEvent::Change));

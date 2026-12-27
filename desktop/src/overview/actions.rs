@@ -327,6 +327,7 @@ impl Render for Ask {
             ui::button(text, ui::ButtonKind::Secondary, ui::ControlSize::Regular)
                 .disabled(self.life.closing())
                 .on_click(cx.listener(|s, _, w, cx| s.answer(PromptAnswer::Other, w, cx)))
+                .no_return()
                 .build(theme)
         }));
         ui::confirm_dialog(title, message, action, true).detail(detail).life(self.life).build(

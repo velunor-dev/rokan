@@ -2,6 +2,9 @@
 //! `with_help` reads the control's disabled state when called, so it comes after `disabled`.
 //! A toggle (`on` called) reports its selected state either way, like the native isSelected trait; a plain button reports none.
 //! `pressed` gives a custom control the same press feedback as `ButtonFace`; press motion is reachable only through ui.
+//! In a dialog Enter means its default reply, except on a control that has the focus and never accepts: secondary and text
+//! buttons, icon buttons and `control`s take it themselves. `own_enter` adds another button to them, and `no_return` takes
+//! one out and keeps Enter from pressing it: a secondary button that accepts something needs that.
 use super::tooltip::{Hover, Tip};
 use super::*;
 use gpui_kit::ClickEvent;
@@ -68,6 +71,7 @@ pub struct Button {
     help: Option<SharedString>,
     blocked: Option<SharedString>,
     click: Option<Click>,
+    enter: bool,
     busy: bool,
     truncate: bool,
 }
@@ -85,10 +89,12 @@ pub fn button(label: impl Into<SharedString>, kind: ButtonKind, size: ControlSiz
         help: None,
         blocked: None,
         click: None,
+        enter: matches!(kind, ButtonKind::Secondary | ButtonKind::Text),
         busy: false,
         truncate: false,
     }
 }
+impl FluentBuilder for Button {}
 impl Button {
     pub fn id(mut self, id: impl Into<ElementId>) -> Self {
         self.id = id.into();
@@ -130,7 +136,12 @@ impl Button {
         self.help = Some(help.into());
         self
     }
+    pub(crate) fn own_enter(mut self) -> Self {
+        self.enter = true;
+        self
+    }
     pub(crate) fn no_return(mut self) -> Self {
+        self.enter = false;
         if let Some(click) = self.click.take() {
             self = self.on_click(move |e, w, cx| {
                 if !matches!(e,ClickEvent::Keyboard(k) if matches!(k.button,gpui_kit::KeyboardButton::Enter)) {
@@ -198,6 +209,7 @@ impl Button {
         };
         let feedback = !on && self.state == ButtonState::Normal;
         let b = base::Button::new(self.id.clone())
+            .when(self.enter, own_enter)
             .accessibility_label(self.label.clone())
             .disabled(disabled)
             .selected(on)
@@ -349,7 +361,7 @@ pub fn pressed(control: base::Button, id: impl Into<ElementId>, height: f32, t: 
 
 #[allow(clippy::disallowed_methods)]
 pub fn control(id: impl Into<ElementId>, label: impl Into<SharedString>, t: &Theme) -> base::Button {
-    focus_ring(base::Button::new(id).accessibility_label(label), t)
+    focus_ring(own_enter(base::Button::new(id).accessibility_label(label)), t)
 }
 
 pub enum ActionState {

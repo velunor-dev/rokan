@@ -104,6 +104,7 @@ impl Form<'_, '_> {
                 .id(if connect { "editor-save-connect" } else { "editor-save" })
                 .disabled(disabled)
                 .on_click(cx.listener(move |s, _, w, cx| s.save(connect, w, cx)))
+                .own_enter()
                 .build(theme)
             }));
         div()

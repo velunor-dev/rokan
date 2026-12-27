@@ -5,7 +5,7 @@ use crate::{
         Shell,
         tests::{click, open, shutdown},
     },
-    shot::{finish_frames, press, settles},
+    shot::{finish_frames, press, settles, tab_to},
 };
 use futures::executor::block_on;
 use gpui_kit::{TestAppContext, VisualTestContext, size, test::TestWindowExt as _};
@@ -339,13 +339,7 @@ fn return_never_installs_and_ports_start_unticked(cx: &mut TestAppContext) {
     s.run("redis", PluginCommand::Install, cx);
     s.check("prod-web-01", cx);
     s.ready(cx);
-    for _ in 0..30 {
-        if cx.update(|w, _| w.find("plugins-confirm").focused() == Some(true)) {
-            break;
-        }
-        press("tab", cx)
-    }
-    cx.update(|w, _| assert_eq!(w.find("plugins-confirm").focused(), Some(true)));
+    tab_to("plugins-confirm", cx);
     press("enter", cx);
     s.gone(cx);
     assert_eq!(s.plugins.dialog(), None);
