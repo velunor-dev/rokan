@@ -9,6 +9,9 @@
 // Package tests share the main actor, so a two-second wait may get only a few checks. A wait ends after its time and
 // a quarter of the checks that an idle main actor would make in it. TimedOut names the wait that ran out, because the
 // issue itself is recorded at the test.
+// Package tests run without NSApplication's loop, which empties an autorelease pool after each event. EventLoop does it
+// for them, or the windows of every test would stay until the process ends. It starts from a timer, because the main
+// queue, where the tests run, is not served from inside itself.
 // Rust's language is process-wide and boot sets it too. Package tests run concurrently, so isolate the entire
 // test in a child process when switching languages or booting in another locale. Exit tests capture only
 // Codable values. Serialized app-hosted tests can switch in place. On error, speaking restores the prior
@@ -73,6 +76,15 @@ enum MockCall {
     static let trashFile = "trash_file"
 }
 
+@MainActor private enum EventLoop {
+    static let started: Void = {
+        guard !NSApplication.shared.isRunning else { return }
+        Timer.scheduledTimer(withTimeInterval: 0, repeats: false) { _ in
+            while true { autoreleasepool { _ = RunLoop.current.run(mode: .default, before: .distantFuture) } }
+        }
+    }()
+}
+
 @MainActor struct Fixture {
     struct TimedOut: Error { var at: SourceLocation = #_sourceLocation }
     struct NoConnection: Error {}
@@ -110,6 +122,7 @@ enum MockCall {
         kind: RokanCore.App.Type = RokanCore.App.self,
         prepare: (Fixture) -> Void = { _ in }
     ) async throws -> Fixture {
+        _ = EventLoop.started
         let bridge = Bridge()
         let mock = RokanCore.App.mock(scenario: scenario, listener: bridge.listener)
         let app = (restored ? RestoreApp.self : kind).init(unsafeFromHandle: mock.uniffiCloneHandle())
