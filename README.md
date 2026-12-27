@@ -36,7 +36,7 @@ Looking after a few servers usually means keeping a terminal, a file transfer cl
 ## Features
 
 - Organize hosts, split terminals and resume SSH sessions after disconnects.
-- Transfer files over SFTP, edit remote files locally and forward ports.
+- Transfer files over SFTP, edit remote files in the built-in or an external editor, and forward ports.
 - Run saved commands across multiple hosts.
 - Monitor resources and the latency between servers, test routes, compare benchmarks and manage Docker containers.
 - Manage Linux services, firewalls, nginx sites and certificates, and install plugins such as Redis or PostgreSQL from an online catalog.
