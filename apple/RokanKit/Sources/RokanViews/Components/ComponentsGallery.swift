@@ -119,7 +119,7 @@ public struct ComponentsGallery: View {
                         }
                     }
                     .buttonStyle(RokanButtonStyle(kind: .secondary, size: .compact))
-                    Button(L("ui-files-follow")) {}.buttonStyle(RokanButtonStyle(kind: .secondary, size: .compact, on: true))
+                    Button(L("ui-monitor-cores")) {}.buttonStyle(RokanButtonStyle(kind: .secondary, size: .compact, on: true))
                 }
                 .gridCellColumns(states.count)
             }
@@ -219,10 +219,10 @@ public struct ComponentsGallery: View {
         HStack(alignment: .top, spacing: theme.spacing(5)) {
             VStack(alignment: .leading, spacing: unit) {
                 NavTabs(choices: [
-                    choice("ui-nav-overview"), choice("ui-nav-terminal", "3"), choice("ui-nav-transfers", "2"),
-                    choice("ui-nav-containers"), choice("ui-nav-forwards", "2"), Choice(value: "AI", title: "AI", identifier: "AI"),
+                    choice("ui-nav-overview"), choice("ui-nav-terminal", "3"), choice("ui-nav-containers"),
+                    choice("ui-nav-manage"), choice("ui-nav-forwards", "2"),
                 ], selected: "ui-nav-overview") { _ in }
-                .environment(\.hoveredChoice, "ui-nav-transfers")
+                .environment(\.hoveredChoice, "ui-nav-forwards")
                 PanelHeader {
                     PanelTabs(choices: [
                         choice("ui-panel-files"), choice("ui-nav-transfers", "2"), choice("ui-nav-forwards", "2", mark: .alert), choice("ui-command-history"),

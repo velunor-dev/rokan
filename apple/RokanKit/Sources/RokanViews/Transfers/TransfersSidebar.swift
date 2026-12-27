@@ -10,8 +10,6 @@ struct TransfersSidebar: View {
     @Environment(WindowState.self) private var window
     @Environment(SessionsStore.self) private var sessions
 
-    @Environment(\.dockControls) private var dockControls
-
     private struct Item {
         var id: String
         var title: String
@@ -62,11 +60,11 @@ struct TransfersSidebar: View {
             ) { model.setHost(host.connection) }
         }
         VStack(spacing: 0) {
-            PanelHeader(height: CGFloat(theme.metrics.h44)) {
-                TextInput("ui-transfers-filter", text: Binding(get: { filter.query }, set: model.search),
-                          identifier: "transfers-filter", placeholder: L("ui-transfers-filter"), showsLabel: false)
-                dockControls
-            }.dockMoves()
+            SidebarTop {
+                CommandField(
+                    text: filter.query, placeholder: L("ui-transfers-filter"), identifier: "transfers-filter", icon: .magnifyingGlass, change: model.search
+                )
+            }
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     SectionTitle(titleID: "ui-transfers-status")
@@ -81,7 +79,7 @@ struct TransfersSidebar: View {
                 .overlayScrollers(fade: .background)
             }
             .scrollIndicators(.automatic)
-            .padding(theme.spacing(1))
+            .padding([.horizontal, .bottom], theme.spacing(1))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }

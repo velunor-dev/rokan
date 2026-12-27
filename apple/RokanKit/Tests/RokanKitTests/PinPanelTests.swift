@@ -16,6 +16,12 @@ import Testing
         return host
     }
 
+    @Test func cornersStayClear() async throws {
+        let s = try await PinScene()
+        defer { s.close() }
+        #expect(try open(s).cornerAlpha == 0)
+    }
+
     @Test func showsValuesTrendAndNetworkForLivePin() async throws {
         let s = try await PinScene()
         defer { s.close() }

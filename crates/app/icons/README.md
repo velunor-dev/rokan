@@ -7,12 +7,12 @@ The `viewBox="16 16 224 224"` crops 16 units of padding from each edge.
 
 If a path extends outside 16–240 on either axis, scale it uniformly about
 (128, 128) until its farthest edge meets the viewBox. Use the actual curve
-extrema when computing the bounds. The following 31 icons need scaling.
+extrema when computing the bounds. The following 32 icons need scaling.
 
 - `arrow-clockwise`, `arrow-counter-clockwise`, `broadcast`, `clipboard-text`, `cloud`, `code`, `cpu`
 - `cube`, `export`, `eye`, `eye-slash`, `funnel-simple`, `gauge`, `key`
 - `lightning`, `link`, `lock`, `network`, `package`, `play`, `push-pin`
-- `push-pin-slash`, `puzzle-piece`, `seal-check`, `shield`, `shield-check`, `stack`, `star`, `trash`
+- `push-pin-slash`, `puzzle-piece`, `seal-check`, `shield`, `shield-check`, `sparkle`, `stack`, `star`, `trash`
 - `warning`, `warning-fill`
 
 `path.svg` is the regular weight drawn again with the stroke width of the bold weight.

@@ -96,10 +96,19 @@ impl TerminalPage {
                 .h_full()
                 .min_w_0()
                 .gap(px(m.spacing[1]))
-                .child(match tab.dot {
-                    Some(shown) => dot(shown, theme),
-                    None => icon(Glyph::TerminalWindow, px(m.icon_small), theme.color(Icon)).into_any_element(),
-                })
+                .child(
+                    div()
+                        .debug_selector(move || format!("tab-mark-{i}"))
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .justify_center()
+                        .size(px(m.icon_small))
+                        .child(match tab.dot {
+                            Some(shown) => dot(shown, theme),
+                            None => icon(Glyph::TerminalWindow, px(m.icon_small), theme.color(Icon)).into_any_element(),
+                        }),
+                )
                 .child(div().truncate().child(tab.title.clone()))
                 .when(tab.leaves.len() > 1, |e| {
                     e.child(div().text_size(px(m.count)).child(tab.leaves.len().to_string()))
@@ -115,6 +124,7 @@ impl TerminalPage {
                 .build(theme);
             let row = div()
                 .id(id)
+                .debug_selector(move || format!("session-tab-{i}"))
                 .relative()
                 .flex()
                 .flex_none()
@@ -124,13 +134,11 @@ impl TerminalPage {
                 .px(px(m.spacing[2]))
                 .group("session-tab")
                 .rounded_t(px(m.radius))
+                .border_t(px(m.separator))
+                .border_x(px(m.separator))
+                .border_color(gpui_kit::transparent_black())
                 .text_color(theme.color(if selected { TextEmphasis } else { TextSecondary }))
-                .when(selected, |e| {
-                    e.bg(theme.color(Terminal))
-                        .border_t(px(m.separator))
-                        .border_x(px(m.separator))
-                        .border_color(theme.color(Separator))
-                })
+                .when(selected, |e| e.bg(theme.color(Terminal)).border_color(theme.color(Separator)))
                 .when(!selected, |e| e.hover(|s| s.bg(theme.color(HoverRow))));
             let row = ui::context_area(row, move |opening, _, cx| {
                 from_keyboard.update(cx, |v, _| *v = opening == ui::Opening::Keyboard);
@@ -141,6 +149,7 @@ impl TerminalPage {
             })
             .child(
                 ui::tooltip(("tab-tip", i), tab.help.clone(), tab_button, theme)
+                    .min_w_0()
                     .when(selected && self.shot == Some(crate::shot::ShotPage::TooltipTerminalTab), |e| {
                         e.child(ui::pinned(tab.help.clone(), theme))
                     }),
@@ -204,6 +213,34 @@ impl TerminalPage {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bridge::{draw, wait_until};
+    use gpui_kit::test::TestQueryExt as _;
+
+    #[gpui_kit::test]
+    fn tabs_share_one_layout_and_keep_a_long_title_inside(cx: &mut gpui_kit::TestAppContext) {
+        let (store, shell, cx) = crate::shell::tests::open(cx, rokan_app::backend::mock::MockScenario::Populated { connections: 3, groups: 1 });
+        let core = store.read_with(cx, |s, _| s.core().clone());
+        let host = core.hosts().command_targets()[0].id.clone();
+        core.sessions().connect(host);
+        let local = core.sessions().open_local();
+        shell.update_in(cx, |s, w, cx| s.show(Some(rokan_app::app::AppPage::Terminal), w, cx));
+        let long = "a very long title that does not fit into a tab of the terminal page at all";
+        wait_until(cx, |cx| {
+            core.mock_feed(local.clone(), format!("\x1b]0;{long}\x07").into_bytes());
+            store.read_with(cx, |s, _| s.sessions().tabs.len() == 2 && s.sessions().tabs[1].title.ends_with(long))
+        });
+        draw(cx);
+        let closes = cx.update(|w, _| w.find_all_by_label(&t("ui-close-tab")).iter().map(|e| e.bounds()).collect::<Vec<_>>());
+        let place = |mark, row, close: gpui_kit::Bounds<gpui_kit::Pixels>, cx: &mut gpui_kit::VisualTestContext| {
+            let [mark, row] = [mark, row].map(|id| cx.debug_bounds(id).unwrap());
+            (mark.left() - row.left(), mark.size, row.right() - close.right())
+        };
+        let ssh = place("tab-mark-0", "session-tab-0", closes[0], cx);
+        let local = place("tab-mark-1", "session-tab-1", closes[1], cx);
+        assert_eq!(ssh, local);
+        crate::shell::tests::shutdown(&store, cx);
+    }
+
     #[test]
     fn tab_bar_menu() {
         for (side, ids) in [(Close::Others, vec![0, 2]), (Close::Left, vec![0]), (Close::Right, vec![2])] {

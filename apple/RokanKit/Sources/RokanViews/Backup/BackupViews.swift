@@ -234,8 +234,7 @@ struct RestoreSheet: View {
             HStack(spacing: theme.spacing(confirming ? 5 : 2)) {
                 Spacer()
                 Button(L("ui-cancel")) { flow.close() }
-                    .buttonStyle(RokanButtonStyle(kind: .secondary))
-                    .focusRing(confirming, theme: theme, radius: CGFloat(theme.metrics.radius))
+                    .buttonStyle(RokanButtonStyle(kind: confirming && flow.snapshot.undoAt == nil ? .primary : .secondary))
                     .keyboardShortcut(confirming ? .defaultAction : nil)
                     .disabled(flow.snapshot.restoring)
                     .accessibilityIdentifier("restore-cancel")

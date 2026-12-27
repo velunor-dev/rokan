@@ -171,6 +171,13 @@ fn background(terminal: &Terminal) -> u32 {
     terminal.acquire().unwrap().header().background
 }
 
+fn lines(terminal: &Terminal) -> Vec<String> {
+    let frame = terminal.acquire().unwrap();
+    let rows = frame.cells().chunks(usize::from(frame.header().cols));
+    let text = rows.map(|row| row.iter().filter_map(|cell| char::from_u32(cell.ch)).collect::<String>().trim_end().to_owned());
+    text.filter(|line| !line.is_empty()).collect()
+}
+
 fn leaf(id: &str) -> Pane {
     Pane::Leaf { session: id.into() }
 }
@@ -257,7 +264,7 @@ async fn connect_status_flow() {
     env.emit(0, SessionEvent::Reconnected).await;
     let view = env.view(&id);
     assert_eq!(view.status, SessionStatus::Connected);
-    assert!(view.interrupted && !view.can_reconnect);
+    assert!(!view.interrupted && !view.can_reconnect);
     env.sessions.cancel_connection(id.clone());
     assert_eq!(status(), HostStatus::Connected { sessions: 1 });
 
@@ -712,6 +719,26 @@ async fn the_directory_is_validated_and_decoded() {
 }
 
 #[tokio::test]
+async fn a_reconnected_terminal_says_where_the_new_shell_begins() {
+    crate::testing::set_clock(1_800_000_000_000);
+    let (env, id) = connected().await;
+    let terminal = env.terminal(&id);
+    terminal.feed(b"root@localhost:~# ");
+    env.emit(0, SessionEvent::Disconnected(Disconnect::KeepaliveTimeout)).await;
+    terminal.feed(b"ls");
+    crate::testing::set_clock(1_800_000_090_000);
+    terminal.reset_parser();
+    terminal.feed(b"Linux localhost\r\n");
+    env.emit(0, SessionEvent::Reconnected).await;
+    let at = |seconds| crate::format::display_date(seconds, crate::format::DateStyle::LogFile, None);
+    let note = crate::i18n::tf(
+        "session-reconnected-note",
+        &[("lost", Arg::Str(at(1_800_000_000))), ("back", Arg::Str(at(1_800_000_090)))],
+    );
+    until("the note", || lines(&terminal) == ["root@localhost:~# ls", note.as_str(), "Linux localhost"]).await;
+}
+
+#[tokio::test]
 async fn a_disconnect_forgets_the_directory() {
     crate::testing::set_clock(1_800_000_000_000);
     let (env, id) = connected().await;
@@ -1160,7 +1187,37 @@ async fn title_overrides_tab_name() {
     env.settle().await;
     assert_eq!((env.view(&ssh).title.as_str(), env.view(&local).title.as_str()), ("vim", "top"));
     let titles: Vec<_> = env.sessions.state().tabs.into_iter().map(|tab| tab.title).collect();
-    assert_eq!(titles, ["web @ db-1", "db-1", "top"]);
+    assert_eq!(titles, ["web @ db-1", "db-1", "Local · top"]);
+}
+
+#[tokio::test]
+async fn a_local_tab_leaves_out_its_user_and_computer() {
+    let home = ["/Users/me".to_owned()];
+    for (title, want) in [
+        ("me@Mac-mini:~", "~"),
+        ("me@mac-mini.local: ~/Desktop", "~/Desktop"),
+        ("me@Mac-mini:/Users/me/src", "~/src"),
+        ("me@Mac-mini:~/Desktop/work/rokan", "…/rokan"),
+        ("me@Mac-mini:~/Desktop/work/", "~/Desktop/work/"),
+        ("me@Mac-mini:vim notes/a-long-name.txt", "vim notes/a-long-name.txt"),
+        (r"C:\Windows\System32\cmd.exe", r"…\cmd.exe"),
+        ("/usr/bin/python3 /tmp/build.py", "/usr/bin/python3 /tmp/build.py"),
+        ("vim", "vim"),
+        ("me@Mac-mini:", "me@Mac-mini:"),
+        ("me@server:~", "me@server:~"),
+        ("root@Mac-mini:~", "root@Mac-mini:~"),
+    ] {
+        assert_eq!(local_title(title, "me", "Mac-mini.lan", &home), want, "{title}");
+    }
+
+    let env = env().await;
+    let id = env.sessions.open_local();
+    env.settle().await;
+    let tab = || env.sessions.state().tabs.remove(0);
+    assert_eq!((tab().title, tab().help), ("Local".to_owned(), "Local".to_owned()));
+    env.post(&id, 1, TermEvent::Title("me@server:~".into()));
+    env.settle().await;
+    assert_eq!((tab().title, tab().help), ("Local · me@server:~".to_owned(), "me@server:~".to_owned()));
 }
 
 #[tokio::test]
@@ -1860,6 +1917,7 @@ fn remote(connection: Uuid, connected: bool, epoch: u64, cwd: Option<&str>) -> O
         connection,
         connected,
         epoch,
+        line: Some(Line(1)),
         cwd: cwd.map(str::to_owned),
         shell: Some(Shell {
             user: "root".into(),

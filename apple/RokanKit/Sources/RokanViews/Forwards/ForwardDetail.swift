@@ -127,7 +127,7 @@ struct ForwardDetail: View {
                     .accessibilityIdentifier("forwards-error")
             }
             ScrollView(.vertical) {
-                VStack(alignment: .leading, spacing: theme.spacing(2)) {
+                VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: theme.spacing(1)) {
                         Text(model.details.address)
                             .font(smallMono)
@@ -158,11 +158,14 @@ struct ForwardDetail: View {
                             .accessibilityIdentifier("forward-detail-open")
                         }
                     }
+                    .padding(theme.spacing(2))
                     if let reason = model.details.reason {
                         Text(reason)
                             .font(Font(theme.font(.body)))
                             .foregroundStyle(theme.color(.statusWarn))
                             .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                            .padding([.horizontal, .bottom], theme.spacing(2))
                     }
                     if let chart = model.chart {
                         DetailGroup(title: L("ui-forward-traffic-history")) {
@@ -178,14 +181,13 @@ struct ForwardDetail: View {
                                 .font(Font(theme.font(.small))).foregroundStyle(theme.color(.textTertiary))
                                 ChartBox(chart: chart, label: L("ui-forward-traffic-history"), value: model.speed, identifier: "forward-detail-traffic")
                             }
-                            .frame(height: CGFloat(metrics.chartHeight))
+                            .frame(height: CGFloat(metrics.chartHeight)).padding(.horizontal, theme.spacing(2))
                             HStack {
                                 Label(L("ui-transfers-download") + " " + model.download, icon: .minus).foregroundStyle(theme.color(.textSecondary))
                                 Label(L("ui-transfers-upload") + " " + model.upload, icon: .minus).foregroundStyle(theme.color(.statusInfo))
-                            }.font(smallMono).imageScale(.small)
+                            }.font(smallMono).imageScale(.small).frame(height: CGFloat(metrics.h28))
                         }
                     }
-                    separator
                     DetailGroup(title: L("ui-forwards-detail")) {
                         ForEach(model.details.lines, id: \.id) { line in
                             if line.id == "since", let started = model.started {
@@ -195,12 +197,11 @@ struct ForwardDetail: View {
                                 }
                             } else {
                                 KeyValueLine(title: line.title, value: line.value, mono: line.mono, identifier: "forward-detail-\(line.id)")
-                            .rokanTooltip(line.id == "access" ? L("ui-tip-forward-access") : "")
+                                    .rokanTooltip(line.id == "access" ? L("ui-tip-forward-access") : "")
                             }
                         }
                     }
                     if let open = model.details.open {
-                        separator
                         list(open, identifier: "forward-detail-connections", font: smallMono) {
                             ForEach(Array(model.details.connections.enumerated()), id: \.offset) { _, connection in
                                 GridRow {
@@ -217,7 +218,6 @@ struct ForwardDetail: View {
                         }
                     }
                     if !model.details.events.isEmpty {
-                        separator
                         list(L("ui-forward-detail-events"), identifier: "forward-detail-events", font: Font(theme.font(.body))) {
                             ForEach(Array(model.details.events.enumerated()), id: \.offset) { _, event in
                                 GridRow {
@@ -233,10 +233,9 @@ struct ForwardDetail: View {
                         }
                     }
                 }
-                .padding(.horizontal, theme.spacing(3))
-                .padding(.vertical, theme.spacing(2))
                 .overlayScrollers(fade: .panel)
             }
+            .background(theme.color(.panel))
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("forward-detail")
@@ -251,14 +250,9 @@ struct ForwardDetail: View {
             .font(font)
             .foregroundStyle(theme.color(.text))
             .lineLimit(1)
+            .padding(.horizontal, theme.spacing(2))
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(identifier)
-    }
-
-    private var separator: some View {
-        Rectangle()
-            .fill(settings.theme.color(.separator))
-            .frame(height: CGFloat(settings.theme.metrics.separator) / displayScale)
     }
 }

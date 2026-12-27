@@ -237,6 +237,7 @@ impl Session {
             }
             Msg::Ssh(SessionEvent::Reconnected) => {
                 self.transition(Status::Connected, fx);
+                self.interrupted = false;
                 self.host_key = None;
             }
             Msg::Ssh(SessionEvent::ReconnectFailed(e)) => self.fail(BackendError::Manager(e), true, issues, fx),

@@ -25,7 +25,12 @@ impl Render for Surface {
         }
         let owner = self.store.read(cx).features.transfers.clone();
         if self.id == "transfer-detail" {
-            return detail::view(&owner, &self.store, cx);
+            let tr = owner.read(cx);
+            let row = tr.header.selected.clone().and_then(|id| tr.model.row(id));
+            let now = row.map(|row| (row, tr.header.clone()));
+            crate::dock::keep(&mut self.last, now.as_ref());
+            let Some((row, header)) = &self.last else { return div().into_any_element() };
+            return detail::view(row, header, &owner, &self.store, cx);
         }
         let page = self.id == "page";
         let list = if page { TransferList::Page } else { TransferList::Panel };

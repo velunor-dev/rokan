@@ -1,6 +1,7 @@
 // Sidebar model shared by overview and terminal. Keep group members as counted runs for SidebarTable to load
 // on demand. Group naming lives in WindowState across remounts. Its field generation doubles as a focus request
 // and a save ticket. Lock the submitting field and ignore late results after cancellation or reopening.
+// SidebarTop shows the dock controls outside the leading dock only, as the top bar has the button that collapses that one.
 import RokanCore
 import RokanKit
 import SwiftUI
@@ -308,6 +309,24 @@ enum SidebarLine: Equatable {
     }
 }
 
+struct SidebarTop<Field: View>: View {
+    @ViewBuilder let field: () -> Field
+    @Environment(SettingsStore.self) private var settings
+    @Environment(\.dockControls) private var dockControls
+    @Environment(\.dockMover) private var mover
+
+    var body: some View {
+        let theme = settings.theme
+        HStack(spacing: theme.spacing(1)) {
+            field()
+            if let mover, mover.dock != .leading { dockControls }
+        }
+        .padding([.horizontal, .top], theme.spacing(1))
+        .accessibilityElement(children: .contain)
+        .dockMoves()
+    }
+}
+
 public struct Sidebar: View {
     private let page: AppPage
     @Environment(AppModel.self) private var model
@@ -332,21 +351,26 @@ public struct Sidebar: View {
             model: model, hosts: hosts, sessions: sessions, editor: editor, settings: settings, window: window, confirmer: confirmer
         )
         VStack(alignment: .leading, spacing: theme.spacing(3)) {
-            CommandField(
-                text: hosts.snapshot.query, placeholder: L("ui-sidebar-filter"), identifier: "sidebar-filter", icon: .magnifyingGlass
-            ) { sidebar.filter($0) }
-            if let error = window.sidebarStatus.error {
-                ErrorText(text: error, role: .small)
-                    .padding(.horizontal, theme.spacing(1))
-                    .accessibilityIdentifier("sidebar-error")
+            SidebarTop {
+                CommandField(
+                    text: hosts.snapshot.query, placeholder: L("ui-sidebar-filter"), identifier: "sidebar-filter", icon: .magnifyingGlass
+                ) { sidebar.filter($0) }
             }
-            SidebarTable(
-                sidebar: sidebar, forwards: forwards, monitor: monitor, naming: window.groupNaming, page: page,
-                theme: theme, reduceMotion: reduceMotion
-            )
-            if page == .terminal { footer(sidebar) }
+            Group {
+                if let error = window.sidebarStatus.error {
+                    ErrorText(text: error, role: .small)
+                        .padding(.horizontal, theme.spacing(1))
+                        .accessibilityIdentifier("sidebar-error")
+                }
+                SidebarTable(
+                    sidebar: sidebar, forwards: forwards, monitor: monitor, naming: window.groupNaming, page: page,
+                    theme: theme, reduceMotion: reduceMotion
+                )
+                if page == .terminal { footer(sidebar) }
+            }
+            .padding(.horizontal, theme.spacing(1))
         }
-        .padding(theme.spacing(1))
+        .padding(.bottom, theme.spacing(1))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 

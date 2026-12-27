@@ -43,11 +43,10 @@ use rokan_host::Limited;
 use crate::access::{self, Caller, Role};
 use crate::manage::guard;
 pub(crate) use crate::wire::lock;
-use crate::wire::{ACCEPT_PAUSE, CONNECTIONS, Place, answer, disks, history, next_request, reject, send, status};
+use crate::wire::{ACCEPT_PAUSE, CONNECTIONS, Place, ROUTES, answer, disks, history, next_request, reject, send, status};
 use crate::{Layout, Ring, log, manage, remaining, source};
 
 const FOLLOWS: usize = 4;
-const ROUTES: usize = 4;
 
 #[derive(Debug, Clone)]
 #[cfg_attr(not(test), derive(Copy))]
@@ -803,7 +802,7 @@ pub(crate) mod tests {
         let (_dir, ring, server) = setup(limits(), Vec::new);
         let (_, body) = ask(&mut client(&server), b"agent.status 0\n");
         let status = decode_status(std::str::from_utf8(&body).unwrap()).unwrap();
-        let expected = format!("protocol 1\nversion 0.1.0\nnow {}\nepoch {}\nstep 10\n", status.now, ring.epoch());
+        let expected = format!("protocol 1\nversion {VERSION}\nnow {}\nepoch {}\nstep 10\n", status.now, ring.epoch());
         assert_eq!(body, expected.as_bytes());
     }
 

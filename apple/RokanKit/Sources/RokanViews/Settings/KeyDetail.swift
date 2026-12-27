@@ -100,7 +100,7 @@ struct KeyDetailView: View {
     }
 
     private func block(_ titleID: String, rows: Int? = nil, @ViewBuilder content: () -> some View) -> some View {
-        DetailGroup(title: L(titleID), expansionRows: rows) {
+        DetailGroup(title: L(titleID), monitor: false, expansionRows: rows) {
             VStack(alignment: .leading, spacing: settings.theme.spacing(2), content: content)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, settings.theme.spacing(2))

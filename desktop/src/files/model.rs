@@ -23,6 +23,7 @@ impl FilesStore {
         }
         if self.browser.session != store.read(cx).sessions().focused {
             self.opening = None;
+            self.error.clear();
             self.refresh(cx)
         }
         let s = store.read(cx);

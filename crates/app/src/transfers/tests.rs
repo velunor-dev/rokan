@@ -2692,6 +2692,41 @@ async fn header_keeps_hidden_selection_and_versions_progress() {
 }
 
 #[tokio::test]
+async fn reveal_clears_only_what_hides_the_row() {
+    let (env, _link) = uploading().await;
+    let t = &env.transfers;
+    let id = row(&env, 0).id;
+    let query = |query: &str| TransferFilter {
+        query: query.into(),
+        ..Default::default()
+    };
+    let done = TransferFilter {
+        scope: TransferScope::Done,
+        ..Default::default()
+    };
+    for (filter, kept) in [(query("a.bin"), true), (query("hidden"), false), (done, false)] {
+        t.select(None);
+        t.set_filter(filter.clone());
+        for group in [TransferGroup::Running, TransferGroup::Done] {
+            t.toggle(group);
+        }
+        let before = env.rec.changed().len();
+        t.reveal(id.clone());
+        assert_eq!(env.rec.changed()[before..], [ModelId::Transfers]);
+        let header = t.header();
+        assert_eq!(header.selected.as_ref(), Some(&id));
+        assert_eq!(header.collapsed, [TransferGroup::Done]);
+        assert_eq!(header.filter, if kept { filter } else { TransferFilter::default() });
+        assert_eq!(header.page.selected_index, Some(0));
+        t.expand();
+    }
+    t.remove(id.clone());
+    let before = env.rec.changed().len();
+    t.reveal(id);
+    assert_eq!(env.rec.changed().len(), before);
+}
+
+#[tokio::test]
 async fn only_the_pending_conflict_can_be_deferred_or_answered() {
     let env = env().await;
     env.upload(&FIVE[..2], None).await.unwrap();
@@ -2873,6 +2908,18 @@ fn finish_uses_the_rounded_up_eta_and_rejects_overflow() {
     }
     assert!(transfer_finish(Some(10), 0, 0, 0).is_none());
     assert!(transfer_rate_text(5).contains('5'));
+}
+
+#[test]
+fn an_amount_names_a_shared_unit_once() {
+    for (moved, total, text) in [
+        (1 << 20, Some(3 << 20), "1.0 / 3.0 MB"),
+        (1 << 10, Some(3 << 20), "1.0 KB / 3.0 MB"),
+        (1 << 20, Some(1 << 20), "1.0 MB"),
+        (1 << 20, None, "1.0 MB"),
+    ] {
+        assert_eq!(transfer_amount(moved, total), text);
+    }
 }
 
 #[test]

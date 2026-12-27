@@ -76,6 +76,10 @@ private final class TrayWindow: NSPanel {
     private var monitors: [Any] = []
     var clicked: (() -> Void)?
     var isPresented: Bool { panel != nil }
+    var isVisible: Bool {
+        get { item?.isVisible ?? false }
+        set { if let item, item.isVisible != newValue { item.isVisible = newValue } }
+    }
 
     override convenience init() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)

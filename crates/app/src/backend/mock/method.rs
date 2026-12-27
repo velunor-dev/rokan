@@ -129,6 +129,7 @@ pub const SERVER_STATUS: &str = "server_status";
 pub const SET_FAVORITE: &str = "set_favorite";
 pub const SET_PASSWORD: &str = "set_password";
 pub const SET_TAGS: &str = "set_tags";
+pub const ENABLE_SHELL_INTEGRATION: &str = "enable_shell_integration";
 pub const STAGE_RESTORE: &str = "stage_restore";
 pub const START_FORWARD: &str = "start_forward";
 pub const START_PIN: &str = "start_pin";

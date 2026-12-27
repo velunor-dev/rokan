@@ -284,17 +284,17 @@ struct CertInspector: View {
     @ViewBuilder private func section(_ id: String, _ expanded: Binding<Bool>) -> some View {
         switch id {
         case "domains":
-            PanelShell(title: L("ui-cert-domains"), meta: String(cert.names.count), embedded: true, expanded: expanded, expansionRows: cert.names.count) {} content: {
+            PanelShell(title: L("ui-cert-domains"), meta: String(cert.names.count), monitor: true, expanded: expanded, expansionRows: cert.names.count) {} content: {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(cert.names.indices, id: \.self) { i in
                         Text(verbatim: cert.names[i]).font(Font(theme.font(.mono, weight: .bold))).textSelection(.enabled)
                             .frame(maxWidth: .infinity, minHeight: CGFloat(theme.metrics.h24), alignment: .leading)
                             .modifier(ExpansionRow(index: i))
                     }
-                }.padding(.horizontal, theme.spacing(3))
+                }.padding(.horizontal, theme.spacing(2))
             }
         case "certificate":
-            PanelShell(title: L("ui-cert-file"), embedded: true, expanded: expanded) {} content: {
+            PanelShell(title: L("ui-cert-file"), monitor: true, expanded: expanded) {} content: {
                 VStack(spacing: 0) {
                     line("ui-manage-status", certExpiry(status: cert.status, days: cert.days, detail: true), color: cert.color)
                     line("ui-cert-issuer", cert.issuer)
@@ -318,13 +318,13 @@ struct CertInspector: View {
                     line("ui-keys-tab", cert.key)
                     line("ui-cert-serial", cert.serial, mono: true)
                     line("ui-cert-fingerprint", cert.fingerprint, mono: true)
-                }.padding(.horizontal, theme.spacing(3))
+                }
             }
         case "sites":
-            if cert.usageIncomplete { Text(L("manage-cert-incomplete")).foregroundStyle(theme.color(.textAlert)) }
+            if cert.usageIncomplete { Text(L("manage-cert-incomplete")).foregroundStyle(theme.color(.textAlert)).padding(theme.spacing(2)) }
             let rows = store.certSites(cert)
             if !rows.isEmpty {
-                PanelShell(title: L("ui-cert-sites"), meta: String(rows.count), embedded: true, expanded: expanded, expansionRows: rows.count) {} content: {
+                PanelShell(title: L("ui-cert-sites"), meta: String(rows.count), monitor: true, expanded: expanded, expansionRows: rows.count) {} content: {
                     ForEach(rows.indices, id: \.self) { index in
                         let row = rows[index]
                         Group {
@@ -335,12 +335,12 @@ struct CertInspector: View {
                         }.modifier(ExpansionRow(index: index))
                     }
                     if cert.usedBy.isEmpty {
-                        note(L("ui-cert-sites-note")).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, theme.spacing(3))
+                        note(L("ui-cert-sites-note")).frame(maxWidth: .infinity, alignment: .leading).padding([.horizontal, .bottom], theme.spacing(2))
                     }
                 }
             }
         default:
-            PanelShell(title: L("ui-panel-files"), embedded: true, expanded: expanded, expansionRows: cert.paths.count) {} content: {
+            PanelShell(title: L("ui-panel-files"), monitor: true, expanded: expanded, expansionRows: cert.paths.count) {} content: {
                 VStack(spacing: 0) {
                     ForEach(cert.paths.indexed, id: \.element) { index, path in
                         line("ui-cert-file", path, mono: true).modifier(ExpansionRow(index: index))
@@ -361,7 +361,7 @@ struct CertInspector: View {
                         line("ui-cert-auth", bot.authenticator == "nginx" ? L("ui-cert-plugin") : bot.authenticator)
                         if bot.hooks { line("ui-cert-hooks", L("ui-manage-enabled")) }
                     }
-                }.padding(.horizontal, theme.spacing(3))
+                }
             }
         }
     }

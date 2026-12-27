@@ -103,6 +103,7 @@ struct ManageSidebar: View {
     @Environment(HostsStore.self) private var hosts
     @Environment(SettingsStore.self) private var settings
     @Environment(\.dockControls) private var dockControls
+    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         let theme = settings.theme
@@ -113,6 +114,7 @@ struct ManageSidebar: View {
             Choice(value: host.id, title: host.name, identifier: "manage-host-\(host.id)",
                    dot: host.connected ? .filled(.statusOk) : .hollow(.textTertiary))
         }
+        let box = RoundedRectangle(cornerRadius: CGFloat(theme.metrics.radius))
         let picker = MenuButton(labelID: "ui-panel-hosts", value: name, identifier: "manage-host", choices: choices,
                                 selected: state.connection, canOpen: { !choices.isEmpty }, pick: store.watch) { _ in
             let user = hosts.hosts.row(id: state.connection)?.user ?? ""
@@ -139,8 +141,9 @@ struct ManageSidebar: View {
                     }
                     Image(icon: .caretDown).glyph(CGFloat(theme.metrics.iconSmall)).accessibilityHidden(true)
                 }
-                .padding(.horizontal, theme.spacing(1)).frame(height: CGFloat(theme.metrics.h32))
-                .background(theme.color(.field), in: RoundedRectangle(cornerRadius: CGFloat(theme.metrics.radius)))
+                .padding(.horizontal, theme.spacing(2)).frame(height: CGFloat(theme.metrics.h32))
+                .background(theme.color(.field), in: box)
+                .overlay(box.strokeBorder(theme.color(.border), lineWidth: CGFloat(theme.metrics.separator) / displayScale))
             }
         }
         .disabled(choices.isEmpty)
@@ -149,10 +152,7 @@ struct ManageSidebar: View {
                 picker.padding(.top, Rail.edge)
                 theme.color(.separator).frame(width: Rail.line, height: 1).padding(.vertical, Rail.gap)
             } else {
-                PanelHeader(height: CGFloat(theme.metrics.h44)) {
-                    picker
-                    dockControls
-                }.dockMoves()
+                SidebarTop { picker }.padding(.bottom, theme.spacing(3))
             }
             VStack(spacing: compact ? 2 : 0) {
                 ForEach(store.sections, id: \.self) { section in
@@ -162,7 +162,7 @@ struct ManageSidebar: View {
             .slidingSelection(store.section)
             .disabled(!selected)
             .opacity(selected ? 1 : Double(theme.metrics.disabledOpacity))
-            .padding(compact ? 0 : theme.spacing(1))
+            .padding([.horizontal, .bottom], compact ? 0 : theme.spacing(1))
             Spacer(minLength: 0)
             if compact { dockControls.padding(.bottom, Rail.edge) }
         }
@@ -353,6 +353,7 @@ struct ManageInspector: View {
                     }
                     .overlayScrollers(fade: .panel)
                 }
+                .background(settings.theme.color(.panel))
             }
         }
         .onAppear { store.inspectorVisible = true }
@@ -406,7 +407,11 @@ struct ManageToolbar<Filters: View, Actions: View>: View {
             .font(Font(theme.font(.small))).foregroundStyle(theme.color(.textTertiary))
         }
         if store.truncated {
-            Text(L("ui-manage-truncated")).foregroundStyle(theme.color(.textAlert))
+            PanelHeader {
+                Text(L("ui-manage-truncated"))
+                Spacer()
+            }
+            .font(Font(theme.font(.small))).foregroundStyle(theme.color(.textAlert))
         }
         if !store.inspectorError { ManageErrorBar() }
     }

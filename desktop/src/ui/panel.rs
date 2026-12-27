@@ -1,6 +1,7 @@
 //! PanelOutput follows Panel.swift. Keep a stable scroll handle and pass cached SharedString
 //! snapshots so unchanged output keeps the reader's position even during banner animation.
 //! `list_row` takes the row key as its id, so what it holds stays unique in the accessibility tree.
+//! `flush` is for rows that reach both edges and bring their own padding.
 use super::*;
 use gpui_kit::{Div, Stateful};
 pub struct Disclosure {
@@ -74,6 +75,25 @@ pub fn panel_header(t: &Theme) -> Div {
         .h(px(m.h32))
         .border_b(px(m.separator))
         .border_color(t.color(Hairline))
+}
+pub fn popover_size(t: &Theme) -> (f32, f32) {
+    (t.metrics.sheet_width * 0.6, t.metrics.bottom_height * 1.5)
+}
+pub fn popover_panel(panel: Div, p: &motion::Popup, t: &Theme) -> Div {
+    let (width, height) = popover_size(t);
+    panel
+        .rounded(px(t.metrics.radius_panel))
+        .opacity(p.opacity)
+        .when(p.scale < 1., |e| e.top(px(p.offset)).w(px(width * p.scale)).h(px(height * p.scale)))
+}
+pub fn sidebar(top: impl IntoElement, t: &Theme) -> Div {
+    let m = &t.metrics;
+    let (inset, gap) = (px(m.spacing[1]), px(m.spacing[3]));
+    let field = div().flex_1().min_w_0().child(top);
+    // The row reaches over the space around the field, which is where a drag can start.
+    let row = div().flex().items_center().gap(inset).px(inset).pt(inset).pb(gap).child(field);
+    let top = div().flex_none().mx(-inset).mt(-inset).mb(-gap).child(crate::dock::SidebarTop(row));
+    div().size_full().flex().flex_col().p(inset).gap(gap).child(top)
 }
 pub fn panel_shell(title: impl Into<SharedString>, meta: Option<SharedString>, trailing: impl IntoElement, t: &Theme) -> Div {
     let m = &t.metrics;
@@ -330,7 +350,7 @@ pub struct DetailGroup {
     state: Entity<bool>,
     progress: motion::Expansion,
     action: Option<gpui_kit::AnyElement>,
-    strong: bool,
+    flush: bool,
 }
 impl DetailGroup {
     pub fn new(id: &'static str, motion: rokan_app::theme::MotionTokens, w: &mut Window, cx: &mut App) -> Self {
@@ -343,7 +363,7 @@ impl DetailGroup {
             state,
             progress,
             action: None,
-            strong: false,
+            flush: false,
         }
     }
 
@@ -352,14 +372,15 @@ impl DetailGroup {
         self
     }
 
-    pub fn render(self, title: String, meta: Option<String>, badge: Option<String>, body: Div, t: &Theme) -> Div {
+    pub fn flush(mut self) -> Self {
+        self.flush = true;
+        self
+    }
+
+    pub fn render(self, title: String, meta: Option<String>, body: Div, t: &Theme) -> Div {
         let m = &t.metrics;
         let state = self.state;
-        let mut label = title.clone();
-        if let Some(detail) = badge.as_ref().or(meta.as_ref()) {
-            label.push(' ');
-            label.push_str(detail);
-        }
+        let label = meta.as_ref().map_or_else(|| title.clone(), |meta| format!("{title} {meta}"));
         let header = disclosure(self.id, label, self.expanded)
             .caret(m.count, Icon)
             .build(t)
@@ -370,35 +391,37 @@ impl DetailGroup {
             .items_center()
             .px(px(m.spacing[2]))
             .gap(px(m.spacing[1]))
-            .text_size(px(m.caption))
-            .text_color(t.color(TextSecondary))
             .child(
                 div()
                     .min_w_0()
                     .truncate()
-                    .when(self.strong, |e| e.font_weight(SEMIBOLD).text_color(t.color(Text)))
+                    .text_size(px(m.body))
+                    .font_weight(SEMIBOLD)
+                    .text_color(t.color(TextEmphasis))
                     .child(title),
             )
-            .when_some(badge, |e, value| e.child(mark(value, t)))
-            .when_some(meta, |e, value| e.child(div().text_color(t.color(TextTertiary)).child(value)))
+            .when_some(meta, |e, value| {
+                e.child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(m.caption))
+                        .text_color(t.color(TextSecondary))
+                        .child(value),
+                )
+            })
             .on_click(move |_, _, cx| {
                 state.update(cx, |open, cx| {
                     *open = !*open;
                     cx.notify()
                 })
             });
+        let body = body.when(!self.flush, |e| e.px(px(m.spacing[2])));
         div()
             .bg(t.color(Panel))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .h(px(m.h32))
-                    .border_b(px(m.separator))
-                    .border_color(t.color(Hairline))
-                    .child(header)
-                    .children(self.action),
-            )
+            .border_b(px(m.separator))
+            .border_color(t.host_detail_separator)
+            .child(div().flex().items_center().h(px(m.h32)).child(header).children(self.action))
             .when(self.progress.shown(), |e| {
                 e.child(self.progress.body((ElementId::from(self.id), "body"), body.opacity(self.progress.progress)))
             })
@@ -412,11 +435,11 @@ pub(crate) struct DetailSection {
     title: String,
     meta: Option<String>,
     body: Div,
-    strong: bool,
+    flush: bool,
 }
 impl DetailSection {
-    pub(crate) fn strong(mut self) -> Self {
-        self.strong = true;
+    pub(crate) fn flush(mut self) -> Self {
+        self.flush = true;
         self
     }
 }
@@ -427,15 +450,15 @@ pub(crate) fn detail_section(root: &Entity<crate::bridge::Store>, id: &'static s
         title,
         meta,
         body,
-        strong: false,
+        flush: false,
     }
 }
 impl RenderOnce for DetailSection {
     fn render(self, w: &mut Window, cx: &mut App) -> impl IntoElement {
         let mut group = DetailGroup::new(self.id, self.root.read(cx).theme().motion, w, cx);
-        group.strong = self.strong;
+        group.flush = self.flush;
         group
-            .render(self.title, self.meta, None, self.body, self.root.read(cx).theme())
+            .render(self.title, self.meta, self.body, self.root.read(cx).theme())
             .debug_selector(move || self.id.into())
     }
 }
@@ -520,6 +543,28 @@ mod tests {
         assert!(opening > 0. && opening < 1., "{opening}");
         assert!((turn(None, Duration::from_secs(1), false) - 1.).abs() < 1e-4);
         assert_eq!(turn(Some(false), Duration::ZERO, true), 0.);
+    }
+
+    #[gpui_kit::test]
+    fn lines_of_a_detail_group_stand_in_from_the_edges_like_its_title(cx: &mut TestAppContext) {
+        #[derive(IntoElement)]
+        struct Group(Entity<Fixture>);
+        impl RenderOnce for Group {
+            fn render(self, w: &mut Window, cx: &mut App) -> impl IntoElement {
+                let group = DetailGroup::new("group", self.0.read(cx).theme.motion, w, cx);
+                let theme = &self.0.read(cx).theme;
+                let line = key_value_line("line", "Name", "Value", false, theme);
+                group
+                    .render("Title".into(), None, div().child(line), theme)
+                    .w(px(320.))
+                    .debug_selector(|| "whole".into())
+            }
+        }
+        let (fixture, cx) = fixture(cx, 100, |_, cx| div().child(Group(cx.entity())));
+        let inset = fixture.read_with(cx, |f, _| px(f.theme.metrics.spacing[2]));
+        let [whole, caret, title, value] = ["whole", "caret", "title-line", "value-line"].map(|id| cx.debug_bounds(id).unwrap());
+        assert_eq!([caret.left(), title.left()], [whole.left() + inset; 2]);
+        assert_eq!(value.right(), whole.right() - inset);
     }
 
     #[gpui_kit::test]

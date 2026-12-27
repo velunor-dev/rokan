@@ -101,23 +101,31 @@ import Testing
     }
 
     func mouse(_ type: NSEvent.EventType, at point: NSPoint) throws {
-        frame.sendEvent(try event(type, at: point))
+        let event = try event(type, at: point)
+        FocusVisible.shared.note(event)
+        frame.sendEvent(event)
     }
 
-    func event(_ type: NSEvent.EventType, at point: NSPoint) throws -> NSEvent {
+    func event(_ type: NSEvent.EventType, at point: NSPoint, clicks: Int = 1) throws -> NSEvent {
         try #require(NSEvent.mouseEvent(
             with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: frame.windowNumber,
-            context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1
+            context: nil, eventNumber: 0, clickCount: clicks, pressure: type == .leftMouseUp ? 0 : 1
         ))
     }
 
-    func key(_ character: Int, _ code: Int, in sheet: NSWindow? = nil) throws {
+    @discardableResult func note(_ character: Int, _ code: Int, in window: NSWindow) throws -> NSEvent {
         let text = String(UnicodeScalar(character)!)
-        let window = sheet ?? frame
         let event = try #require(NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
             context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: UInt16(code)
         ))
+        FocusVisible.shared.note(event)
+        return event
+    }
+
+    func key(_ character: Int, _ code: Int, in sheet: NSWindow? = nil) throws {
+        let window = sheet ?? frame
+        let event = try note(character, code, in: window)
         if sheet?.performKeyEquivalent(with: event) != true { window.sendEvent(event) }
         commitFrame()
     }

@@ -6,7 +6,7 @@ use super::*;
 use crate::overview::arg;
 pub(super) use firewall_sheets::{build, wanted};
 use gpui_kit::SharedString;
-use rokan_app::tunnels::{HostForwardKey, HostForwardsView};
+use rokan_app::tunnels::{HostForwardDetail, HostForwardKey, HostForwardsView};
 use ui::{ButtonKind, ControlSize};
 
 #[derive(Default)]
@@ -17,6 +17,7 @@ pub struct State {
     rows: Vec<Row>,
     pub(super) busy: bool,
     pub(super) forwards: HostForwardsView,
+    left: Option<HostForwardDetail>,
     pub(super) scroll: gpui_kit::ScrollHandle,
     revealed: Option<HostForwardKey>,
     can_ping: bool,
@@ -94,6 +95,9 @@ impl State {
         }
         true
     }
+    pub(super) fn detail(&self) -> Option<&HostForwardDetail> {
+        self.forwards.detail.as_ref().or(self.left.as_ref())
+    }
     pub(super) fn list(&mut self, view: HostForwardsView) -> bool {
         let row = view.rows.iter().position(|row| row.selected);
         let key = row.map(|row| view.rows[row].key.clone());
@@ -108,6 +112,7 @@ impl State {
         }
         self.counts[1] = view.count.to_string().into();
         self.forwards = view;
+        crate::dock::keep(&mut self.left, self.forwards.detail.as_ref());
         true
     }
 }

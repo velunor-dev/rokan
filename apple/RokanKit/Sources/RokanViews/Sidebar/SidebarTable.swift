@@ -50,7 +50,7 @@ struct SidebarTable: NSViewRepresentable {
     struct Stop: Equatable {
         let key: SidebarLine.Key
         var offset = 0
-        let part: SidebarPart
+        var part: SidebarPart
         var host: String?
     }
 
@@ -598,8 +598,13 @@ struct SidebarTable: NSViewRepresentable {
             return (row, stamped(Stop(key: lines[index].key, offset: offset, part: part)))
         }
 
-        func press(_ row: Int, _ part: SidebarPart) {
-            cell(row)?.onPress?(part)
+        func press(_ row: Int, _ stop: Stop) {
+            if focus != nil {
+                focus = stop
+                if stop.part == .chevron { focus?.part = .main }
+                announceFocus()
+            }
+            cell(row)?.onPress?(stop.part)
         }
 
         @objc private func scrolled() {
@@ -809,7 +814,7 @@ struct SidebarTable: NSViewRepresentable {
         }
 
         var focusRect: NSRect? {
-            guard table.window?.firstResponder === table, let focus, let row = row(focus), let cell = cell(row),
+            guard table.showsFocusRing, let focus, let row = row(focus), let cell = cell(row),
                 let rect = cell.focusRect(focus.part)
             else { return nil }
             return table.convert(rect, from: cell)
@@ -932,7 +937,7 @@ final class SidebarTableView: MenuTableView, @MainActor NSViewContentSelectionIn
         guard let pressed else { return }
         self.pressed = nil
         guard let up = coordinator?.target(at: convert(event.locationInWindow, from: nil)), up.stop == pressed else { return }
-        coordinator?.press(up.row, up.stop.part)
+        coordinator?.press(up.row, up.stop)
     }
 
     override var contextRow: Int { coordinator?.focusRow ?? -1 }
@@ -1009,7 +1014,7 @@ final class HostedCell: NSView {
     }
 
     func show(_ view: AnyView, settings: SettingsStore) {
-        let root = AnyView(view.environment(settings))
+        let root = AnyView(view.focusRings().environment(settings))
         if let hosting {
             hosting.rootView = root
             return

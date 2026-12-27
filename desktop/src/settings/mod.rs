@@ -343,7 +343,7 @@ mod tests {
     fn tray_settings_omit_show_names(cx: &mut TestAppContext) {
         let (store, view, cx) = fixture(cx, MockScenario::Showcase, "tray");
         view.read_with(cx, |s, cx| {
-            for (id, shown) in [("ui-pin-show-names", false), ("ui-pin-hide-when-locked", true)] {
+            for (id, shown) in [("ui-pin-show-names", false), ("ui-pin-hide-default", false), ("ui-pin-hide-when-locked", true)] {
                 assert_eq!(s.matches(&t(id), cx).iter().any(|hit| hit.row.as_deref() == Some(id)), shown, "{id}");
             }
         });

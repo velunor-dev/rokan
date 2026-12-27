@@ -36,13 +36,21 @@ struct PanelHeader<Content: View>: View {
     var trailing: CGFloat?
     @ViewBuilder let content: () -> Content
     @Environment(SettingsStore.self) private var settings
+    @Environment(\.popoverRoom) private var popoverRoom
+    @Environment(\.rowMove) private var move
 
     var body: some View {
+        // Without its own element a header hands its frame and actions to a lone control in it. A title takes the moves.
+        if move == nil { row.accessibilityElement(children: .contain) } else { row }
+    }
+
+    private var row: some View {
         let theme = settings.theme
-        HStack(spacing: theme.spacing(1), content: content)
+        return HStack(spacing: theme.spacing(1), content: content)
             .lineLimit(1)
             .padding(.leading, theme.spacing(2))
-            .padding(.trailing, trailing ?? theme.spacing(0))
+            // In a popover the controls line up with the buttons of the rows.
+            .padding(.trailing, trailing ?? theme.spacing(popoverRoom.isFinite ? 1 : 0))
             .frame(height: monitor ? theme.spacing(6) : height ?? CGFloat(theme.metrics.h32))
             .overlay(alignment: .bottom) {
                 if !monitor { theme.color(.hairline).frame(height: CGFloat(theme.metrics.separator)) }
@@ -64,7 +72,6 @@ struct PanelShell<Trailing: View, Content: View>: View {
     var expanded: Binding<Bool>?
     var expansionRows: Int?
     @Environment(\.lastOpenDetail) private var lastOpenDetail
-    @Environment(\.strongHeadings) private var strongHeadings
     @ViewBuilder let trailing: () -> Trailing
     @ViewBuilder let content: () -> Content
     @Environment(SettingsStore.self) private var settings
@@ -109,19 +116,18 @@ struct PanelShell<Trailing: View, Content: View>: View {
     }
 
     @ViewBuilder private var bodyContent: some View {
-        content()
+        content().environment(\.lineInset, monitor ? settings.theme.spacing(2) : 0)
         if monitor && !chartBottom { Color.clear.frame(height: CGFloat(settings.theme.metrics.scale)) }
     }
 
     @ViewBuilder private var heading: some View {
         let theme = settings.theme
-        let quiet = embedded && !strongHeadings
-        let font = quiet ? theme.font(.small) : theme.font(.body, weight: .semibold)
+        let font = embedded ? theme.font(.small) : theme.font(.body, weight: .semibold)
         Group {
             if monitor { Text(title).monitorText(font, title) }
             else { Text(title).font(Font(font)) }
         }
-        .foregroundStyle(theme.color(quiet ? .textSecondary : .textEmphasis))
+        .foregroundStyle(theme.color(embedded ? .textSecondary : .textEmphasis))
         .accessibilityAddTraits(.isHeader)
         .rokanTooltip(titleHelp ?? "")
         if let mark { Mark(text: mark) }
@@ -157,6 +163,7 @@ struct ListRow: View {
     var compactMeta = false
     var alertMeta = false
     var mono = false
+    var trailingInset: CGFloat = 0
     @Environment(SettingsStore.self) private var settings
     #if canImport(RokanMock)
     @Environment(\.forcedState) private var forcedState
@@ -200,6 +207,7 @@ struct ListRow: View {
         .foregroundStyle(theme.color(.textTertiary))
         .lineLimit(1)
         .padding(.horizontal, theme.spacing(2))
+        .padding(.trailing, trailingInset)
         .frame(height: CGFloat(theme.metrics.h28))
         .background(hot ? theme.color(.hoverRow) : .clear)
         .contentShape(Rectangle())

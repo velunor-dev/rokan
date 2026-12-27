@@ -128,7 +128,7 @@ struct LockPage: View {
                 .background(theme.color(.field), in: shape)
                 .overlay(
                     shape.strokeBorder(
-                        theme.color(model.lock.error != nil ? .statusAlert : focused ? .statusInfo : .border), lineWidth: CGFloat(theme.metrics.separator) / displayScale
+                        theme.color(model.lock.error != nil ? .statusAlert : focused && FocusVisible.shared.shown ? .statusInfo : .border), lineWidth: CGFloat(theme.metrics.separator) / displayScale
                     )
                 )
                 ActionButton("ui-lock-unlock", icon: nil, identifier: "lock-unlock", busy: model.lock.unlocking, error: nil) {

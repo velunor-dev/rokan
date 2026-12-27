@@ -451,7 +451,7 @@ impl RowActions {
         if self.keyboard {
             let scope = w.use_keyed_state("action-focus", cx, |_, cx| cx.focus_handle());
             let focus = scope.read(cx);
-            shown |= w.last_input_was_keyboard() && focus.contains_focused(w, cx);
+            shown |= keyboard_input(w) && focus.contains_focused(w, cx);
             cell = cell.track_focus(focus);
         }
         let m = self.motion;
@@ -514,7 +514,7 @@ pub fn corner_action(button: IconFace, mut corner: IconFace, help: impl Into<Sha
 
 impl RenderOnce for CornerAction {
     fn render(mut self, w: &mut Window, cx: &mut App) -> impl IntoElement {
-        let shown = self.button.button.focus(w, cx).is_focused(w) && w.last_input_was_keyboard();
+        let shown = self.button.button.focus(w, cx).is_focused(w) && keyboard_input(w);
         let reach = px(self.reach);
 
         div()
@@ -891,6 +891,8 @@ mod tests {
             assert!(ringed(w, open.bounds(), &s.read(cx).theme));
         });
         assert!(shown(cx));
+        key(cx, "x");
+        assert!(shown(cx), "typing leaves the button that has the focus");
     }
 
     #[test]

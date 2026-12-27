@@ -4,7 +4,7 @@ use super::*;
 use crate::bridge::Pulse;
 pub struct AiStore {
     pub(super) model: Arc<AiModel>,
-    pub(super) state: AiSnapshot,
+    pub(crate) state: AiSnapshot,
     pub(super) servers: ServersSnapshot,
     pub(super) catalog: AiCatalog,
     pub(super) history: calls::History,

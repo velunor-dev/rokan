@@ -6,6 +6,9 @@
 //! The dot and its text answer the same question, so `shown` decides both. A lost connection hides a notice. `cwd` is
 //! for display: it shows the home folder as `~`, which for a server is a guess from the user and the usual paths.
 //!
+//! A tab is too narrow for what many shells set as the title, so a local one drops the user and computer in front, which
+//! are always the same, and a folder longer than `TAB_PATH` keeps its last part; with a space it may be a command and stays. The full title is in the help.
+//!
 //! shortcut: the `Disconnected` reason is a fixed text per cause and leaves out the server's
 //! message and I/O detail; show them once remote text has a safe place in the view.
 
@@ -16,6 +19,8 @@ use crate::i18n::{self, Arg, Text};
 use rokan_core::ssh::{Disconnect, Keeping, KeySource, TrustKind, TrustState, Undecidable};
 use ssh_key::{HashAlg, PublicKey};
 use std::net::Ipv6Addr;
+
+const TAB_PATH: usize = 12;
 
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
@@ -378,6 +383,24 @@ pub(super) fn folder(path: &str, homes: &[String], windows: bool) -> String {
         (same && (tail.is_empty() || tail.starts_with('/') || windows && tail.starts_with('\\'))).then(|| format!("~{tail}"))
     });
     short.unwrap_or_else(|| path.to_owned())
+}
+
+pub(super) fn local_title(title: &str, user: &str, computer: &str, homes: &[String]) -> String {
+    let short = |name: &str| name.split('.').next().unwrap_or_default().to_ascii_lowercase();
+    let own = title.split_once(':').filter(|(at, rest)| {
+        let of = at.split_once('@');
+        !rest.trim_start().is_empty() && of.is_some_and(|(who, name)| who == user && short(name) == short(computer))
+    });
+    let text = own.map_or(title, |(_, rest)| rest.trim_start());
+    let drive = text.as_bytes().get(1..3) == Some(b":\\");
+    if !(text.starts_with(['/', '~']) || drive) {
+        return text.to_owned();
+    }
+    let path = folder(text, homes, drive);
+    match path.rfind(['/', '\\']) {
+        Some(last) if !path.contains(' ') && path.chars().count() > TAB_PATH && last + 1 < path.len() => format!("…{}", &path[last..]),
+        _ => path,
+    }
 }
 
 pub(super) fn homes(user: &str) -> Vec<String> {

@@ -519,7 +519,22 @@ pub(crate) mod tests {
         shutdown(&store, cx);
     }
     #[gpui_kit::test]
-    fn an_exit_after_a_reconnect_can_be_closed(cx: &mut TestAppContext) {
+    fn tab_in_a_terminal_goes_to_the_shell(cx: &mut TestAppContext) {
+        use gpui_kit::Focusable as _;
+        let (store, page, core, cx) = fixture(cx);
+        let a = core.sessions().open_local();
+        ready(&page, &a, cx);
+        let focus = page.read_with(cx, |p, cx| p.view.as_ref().unwrap().read(cx).focus_handle(cx));
+        cx.update(|w, cx| w.focus(&focus, cx));
+        draw(cx);
+        core.mock_outbound(a.clone());
+        cx.simulate_keystrokes("l tab shift-tab ctrl-c");
+        assert_eq!(core.mock_outbound(a), b"l\t\x1b[Z\x03");
+        assert!(cx.update(|w, _| focus.is_focused(w) && !crate::ui::keyboard_focus()));
+        shutdown(&store, cx);
+    }
+    #[gpui_kit::test]
+    fn a_lost_session_can_be_closed(cx: &mut TestAppContext) {
         use gpui_kit::test::TestWindowExt;
         let (store, page, core, cx) = fixture(cx);
         let s = core.sessions();
@@ -528,13 +543,13 @@ pub(crate) mod tests {
         let status = |done: fn(&SessionStatus) -> bool| s.state().sessions.iter().any(|v| v.id == a && done(&v.status));
         wait_until(cx, |_| status(|s| *s == SessionStatus::Connected));
         assert!(core.mock_disconnect(a.clone()));
-        wait_until(cx, |_| status(|s| *s != SessionStatus::Connected));
-        assert!(core.mock_reconnected(a.clone()));
-        wait_until(cx, |_| status(|s| *s == SessionStatus::Connected));
-        assert!(core.mock_exit(a.clone()));
-        wait_until(cx, |_| status(|s| matches!(s, SessionStatus::Exited { .. })));
-        draw(cx);
         let close = gpui_kit::SharedString::from(format!("ui-close-{a}"));
+        wait_until(cx, |cx| {
+            store.read_with(cx, |s, _| {
+                session(s.sessions(), &a).is_some_and(|v| matches!(v.status, SessionStatus::Disconnected { .. }))
+            })
+        });
+        draw(cx);
         cx.update(|w, cx| w.click(close.clone(), cx));
         draw(cx);
         assert!(cx.update(|w, _| w.try_find(close.clone()).is_none()));
@@ -665,7 +680,9 @@ pub(crate) mod tests {
         };
         assert_eq!(drawn(cx), 0);
         assert!(core.mock_feed(a.clone(), b"\x07".to_vec()));
-        wait_until(cx, |_| s.state().sessions.iter().any(|v| v.id == a && v.notice.is_some()));
+        wait_until(cx, |cx| {
+            store.read_with(cx, |store, _| session(store.sessions(), &a).is_some_and(|v| v.notice.is_some()))
+        });
         assert_eq!([drawn(cx), drawn(cx)], [1, 1]);
         cx.simulate_visibility_change(Hidden);
         assert_eq!(drawn(cx), 0);

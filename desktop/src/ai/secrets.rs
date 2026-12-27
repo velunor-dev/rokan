@@ -210,10 +210,9 @@ fn variable(feature: Entity<AiStore>, name: String, clipboard: bool, cx: &mut Ap
         .detach()
     }
 }
-pub fn inspector(store: &Entity<Store>, [variables, note, access]: [ui::DetailGroup; 3], cx: &App) -> Div {
+pub fn inspector(row: &PlatformSecretRow, store: &Entity<Store>, [variables, note, access]: [ui::DetailGroup; 3], cx: &App) -> Div {
     let s = store.read(cx);
     let ai = s.features.ai.read(cx);
-    let Some(row) = &ai.state.selected_secret else { return div() };
     let theme = s.theme();
     let m = &theme.metrics;
     let target = store.clone();
@@ -284,22 +283,19 @@ pub fn inspector(store: &Entity<Store>, [variables, note, access]: [ui::DetailGr
     column(theme).child(top).child(
         ui::scroll("ai-secret-inspector", div(), ui::ScrollAxis::Vertical)
             .edge_fade(Panel, theme)
+            .bg(theme.color(Panel))
             .flex_1()
-            .child(variables.render(t("ui-ai-secret-vars"), Some(row.vars.len().to_string()), None, vars, theme))
+            .child(variables.flush().render(t("ui-ai-secret-vars"), Some(row.vars.len().to_string()), vars, theme))
             .child(
                 note.render(
                     t("ui-ai-secret-note"),
                     None,
-                    None,
-                    div().p(px(m.spacing[2])).child(if row.note.is_empty() { "—".into() } else { row.note.clone() }),
+                    div()
+                        .pb(px(m.spacing[2]))
+                        .child(if row.note.is_empty() { "—".into() } else { row.note.clone() }),
                     theme,
-                )
-                .mt(px(m.spacing[1])),
+                ),
             )
-            .child(
-                access
-                    .render(t("ui-ai-secret-keys"), Some(count.to_string()), None, list, theme)
-                    .mt(px(m.spacing[1])),
-            ),
+            .child(access.flush().render(t("ui-ai-secret-keys"), Some(count.to_string()), list, theme)),
     )
 }

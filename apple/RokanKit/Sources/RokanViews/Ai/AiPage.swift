@@ -376,7 +376,7 @@ struct AiInspector: View {
                     controls
                 }.dockMoves()
                 ScrollView {
-                    VStack(spacing: theme.spacing(1)) {
+                    VStack(spacing: 0) {
                         DetailGroup(title: L("ui-ai-details")) {
                             VStack(spacing: 0) {
                                 KeyValueLine(title: L("ui-key-created"), value: displayDate(seconds: key.createdAt, style: .calendar), identifier: "ai-date")
@@ -385,13 +385,13 @@ struct AiInspector: View {
                                     KeyValueLine(title: L("ui-ai-expires"), value: validity.text, color: validity.expired ? .textAlert : .text, identifier: "ai-validity")
                                 }
                                 KeyValueLine(title: L("ui-ai-key"), value: key.prefix, mono: true, identifier: "ai-prefix")
-                            }.padding(.horizontal, theme.spacing(2))
+                            }
                         }
                         DetailGroup(title: L("ui-ai-tier")) {
                             VStack(spacing: 0) {
                                 KeyValueLine(title: L("ui-ai-tier"), value: key.tier.permission, marked: true, identifier: "ai-detail-tier")
                                 KeyValueLine(title: L("ai-desktop"), value: desktopLabel(desktop: key.desktop), marked: true, identifier: "ai-detail-desktop")
-                            }.padding(.horizontal, theme.spacing(2))
+                            }
                             ForEach(keyAbilities(tier: key.tier, desktop: key.desktop), id: \.text) { ability in
                                 ListRow(symbol: ability.allowed ? .check : .x, symbolColor: ability.allowed ? .statusOk : .textTertiary,
                                         text: ability.text, color: ability.allowed ? .text : .textTertiary)
@@ -399,7 +399,8 @@ struct AiInspector: View {
                             }
                             if key.tier == .full {
                                 Label(members.runWarning, icon: .warning)
-                                    .foregroundStyle(theme.color(.textAlert)).padding(theme.spacing(2))
+                                    .foregroundStyle(theme.color(.textAlert))
+                                    .frame(maxWidth: .infinity, alignment: .leading).padding(theme.spacing(2))
                             }
                         }
                         DetailGroup(title: L("ui-ai-scope")) {
@@ -423,12 +424,14 @@ struct AiInspector: View {
                             }
                             if case .groups(let ids) = key.scope {
                                 Text(L(ids.count == 1 ? "ui-ai-group-note" : "ui-ai-groups-note"))
-                                    .foregroundStyle(theme.color(.textTertiary)).padding(theme.spacing(2))
+                                    .foregroundStyle(theme.color(.textTertiary))
+                                    .frame(maxWidth: .infinity, alignment: .leading).padding(theme.spacing(2))
                             }
                         }
                     }
                     .overlayScrollers(fade: .panel)
                 }
+                .background(theme.color(.panel))
             }.font(Font(theme.font(.body))).foregroundStyle(theme.color(.text))
         }
     }

@@ -137,7 +137,7 @@ struct AiSecretInspector: View {
                     controls
                 }.dockMoves()
                 ScrollView {
-                    VStack(spacing: theme.spacing(1)) {
+                    VStack(spacing: 0) {
                         DetailGroup(title: SecretLabels.variables, meta: String(row.vars.count)) {
                             ForEach(row.vars, id: \.self) { name in variable(name, id: row.id) }
                                 .onDisappear { ai.concealSecrets() }
@@ -154,11 +154,13 @@ struct AiSecretInspector: View {
                             }
                             Text(L("ui-ai-secret-grant-note"))
                                 .font(Font(theme.font(.small))).foregroundStyle(theme.color(.textSecondary))
-                                .fixedSize(horizontal: false, vertical: true).padding(theme.spacing(2))
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading).padding(theme.spacing(2))
                         }
                     }
                     .overlayScrollers(fade: .panel)
                 }
+                .background(theme.color(.panel))
             }
             .font(Font(theme.font(.body))).foregroundStyle(theme.color(.text))
             .onDisappear { ai.concealSecrets() }

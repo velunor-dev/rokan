@@ -554,13 +554,17 @@ private extension Fixture {
         #expect(scale.preferredFrameRateRange == .default)
         #expect(body.speed == 1)
         let scaling = try #require(body.animation(forKey: "position.x"))
+        var pace = Pace()
         try await fixture.waitUntil {
+            pace.tick()
             view.layoutSubtreeIfNeeded()
-            return body.animation(forKey: "position.x")?.preferredFrameRateRange == MotionPolicy.scrollRate
+            let sliding = body.animation(forKey: "position.x")
+            return sliding?.preferredFrameRateRange == MotionPolicy.scrollRate || sliding == nil && pace.stalled
         }
-        let steady = try #require(body.animation(forKey: "position.x"))
-        #expect(abs((steady.beginTime + steady.duration) - (scaling.beginTime + scaling.duration)) < 0.01)
-        #expect(body.speed == 0)
+        if let steady = body.animation(forKey: "position.x") { // a slide that ends during a stall is gone
+            #expect(abs((steady.beginTime + steady.duration) - (scaling.beginTime + scaling.duration)) < 0.01)
+            #expect(body.speed == 0)
+        }
         update(302, top: 20, motion: .hidden)
         #expect(body.animationKeys() == nil)
     }

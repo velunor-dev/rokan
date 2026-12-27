@@ -136,7 +136,7 @@ pub fn run_with_limits(layout: &Layout, proc: &Path, limits: Limits) -> io::Resu
             Err(e) => log(format_args!("rokan-agent: stats startup: {e}")),
         }
     }
-    match manage::latency::start(&directory) {
+    match crate::latency::start(&directory) {
         Ok(latency) => manager.latency = Some(latency),
         Err(error) => log(format_args!("rokan-agent: latency startup: {error}")),
     }

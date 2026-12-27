@@ -431,6 +431,7 @@ impl RenderOnce for Modal {
                 })
             });
             let previous = replaced.unwrap_or_else(|| focused.map(|handle| handle.downgrade()));
+            let navigating = focus::pause(w, cx);
             cx.on_release_in(w, move |trigger: &mut Trigger, w, cx| {
                 let (root, previous) = trigger.clone();
                 w.defer(cx, move |w, cx| {
@@ -439,6 +440,8 @@ impl RenderOnce for Modal {
                         && let Some(target) = previous.clone().filter(|h| h.is_rendered(w)).or_else(|| uppermost(w, cx)).or(previous)
                     {
                         target.focus(w, cx);
+                        focus::resume(navigating && focus::keyboard_input(w));
+                        w.refresh()
                     }
                 });
             })

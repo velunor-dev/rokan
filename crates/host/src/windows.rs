@@ -5,13 +5,14 @@
 //! The SDK reserves the first 48 bytes of time-of-day data and three process time fields.
 //! winternl.h places BootTime first and CreateTime, UserTime and KernelTime after three
 //! reserved LARGE_INTEGERs. Reserved2 is the parent PID. FilterInterface is bit 1 of
-//! the netioapi.h interface flags. GPU counters are unavailable.
+//! the netioapi.h interface flags.
 //! GetSystemTimes and the plain NtQuerySystemInformation cover only the processor group of the calling thread, which has at
 //! most 64 processors. NtQuerySystemInformationEx takes the number of a group and answers for its active processors.
 //! winternl.h does not declare it. Processors are numbered through all groups.
 //! A stuck disk driver keeps DeviceIoControl waiting, and a domain controller out of reach LookupAccountSidW. Both have a
-//! limit (limited.rs), and a reading or a list goes out without what is missing. A name that was not found is asked for
-//! again after a while only: LookupAccountSidW says the same of an account that does not exist and of a network timeout.
+//! limit (limited.rs), as have the graphics cards (gpu.rs), and a reading or a list goes out without what is missing. A
+//! name that was not found is asked for again after a while only: LookupAccountSidW says the same of an account that does
+//! not exist and of a network timeout.
 //! Accounts whose SID begins with 21 after the authority, those of a computer or a domain, come last, so that the
 //! built-in ones do not wait for a domain controller.
 //! shortcut: a renamed account keeps its old name until the program restarts, ask again after a while if that matters.
@@ -26,6 +27,8 @@ use std::time::{Duration, Instant};
 use rokan_collect::{Cpu, CpuTimes, Virtualization};
 
 use crate::Limited;
+
+mod gpu;
 
 const ASK_AGAIN: Duration = Duration::from_secs(600);
 const NAMES_KEPT: usize = 256;
@@ -146,7 +149,7 @@ fn listed_drive(kind: u32, has_media: bool) -> bool {
 #[cfg(windows)]
 pub(super) mod native {
     use super::*;
-    use rokan_collect::{Disk, Filesystem, Info, InfoDisk, Interface, Listing, Memory, Process, Reading, Signal, Signalled, System, Target};
+    use rokan_collect::{Disk, Filesystem, Gpu, Info, InfoDisk, Interface, Listing, Memory, Process, Reading, Signal, Signalled, System, Target};
     use rokan_winsec::{Sid, process_sid};
     use std::ffi::c_void;
     use std::mem::{size_of, size_of_val, zeroed};
@@ -181,7 +184,7 @@ pub(super) mod native {
         ) -> NTSTATUS;
     }
 
-    fn text(buf: &[u16]) -> String {
+    pub(super) fn text(buf: &[u16]) -> String {
         String::from_utf16_lossy(buf.split(|&c| c == 0).next().unwrap_or_default())
     }
 
@@ -331,6 +334,7 @@ pub(super) mod native {
 
     static IO: LazyLock<Arc<Limited<Vec<Disk>>>> = LazyLock::new(|| Limited::new(|| drives(0, disk_io)));
     static DISKS: LazyLock<Arc<Limited<Vec<InfoDisk>>>> = LazyLock::new(|| Limited::new(|| drives(GENERIC_READ, disk_info)));
+    static GPUS: LazyLock<Arc<Limited<Vec<Gpu>>>> = LazyLock::new(|| Limited::new(gpu::native::cards));
     static ACCOUNTS: LazyLock<Accounts<Sid>> = LazyLock::new(|| Accounts::new(account));
 
     pub fn reading() -> Reading {
@@ -341,7 +345,7 @@ pub(super) mod native {
             net: interfaces(),
             io: IO.ask(IO_LIMIT).ok(),
             load: None,
-            gpu: None,
+            gpu: GPUS.ask(IO_LIMIT).ok().filter(|cards| !cards.is_empty()),
         }
     }
 
@@ -660,7 +664,7 @@ pub(super) mod native {
             memory_total: mem.as_ref().map(|m| m.total),
             swap_total: mem.map(|m| m.swap_total),
             disks: DISKS.ask(DISKS_LIMIT).unwrap_or_default(),
-            gpus: Vec::new(),
+            gpus: GPUS.ask(IO_LIMIT).unwrap_or_default(),
             os: system.os,
             kernel: system.kernel,
             arch: match std::env::consts::ARCH {

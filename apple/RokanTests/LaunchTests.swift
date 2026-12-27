@@ -60,7 +60,8 @@ import Testing
             case .keyStoreDenied: ("keystore-denied", .keyStoreDenied)
             case .keyStoreUnavailable: ("keystore-unavailable", .keyStoreUnavailable)
             case .keyStoreWaiting: ("keystore-waiting", .keyStoreWaiting)
-            case .overview, .overviewNarrow, .overviewCollapsed, .columns, .tray, .terminal, .splitMenu, .filesPermissions, .transfers: ("overview", .overview)
+            case .overview, .overviewNarrow, .overviewCollapsed, .columns, .tray, .terminal, .splitMenu, .filesPermissions, .transfers, .transfersPopover:
+                ("overview", .overview)
             #if !ROKAN_PERF
             case .tooltipHostCell, .tooltipTerminalTab, .tooltipTopbar: ("overview", .overview)
             case .manageSecurity, .manageSecurityMissing, .manageSecurityInstalling, .manageSecurityEpel, .manageSecurityConfirmEpel,

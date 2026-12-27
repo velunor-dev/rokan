@@ -35,6 +35,7 @@ enum ShotPage: String, CaseIterable {
     case manageUnselected = "manage-unselected"
     case filesPermissions = "files-permissions"
     case transfers, forwards, settings
+    case transfersPopover = "transfers-popover"
     case settingsMenuBar = "settings-menu-bar"
     case settingsTerminal = "settings-terminal"
     case settingsSecurity = "settings-security"
@@ -378,7 +379,7 @@ enum ShotPage: String, CaseIterable {
         case .sidebarHostMenu, .tabMenu, .commandBarMenu, .processBars: "overview"
         case .keyStoreDenied, .keyStoreUnavailable, .keyStoreWaiting: rawValue
         case .lock: "locked"
-        case .overview, .overviewNarrow, .overviewCollapsed, .columns, .tray, .terminal, .splitMenu, .filesPermissions, .transfers: "overview"
+        case .overview, .overviewNarrow, .overviewCollapsed, .columns, .tray, .terminal, .splitMenu, .filesPermissions, .transfers, .transfersPopover: "overview"
         #if !ROKAN_PERF
         case .tooltipHostCell, .tooltipTerminalTab, .tooltipTopbar: "overview"
         case .benchConfirm, .benchResult, .benchCompare, .agentStates, .sudoPrompt, .agentUninstall, .manageMac: "management"
@@ -1059,6 +1060,15 @@ extension Probe {
             _ = await Self.until("15 speed samples of the first transfer", seconds: 25) {
                 store.row(first).map { $0.rates.compactMap(\.self).count >= 15 } == true ? true : nil
             }
+        case .transfersPopover:
+            guard await app.mockOverview() else { Self.fail("mockOverview failed") }
+            _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+            model.page = .overview
+            _ = await Self.until("the two running transfers") { stores.transfers.snapshot.running == 2 ? true : nil }
+            let button = await Self.until("the transfers button") { Self.element("nav-transfers", in: window) }
+            _ = button.perform(NSSelectorFromString("accessibilityPerformPress"))
+            _ = await Self.until("the transfers list") { Self.element("popover-transfers-view-all", in: window) }
+            try await Task.sleep(for: .milliseconds(500))
         case .forwards:
             model.page = .forwards
             let store = stores.forwards
@@ -2790,6 +2800,7 @@ extension Probe {
     private(set) var content: NSView?
     private(set) var removed = false
     var isPresented: Bool { content != nil }
+    var isVisible = true
 
     func remove() {
         dismiss()

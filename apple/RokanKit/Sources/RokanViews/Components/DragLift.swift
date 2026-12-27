@@ -173,7 +173,7 @@ struct DragRows<Item, ID: Hashable, Row: View>: View {
     }
 }
 
-private struct RowMove {
+struct RowMove {
     let threshold: CGFloat
     let update: (CGFloat) -> Void
     let finish: (Bool) -> Void
@@ -181,7 +181,7 @@ private struct RowMove {
     let step: (Int) -> Void
 }
 
-private extension EnvironmentValues {
+extension EnvironmentValues {
     @Entry var rowMove: RowMove? = nil
 }
 

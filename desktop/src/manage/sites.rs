@@ -792,8 +792,7 @@ pub(super) fn inspector(store: &Entity<ManageStore>, w: &mut Window, cx: &mut Ap
         ),
     );
     body = body.child(buttons);
-    let section =
-        |key: &'static str, n: Option<usize>, body: Div| ui::detail_section(&root, key, t(key), n.map(|n| n.to_string()), body.px(px(met.spacing[3])));
+    let section = |key: &'static str, n: Option<usize>, body: Div| ui::detail_section(&root, key, t(key), n.map(|n| n.to_string()), body);
     let line = |key: &'static str, value: String, mono| ui::key_value_line(key, t(key), value, mono, theme);
     let flag = |on| t(if on { "ui-site-on" } else { "ui-site-off" });
     if let Some(d) = &s.pane.detail {
@@ -880,7 +879,8 @@ pub(super) fn inspector(store: &Entity<ManageStore>, w: &mut Window, cx: &mut Ap
     if r.name.is_none() {
         body = body.child(
             div()
-                .px(px(met.spacing[3]))
+                .px(px(met.spacing[2]))
+                .pb(px(met.spacing[2]))
                 .text_color(theme.color(TextSecondary))
                 .text_size(px(met.caption))
                 .child(t("ui-site-manual-note")),
@@ -1025,6 +1025,7 @@ pub(super) fn inspector(store: &Entity<ManageStore>, w: &mut Window, cx: &mut Ap
     Some(
         ui::scroll("site-inspector", div().size_full(), ui::ScrollAxis::Vertical)
             .edge_fade(Panel, theme)
+            .bg(theme.color(Panel))
             .child(body.child(section("ui-panel-files", None, files)))
             .into_any_element(),
     )

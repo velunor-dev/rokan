@@ -1,6 +1,6 @@
 #!/bin/bash
 # usage: scripts/release-body.sh <version> <English notes> <Chinese notes>
-# Prints the text of the GitHub release: links to the installers, the English notes, and the Chinese notes folded below,
+# Prints the text of the GitHub release: links to the installers, the Chinese notes folded, and the English notes,
 # because a GitHub release has one text for everyone.
 set -euo pipefail
 version=$1
@@ -13,10 +13,6 @@ cat <<MD
 
 macOS 14 or later, Apple silicon and Intel. Windows 10 1809 or later, x64. The \`.zip\` is for updates inside the app.
 
-$(body "$2")
-
-[Open-source components](https://rokan.dev/en/licenses)
-
 <details>
 <summary>简体中文</summary>
 
@@ -25,4 +21,8 @@ $(body "$3")
 [开源组件](https://rokan.dev/zh/licenses)
 
 </details>
+
+$(body "$2")
+
+[Open-source components](https://rokan.dev/en/licenses)
 MD

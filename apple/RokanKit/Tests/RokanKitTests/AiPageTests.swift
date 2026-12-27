@@ -22,9 +22,7 @@ import Testing
         fixture.model.shutdown()
     }
 
-    @Test static func keyboardReachesPageAndSections() {
-        let pages = TopBar.pages(tabs: 0, transfers: 0, forwards: 0).map(\.value)
-        #expect(pages.neighbour(of: .forwards, moving: .right) == .ai)
+    @Test static func keyboardReachesSections() {
         let sections = AiStore.Section.allCases
         #expect(sections.neighbour(of: .keys, moving: .down, vertical: true) == .secrets)
         #expect(sections.neighbour(of: .secrets, moving: .down, vertical: true) == .calls)

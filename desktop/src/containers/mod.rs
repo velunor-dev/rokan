@@ -37,7 +37,7 @@ use ui::{ButtonKind::Secondary, ControlSize::Compact};
 pub fn panel(id: &'static str, root: Entity<Store>, cx: &mut App) -> PanelDef {
     let (dock, title, view): (Dock, _, AnyView) = match id {
         "container-hosts" => (Dock::Leading, "ui-panel-hosts", cx.new(|_| sidebar::Sidebar::new(root)).into()),
-        "container-detail" => (Dock::Trailing, "ui-container-details", cx.new(|_| inspector::Inspector(root)).into()),
+        "container-detail" => (Dock::Trailing, "ui-container-details", cx.new(|_| inspector::Inspector::new(root)).into()),
         "container-console" => (Dock::Bottom, "ui-container-logs", cx.new(|_| console::Console(root)).into()),
         _ => unreachable!(),
     };

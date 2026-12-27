@@ -91,7 +91,7 @@ struct TrayPanel: View {
         .frame(width: CGFloat(theme.metrics.h40) * 7)
         .font(Font(theme.font(.body)))
         .foregroundStyle(theme.color(.text))
-        .floating()
+        .floating(shadow: false)
         .disabled(busy)
         .colorScheme(.dark)
     }

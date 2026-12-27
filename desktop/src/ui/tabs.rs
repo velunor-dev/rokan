@@ -11,7 +11,7 @@
 //! The track keeps the span it last drew; the strip measures the selected item only when the selection or that hash
 //! changes, and while the spring runs it moves the target's fill, shadow and corners onto one block.
 use super::*;
-use gpui_kit::{Interactivity, StyleRefinement};
+use gpui_kit::{Div, Interactivity, StyleRefinement};
 use rokan_app::theme::MotionTokens;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
@@ -29,6 +29,7 @@ pub struct Choice {
     pub enabled: bool,
     pub hovered: bool,
     pub icon: Option<Glyph>,
+    pub(crate) titled: bool,
     pub mark: Option<TabMark>,
     pub(crate) status: Option<Status>,
 }
@@ -41,6 +42,7 @@ impl Choice {
             help: None,
             detail: None,
             icon: None,
+            titled: true,
             mark: None,
             status: None,
             enabled: true,
@@ -81,9 +83,12 @@ fn extent(c: &Choice, t: &Theme) -> Extent {
         size + m.accent_line + m.spacing[0]
     });
     Extent {
-        fixed: mark + if c.icon.is_some() { m.icon_small } else { 0. } + if c.detail.is_some() { m.spacing[0] } else { 0. },
+        fixed: mark
+            + if c.icon.is_some() { m.icon_small } else { 0. }
+            + if c.icon.is_some() && c.titled { m.spacing[0] } else { 0. }
+            + if c.detail.is_some() { m.spacing[0] } else { 0. },
         bold: true,
-        texts: [c.icon.is_none().then(|| (c.title.clone(), m.body)), c.detail.clone().map(|d| (d, m.caption))],
+        texts: [c.titled.then(|| (c.title.clone(), m.body)), c.detail.clone().map(|d| (d, m.caption))],
     }
 }
 pub fn fitting(widths: &[f32], gap: f32, more: f32, room: f32, selected: Option<usize>) -> Vec<usize> {
@@ -252,6 +257,20 @@ impl RenderOnce for Strip {
     }
 }
 
+pub fn nav_badge(count: impl Into<SharedString>, active: bool, t: &Theme) -> Div {
+    let m = &t.metrics;
+    count_badge(count, t)
+        .absolute()
+        .top(px(-m.radius_bar))
+        .right(px(m.count - m.icon_small))
+        .h(px(m.icon_small))
+        .min_w(px(m.icon_small))
+        .max_w(px(m.body * 2.))
+        .px(px(m.accent_line))
+        .text_size(px(m.count - m.scale))
+        .bg(t.color(if active { StatusInfo } else { HoverButton }))
+        .text_color(t.color(if active { Background } else { Text }))
+}
 pub fn nav_tabs(id: &'static str, choices: Vec<Choice>, selected: usize, t: &Theme, change: impl Fn(&usize, &mut Window, &mut App) + 'static) -> Strip {
     choices_bar(id, choices, selected, None, t, change)
 }
@@ -336,20 +355,7 @@ pub(super) fn choices_bar(
                                 .child(d),
                         );
                     }
-                    e.child(
-                        count_badge(d, t)
-                            .debug_selector(move || if i == 1 { "nav-badge".into() } else { format!("nav-badge-{i}") })
-                            .absolute()
-                            .top(px(-m.radius_bar))
-                            .right(px(m.count - m.icon_small))
-                            .h(px(m.icon_small))
-                            .min_w(px(m.icon_small))
-                            .max_w(px(m.body * 2.))
-                            .px(px(m.accent_line))
-                            .text_size(px(m.count - m.scale))
-                            .bg(t.color(if active { StatusInfo } else { HoverButton }))
-                            .text_color(t.color(if active { Background } else { Text })),
-                    )
+                    e.child(nav_badge(d, active, t).debug_selector(move || if i == 1 { "nav-badge".into() } else { format!("nav-badge-{i}") }))
                 })
                 .on_click(move |_, w, cx| change(&i, w, cx));
             (focus_ring(tab, t), extent)
@@ -408,11 +414,12 @@ pub fn panel_tab(id: impl Into<ElementId>, choice: Choice, selected: bool, t: &T
                     svg.group_hover("panel-tab", |s| s.text_color(t.color(TextEmphasis)))
                 }))
             } else {
-                match choice.help {
-                    Some(help) => e.child(tooltip("choice-help", help, choice.title, t)),
-                    None => e.child(choice.title),
-                }
+                e
             }
+        })
+        .when(choice.titled, |e| match choice.help {
+            Some(help) => e.child(tooltip("choice-help", help, choice.title, t)),
+            None => e.child(choice.title),
         })
         .when_some(choice.detail, |e, d| {
             e.child(div().text_size(px(m.caption)).text_color(t.color(TextTertiary)).child(d))

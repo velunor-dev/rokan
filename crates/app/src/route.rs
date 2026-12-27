@@ -273,9 +273,6 @@ pub(crate) enum Reason {
 }
 
 pub(crate) fn ready(monitor: &Monitor, id: Uuid) -> Result<Line, Reason> {
-    if monitor.windows(id) {
-        return Err(Reason::Unsupported);
-    }
     let (line, status) = monitor.management(id).ok_or(Reason::Offline)?;
     if status == Some(ManageStatus::ProbeFailed) {
         return Err(Reason::ProbeFailed);

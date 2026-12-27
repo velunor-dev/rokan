@@ -23,12 +23,14 @@ use crate::{
 pub use conflict::conflict;
 use gpui_kit::{AnyElement, App, Context, Div, Entity, Window, base, div, prelude::*, px};
 pub use page::page;
-pub use panel::{overview_column, sidebar_footer};
+pub use panel::{overview_column, popover, sidebar_footer};
 use rokan_app::{
     app::AppPage,
+    format::rate,
     i18n::{label_count, t},
     icons::Icon,
     layout::Dock,
+    monitor::MonitorLevel,
     transfers::*,
 };
 use store::TransfersStore;
@@ -36,11 +38,17 @@ struct Surface {
     store: Entity<Store>,
     id: &'static str,
     filter: Option<Entity<base::input::InputState>>,
+    last: Option<(TransferRow, TransferHeader)>,
 }
 fn surface(id: &'static str, store: Entity<Store>, cx: &mut App) -> gpui_kit::AnyView {
     cx.new(|cx| {
         cx.observe(&store.read(cx).features.transfers.clone(), |_, _, cx| cx.notify()).detach();
-        Surface { store, id, filter: None }
+        Surface {
+            store,
+            id,
+            filter: None,
+            last: None,
+        }
     })
     .into()
 }

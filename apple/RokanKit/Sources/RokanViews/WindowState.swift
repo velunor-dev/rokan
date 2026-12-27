@@ -57,6 +57,7 @@ public enum Sheet: String, Identifiable, Sendable {
     public var expanded: Set<String> = []
     public var centerMin: [String: CGFloat] = [:]
     var notifications = false
+    var transfersList = false
     var dockDrag: DockDrag?
     var size = CGSize.zero
     var settingsSidebar: Bool?
@@ -223,6 +224,7 @@ public enum Sheet: String, Identifiable, Sendable {
         hostSearch.clear()
         dockDrag = nil
         notifications = false
+        transfersList = false
         files.forgetReveal()
     }
 

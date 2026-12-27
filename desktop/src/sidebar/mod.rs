@@ -204,23 +204,15 @@ impl Render for Sidebar {
         .track_scroll(&self.scroll)
         .flex_1();
         let scroll = ui::viewport("sidebar-list", scroll, self.scroll.clone(), ui::ScrollAxis::Vertical).edge_fade(Background, theme);
-        div()
-            .flex()
-            .flex_col()
-            .size_full()
-            .p(px(m.spacing[1]))
-            .gap(px(m.spacing[3]))
-            .child(
-                div().debug_selector(|| "sidebar-filter".into()).child(
-                    ui::text_input(s.overview.read(cx).filter.as_ref().unwrap(), theme)
-                        .icon(Glyph::MagnifyingGlass)
-                        .on_escape(move |_, w, cx| {
-                            ui::fill_input(&input, "", w, cx);
-                            cx.stop_propagation()
-                        })
-                        .build(),
-                ),
-            )
+        let filter = div().debug_selector(|| "sidebar-filter".into()).child(
+            ui::sidebar_filter(s.overview.read(cx).filter.as_ref().unwrap(), theme)
+                .on_escape(move |_, w, cx| {
+                    ui::fill_input(&input, "", w, cx);
+                    cx.stop_propagation()
+                })
+                .build(),
+        );
+        ui::sidebar(filter, theme)
             .when_some(self.error.clone(), |e, error| e.child(ui::error_text_small("sidebar-error", error, theme)))
             .child(scroll)
             .when(self.page == AppPage::Terminal, |e| {

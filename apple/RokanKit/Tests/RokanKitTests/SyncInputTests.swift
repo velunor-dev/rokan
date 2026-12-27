@@ -145,7 +145,7 @@ import Testing
         sync(s, targets)
         s.click(col: 2.5, row: 1.5)
         #expect(s.outbound() == "\u{1b}[M\u{20}\u{23}\u{22}\u{1b}[M\u{23}\u{23}\u{22}")
-        s.view.scrollWheel(with: NSEvent(cgEvent: CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: 1, wheel2: 0, wheel3: 0)!)!)
+        s.view.scrollWheel(with: NSEvent(cgEvent: CGEvent(scrollWheelEvent2Source: CGEventSource(stateID: .privateState), units: .line, wheelCount: 1, wheel1: 1, wheel2: 0, wheel3: 0)!)!)
         let wheel = s.fixture.app.mockOutbound(session: s.id)
         #expect(wheel.count == 6)
         #expect(Array(wheel.prefix(4)) == Array("\u{1b}[M\u{60}".utf8))

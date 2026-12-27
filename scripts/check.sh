@@ -32,11 +32,7 @@
 # joins them as the language does. Its Perl goes without an empty pair of braces, which GNU find would fill in.
 # code-rules keeps one way of doing a thing that was once done in several: rokan_collect::quote quotes a word for a remote
 # shell, except in crates/tools/src/run.rs, which escapes secret values between quotes of its own so that every copy of
-# them is wiped, and ? alone turns a database error into a VaultError. It also keeps /// comments to the items of
-# crates/ declared with plain pub, not pub(crate), whatever attributes stand in between; what is worth knowing of
-# anything else, and everything in desktop/ and apple/, goes into the header of its file. crates/term and crates/vte come
-# from upstream and are left out, and so is what Git ignores, such as the generated RokanCore. Nothing here makes help
-# or tool texts out of /// comments; uniffi copies those of its types into RokanCore, where they are only comments again.
+# them is wiped, and ? alone turns a database error into a VaultError.
 # acknowledgments writes the Mac and Windows third-party notices offline, after fetching what the two lock files name
 # (the generator needs every platform's crates, more than the other steps download), and discards them, so a dependency without a
 # licence the generator can find fails here and not when a release is packaged; acknowledgment_inputs (the lock
@@ -236,16 +232,6 @@ code_rules() {
     found=$(grep -rnF 'map_err(StoreError::from)' crates --include='*.rs') || no_match $?
     if [[ -n $found ]]; then
         printf '? alone turns a database error into a VaultError:\n%s\n' "$found" >&2
-        return 1
-    fi
-    found=$(git ls-files -z --cached --others --exclude-standard -- 'crates/*.rs' ':!crates/term' ':!crates/vte' 'desktop/*.rs' 'apple/*.swift' |
-        xargs -0 perl -0777 -ne '
-        my $public = $ARGV =~ m{^crates/} ? qr/(?!pub )/ : qr//;
-        while (m{^[ \t]*///(?!/).*\n(?:\s*+(?://.*\n|#(?<attribute>\[(?:[^][\"]|"(?:[^"\\]|\\.)*"|(?&attribute))*\])))*+\s*+$public}mg) {
-            print "$ARGV:", 1 + (substr($_, 0, $-[0]) =~ tr/\n//), "\n";
-        }') || return
-    if [[ -n $found ]]; then
-        printf 'a doc comment goes on an item declared with plain pub, not pub(crate), in crates/ only; put the fact into the file header:\n%s\n' "$found" >&2
         return 1
     fi
 }

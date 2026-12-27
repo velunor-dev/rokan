@@ -15,7 +15,7 @@ use log::{debug, trace};
 use unicode_width::UnicodeWidthChar;
 
 use crate::event::{Event, EventListener};
-use crate::grid::{Dimensions, Grid, GridIterator, Scroll};
+use crate::grid::{Cursor as GridCursor, Dimensions, Grid, GridIterator, Scroll};
 use crate::index::{self, Boundary, Column, Direction, Line, Point, Side};
 use crate::selection::{Selection, SelectionRange, SelectionType};
 use crate::term::cell::{Cell, Flags, LineLength};
@@ -724,6 +724,50 @@ impl<T> Term<T> {
         self.mode ^= TermMode::ALT_SCREEN;
         self.selection = None;
         self.mark_fully_damaged();
+    }
+
+    /// Leaves the alternate screen and every mode an application set. Keeps the text.
+    fn reset_modes(&mut self)
+    where
+        T: EventListener,
+    {
+        if self.mode.contains(TermMode::ALT_SCREEN) {
+            self.swap_alt();
+        }
+        self.active_charset = Default::default();
+        self.cursor_style = None;
+        self.scroll_region = Line(0)..Line(self.screen_lines() as i32);
+        self.tabs = TabStops::new(self.columns());
+        self.title_stack = Vec::new();
+        self.keyboard_mode_stack = Default::default();
+        self.inactive_keyboard_mode_stack = Default::default();
+
+        // Preserve vi mode across resets.
+        self.mode &= TermMode::VI;
+        self.mode.insert(TermMode::default());
+
+        self.event_proxy.send_event(Event::CursorBlinkingChange);
+        self.mark_fully_damaged();
+    }
+
+    /// Resets the modes and puts a default cursor on an empty line below all text on the screen.
+    pub fn restart(&mut self)
+    where
+        T: EventListener,
+    {
+        self.reset_modes();
+        let line = (self.grid.cursor.point.line.0..self.screen_lines() as i32)
+            .rev()
+            .map(Line)
+            .find(|line| !self.grid[*line].is_clear());
+        self.grid.cursor = GridCursor {
+            point: Point::new(line.unwrap_or(self.grid.cursor.point.line), Column(0)),
+            ..GridCursor::default()
+        };
+        self.grid.saved_cursor = self.grid.cursor.clone();
+        if line.is_some() {
+            self.linefeed();
+        }
     }
 
     /// Scroll screen down.
@@ -1847,28 +1891,12 @@ impl<T: EventListener> Handler for Term<T> {
     /// Reset all important fields in the term struct.
     #[inline]
     fn reset_state(&mut self) {
-        if self.mode.contains(TermMode::ALT_SCREEN) {
-            mem::swap(&mut self.grid, &mut self.inactive_grid);
-        }
-        self.active_charset = Default::default();
-        self.cursor_style = None;
+        self.reset_modes();
         self.grid.reset();
         self.inactive_grid.reset();
-        self.scroll_region = Line(0)..Line(self.screen_lines() as i32);
-        self.tabs = TabStops::new(self.columns());
-        self.title_stack = Vec::new();
         self.title = None;
         self.selection = None;
         self.vi_mode_cursor = Default::default();
-        self.keyboard_mode_stack = Default::default();
-        self.inactive_keyboard_mode_stack = Default::default();
-
-        // Preserve vi mode across resets.
-        self.mode &= TermMode::VI;
-        self.mode.insert(TermMode::default());
-
-        self.event_proxy.send_event(Event::CursorBlinkingChange);
-        self.mark_fully_damaged();
     }
 
     #[inline]

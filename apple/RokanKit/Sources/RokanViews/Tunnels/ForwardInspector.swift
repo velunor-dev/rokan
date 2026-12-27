@@ -51,10 +51,8 @@ struct ForwardTitle: View {
 
 struct ForwardFacts: View {
     let sections: [HostForwardSection]
-    @Environment(SettingsStore.self) private var settings
 
     var body: some View {
-        let theme = settings.theme
         ForEach(sections, id: \.title) { section in
             DetailGroup(title: section.title, meta: section.note, expansionRows: section.facts.count) {
                 VStack(spacing: 0) {
@@ -63,7 +61,6 @@ struct ForwardFacts: View {
                                      mono: fact.code, color: fact.value.tone.color, identifier: "tunnel-fact")
                     }
                 }
-                .padding(.horizontal, theme.spacing(3))
             }
         }
     }

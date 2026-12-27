@@ -1,13 +1,8 @@
 //! Mirrors TransferDetailModel in TransferDetail.swift. Derive finish time on new samples only.
 use super::*;
-pub(super) fn view(owner: &Entity<TransfersStore>, store: &Entity<Store>, cx: &App) -> AnyElement {
+pub(super) fn view(r: &TransferRow, h: &TransferHeader, owner: &Entity<TransfersStore>, store: &Entity<Store>, cx: &App) -> AnyElement {
     let theme = store.read(cx).theme();
-    let tr = owner.read(cx);
-    let h = &tr.header;
     let m = &theme.metrics;
-    let Some(r) = h.selected.clone().and_then(|id| tr.model.row(id)) else {
-        return div().into_any_element();
-    };
     let down = r.direction == TransferDirection::Download;
     let clock = |at| rokan_app::format::day_time(at, true, Some(at));
     let finish = transfer_finish(r.total, r.moved, r.rate, jiff::Timestamp::now().as_second());
@@ -19,8 +14,16 @@ pub(super) fn view(owner: &Entity<TransfersStore>, store: &Entity<Store>, cx: &A
         .pl(px(m.spacing[2]))
         .pr(px(m.h32))
         .flex_none()
-        .h(px(m.h40))
-        .child(div().flex_1().truncate().text_size(px(m.title)).child(r.name.clone()));
+        .h(px(m.h44))
+        .gap(px(m.spacing[1]))
+        .child(
+            div()
+                .id("transfer-direction")
+                .role(gpui_kit::Role::Image)
+                .aria_label(t(if down { "ui-transfers-download" } else { "ui-transfers-upload" }))
+                .child(icon(if down { Icon::ArrowDown } else { Icon::ArrowUp }, px(m.icon), theme.color(TextTertiary))),
+        )
+        .child(div().flex_1().truncate().text_size(px(m.title)).font_weight(ui::SEMIBOLD).child(r.name.clone()));
     for &a in &r.actions {
         if a == TransferAction::CopyRemotePath {
             continue;
@@ -33,65 +36,74 @@ pub(super) fn view(owner: &Entity<TransfersStore>, store: &Entity<Store>, cx: &A
                 .build(theme),
         )
     }
-    let amount = if r.size.is_empty() {
-        r.transferred.clone()
-    } else {
-        format!("{} / {}", r.transferred, r.size)
+    let share = r.percent.filter(|_| r.state != TransferState::Done).map(|n| n.min(100) as u16 * 10);
+    let amount = transfer_amount(r.moved, r.total);
+    let line = |key: &'static str, value: String| ui::key_value_line(key, t(key), value, false, theme);
+    let note = |id: &'static str, text: &String, ink| {
+        div()
+            .debug_selector(move || id.into())
+            .py(px(m.spacing[0]))
+            .text_color(theme.color(ink))
+            .child(base::SelectableText::new(id, text.clone()))
     };
-    let mut progress = div()
-        .flex()
-        .flex_col()
-        .gap(px(m.spacing[1]))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(m.spacing[1]))
-                .child(cells::progress(&r, theme))
-                .child(amount),
-        )
-        .when(r.percent.is_some() && !r.status.is_empty(), |d| {
-            d.child(div().text_color(theme.color(cells::status_color(r.tone))).child(r.status.clone()))
+    let status = if r.done_at.is_empty() {
+        r.status.clone()
+    } else {
+        format!("{} · {}", t("ui-transfers-scope-done"), r.done_at)
+    };
+    let ink = cells::status_color(r.tone);
+    let facts = div()
+        .px(px(m.spacing[2]))
+        .map(|d| match r.state {
+            TransferState::Failed => d.child(note("transfer-status", &status, ink)),
+            _ if status.is_empty() => d,
+            _ => d.child(line("ui-transfers-status", status).text_color(theme.color(ink))),
         })
-        .when(!r.note.is_empty(), |d| d.child(r.note.clone()));
+        .when(!r.note.is_empty(), |d| d.child(note("transfer-note", &r.note, TextTertiary)));
+    let speeds = [("ui-transfers-speed-current", &r.speed), ("ui-transfers-speed-average", &r.average)]
+        .into_iter()
+        .filter(|(_, v)| !v.is_empty())
+        .map(|(key, v)| arg(key, "speed", v.clone()))
+        .collect::<Vec<_>>()
+        .join(" · ");
+    let mut progress = div()
+        .child(crate::monitor::usage(
+            &t("ui-transfers-transferred"),
+            &amount,
+            share,
+            MonitorLevel::Normal,
+            false,
+            theme,
+        ))
+        .child(facts.when(!speeds.is_empty(), |d| d.child(line("transfers-column-speed", speeds))));
     if !r.rates.is_empty() {
         let series = ui::chart::Series {
             points: r.rates.iter().enumerate().map(|(i, n)| (i as i64, n.map(|n| n as f64), false)).collect(),
-            color: TextSecondary,
+            color: ChartBlue,
             dashed: false,
             rise: None,
         };
         let top = r.rates.iter().flatten().max().copied().unwrap_or(1).max(1) as f64 * 1.2;
         let end = r.rates.len() as i64 - 1;
-        let speeds = [("ui-transfers-speed-current", &r.speed), ("ui-transfers-speed-average", &r.average)]
-            .into_iter()
-            .filter(|(_, v)| !v.is_empty())
-            .map(|(key, v)| arg(key, "speed", v.clone()))
-            .collect::<Vec<_>>()
-            .join(" · ");
-        progress = progress
-            .child(speeds)
-            .child(
-                div()
-                    .debug_selector(|| "transfer-chart".into())
-                    .h(px(m.chart_height))
-                    .child(ui::chart::line(&[series], (end - 59, end), top, theme)),
-            );
+        progress = progress.child(
+            div()
+                .debug_selector(|| "transfer-chart".into())
+                .relative()
+                .h(px(m.chart_height))
+                .children(ui::chart::ticks([rate(top as u64), String::new()].iter(), Panel, theme))
+                .child(ui::chart::line(&[series], (end - 59, end), top, theme)),
+        );
     }
-    let mut body = div()
-        .flex()
-        .flex_col()
-        .gap(px(m.spacing[2]))
-        .px(px(m.spacing[3]))
-        .py(px(m.spacing[2]))
-        .text_size(px(m.caption))
-        .child(group("ui-transfers-progress", progress));
-    let mut rows = div().flex().flex_col().gap(px(m.spacing[1]));
+    let meta = r.percent.map(|n| format!("{n}%")).into_iter().chain((!r.eta.is_empty()).then(|| r.eta.clone()));
+    let meta = meta.collect::<Vec<_>>().join(" · ");
+    let progress = ui::detail_section(store, "ui-transfers-progress", t("ui-transfers-progress"), Some(meta), progress).flush();
+    let mut body = div().flex().flex_col().text_size(px(m.body)).child(progress);
+    let mut rows = div();
     let detail = h.detail.as_ref();
     for (key, v) in [
         ("ui-forward-host", r.host.clone()),
-        ("ui-transfers-remote-directory", cells::directory(&r, true).into_owned()),
-        ("ui-transfers-local-directory", cells::directory(&r, false).into_owned()),
+        ("ui-transfers-remote-directory", cells::directory(r, true).into_owned()),
+        ("ui-transfers-local-directory", cells::directory(r, false).into_owned()),
         ("ui-transfers-started", r.started.map(clock).unwrap_or_default()),
         ("ui-transfers-finish", finish.map(clock).unwrap_or_default()),
         (
@@ -138,7 +150,7 @@ pub(super) fn view(owner: &Entity<TransfersStore>, store: &Entity<Store>, cx: &A
         }
     }
     let s = store.read(cx);
-    let mut after = div().flex().items_center().gap(px(m.spacing[2]));
+    let mut after = div().flex().items_center().h(px(m.h40)).gap(px(m.spacing[2]));
     if down {
         let f = owner.clone();
         let id = r.id.clone();
@@ -163,7 +175,6 @@ pub(super) fn view(owner: &Entity<TransfersStore>, store: &Entity<Store>, cx: &A
                 .ml_auto()
                 .items_center()
                 .gap(px(m.spacing[2]))
-                .text_size(px(m.body))
                 .child(notify.clone())
                 .child(
                     ui::toggle(notify, s.settings().transfer_notice, ui::ButtonState::Normal, theme).on_change(move |on, _, _, cx| {
@@ -214,8 +225,7 @@ pub(super) fn view(owner: &Entity<TransfersStore>, store: &Entity<Store>, cx: &A
         .border_t(px(m.separator))
         .border_color(theme.color(Separator))
         .bg(theme.color(Panel))
-        .px(px(m.spacing[3]))
-        .py(px(m.spacing[2]))
+        .p(px(m.spacing[2]))
         .child(
             div()
                 .text_size(px(m.caption))
@@ -246,6 +256,7 @@ pub(super) fn view(owner: &Entity<TransfersStore>, store: &Entity<Store>, cx: &A
         .child(
             ui::scroll("transfer-detail-list", div().min_h_0().flex_1(), ui::ScrollAxis::Vertical)
                 .edge_fade(Panel, theme)
+                .bg(theme.color(Panel))
                 .child(body),
         )
         .child(footer)

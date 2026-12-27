@@ -44,6 +44,10 @@ import RokanCore
         await attempt { try await pins.setHideWhenLocked(hide: hide) }
     }
 
+    @discardableResult public func setHideDefault(_ hide: Bool) async -> Result<Void, StoreError> {
+        await attempt { try await pins.setHideDefault(hide: hide) }
+    }
+
     public func retry(_ connection: String) {
         pins.retry(connection: connection)
         refresh()

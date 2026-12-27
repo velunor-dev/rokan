@@ -11,14 +11,12 @@ use rokan_app::{
     shortcuts::{ShortcutAction as A, shortcut_label_id},
     update::UpdateButton,
 };
-pub(crate) const PAGES: [(AppPage, &str); 7] = [
+pub(crate) const PAGES: [(AppPage, &str); 5] = [
     (AppPage::Overview, "ui-nav-overview"),
     (AppPage::Terminal, "ui-nav-terminal"),
-    (AppPage::Transfers, "ui-nav-transfers"),
     (AppPage::Containers, "ui-nav-containers"),
     (AppPage::Manage, "ui-nav-manage"),
     (AppPage::Forwards, "ui-nav-forwards"),
-    (AppPage::Ai, "ui-nav-ai"),
 ];
 pub struct TopBar {
     owner: WeakEntity<Shell>,
@@ -26,6 +24,8 @@ pub struct TopBar {
     update: Option<UpdateButton>,
     pub(crate) field: AnyView,
     activity: AnyView,
+    pub(crate) transfers_shot: bool,
+    page: AppPage,
     widths: ui::Widths<{ PAGES.len() + 3 }>,
 }
 pub(crate) fn prepare(page: ShotPage, shell: Entity<Shell>, w: &mut Window, cx: &mut App) {
@@ -68,6 +68,8 @@ impl TopBar {
             update: None,
             field: crate::global_search::field(store.clone(), w, cx),
             activity: crate::overview::activity::popover(store, cx),
+            transfers_shot: false,
+            page: AppPage::Overview,
             widths: ui::Widths::default(),
         }
     }
@@ -93,7 +95,10 @@ impl Render for TopBar {
         if update.is_some() || !opening.shown() {
             self.update = update;
         }
-        let selected = PAGES.iter().position(|(page, _)| *page == owner.read(cx).page()).unwrap_or(PAGES.len());
+        let page = owner.read(cx).page();
+        // Popovers belong to the page they were opened on, and a shortcut can leave it without a press outside them.
+        let turned = std::mem::replace(&mut self.page, page) != page;
+        let selected = PAGES.iter().position(|(p, _)| *p == page).unwrap_or(PAGES.len());
         let owner = owner.read(cx);
         let store = &owner.store;
         let tooltip = owner.tooltip;
@@ -107,7 +112,6 @@ impl Render for TopBar {
             .map(|(page, title)| {
                 let (count, key) = match page {
                     AppPage::Terminal => (s.sessions().tabs.len() as u32, None),
-                    AppPage::Transfers => (s.features.transfers.read(cx).header.running, Some("ui-transfers-running-count")),
                     AppPage::Forwards => (s.features.forwards.read(cx).snapshot.running, Some("ui-forwards-running-count")),
                     _ => (0, None),
                 };
@@ -148,7 +152,7 @@ impl Render for TopBar {
             None => 0.,
         };
         let error = dock.and_then(|d| d.read(cx).error.as_ref());
-        let right_width = m.h32 * 7. + m.spacing[0] * 7. + m.separator + captions + margin + if error.is_some() { m.icon_small + m.spacing[0] } else { 0. };
+        let right_width = m.h32 * 9. + m.spacing[0] * 9. + m.separator + captions + margin + if error.is_some() { m.icon_small + m.spacing[0] } else { 0. };
         let budget = (width - right_width - m.search_max_width * 0.4 - 3. * margin).max(0.);
         let gap = m.spacing[0];
         let tabs: [f32; PAGES.len()] = std::array::from_fn(|i| widths[i] + 2. * margin);
@@ -190,6 +194,7 @@ impl Render for TopBar {
                 .when(active, |e| ui::raised(e, theme, false, true).debug_selector(|| "nav-more-selected".into()));
             menu.action(("nav-overflow", visible), trigger, theme)
         });
+        let ai = core.clone();
         let nav = ui::nav_tabs("nav", choices, selected, theme, move |i, _, _| core.navigate(PAGES[*i].0)).sliding(true);
         let nav = match more {
             Some(more) => nav.trailing(m.h32, PAGES.len() - visible, more),
@@ -280,6 +285,31 @@ impl Render for TopBar {
                     .build(theme),
             );
         }
+        let running = s.features.transfers.read(cx).header.running;
+        let transfers = icon("nav-transfers", t("ui-nav-transfers"), Glyph::ArrowsDownUp)
+            .selected(page == AppPage::Transfers)
+            .build(theme)
+            .when(running > 0, |b| b.aria_value(label_count("ui-transfers-running-count".into(), running)));
+        let badge = (running > 0).then(|| ui::nav_badge(running.to_string(), page == AppPage::Transfers, theme));
+        let mut list = base::Popover::new("transfers")
+            .trigger_with(move |open, _, _| div().relative().child(transfers.aria_expanded(open)).children(badge).into_any_element())
+            .content({
+                let (store, size) = (store.clone(), ui::popover_size(theme));
+                move |_, w, cx| {
+                    let p = ui::motion::popover(&"transfers-popover".into(), true, motion, w, cx);
+                    div().w(px(size.0)).h(px(size.1)).child(crate::transfers::popover(&store, &p, cx.entity(), cx))
+                }
+            });
+        if self.transfers_shot {
+            list = list.open(true)
+        } else if turned {
+            list = list.open(false)
+        }
+        let ai = icon("nav-ai", t("ui-nav-ai"), Glyph::Sparkle)
+            .help(t("ui-ai-open"))
+            .selected(page == AppPage::Ai)
+            .on_click(move |_, _, _| ai.navigate(AppPage::Ai))
+            .build(theme);
         let unread = s.activity().unread_alerts;
         let bell = icon("notifications", t("ui-notifications"), Glyph::Bell)
             .animate_icon()
@@ -287,18 +317,21 @@ impl Render for TopBar {
             .build(theme)
             .when(unread > 0, |b| b.aria_value(label_count("ui-notifications-unread".into(), unread)));
         let activity = self.activity.clone();
-        let (aw, ah) = (m.sheet_width * 0.6, m.bottom_height * 1.5);
+        let (aw, ah) = ui::popover_size(theme);
         let tip = hint(A::Settings);
         let gear = icon("nav-settings", t("ui-nav-settings"), Glyph::Gear)
             .animate_icon()
             .help(tip.clone())
-            .selected(selected == PAGES.len())
+            .selected(page == AppPage::Settings)
             .on_click(|_, w, cx| w.dispatch_action(Box::new(shortcuts::Settings), cx))
             .build(theme);
         right = right
             .child(div().h(px(m.icon)).w(px(m.separator)).bg(theme.color(Separator)))
+            .child(list)
+            .child(ai)
             .child(
                 base::Popover::new("activity")
+                    .when(turned, |e| e.open(false))
                     .trigger_with(move |open, _, _| bell.aria_expanded(open).into_any_element())
                     .content(move |_, _, _| div().w(px(aw)).h(px(ah)).child(activity)),
             )

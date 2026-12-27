@@ -470,7 +470,7 @@ extension TerminalViewTests.Scene {
         s.feed((0..<80).map { "line \($0)\r\n" }.joined())
         let offset = { s.frame()?.display_offset }
         let scroll = { (units: CGScrollEventUnit, amount: Int32) in
-            let event = NSEvent(cgEvent: CGEvent(scrollWheelEvent2Source: nil, units: units, wheelCount: 1, wheel1: amount, wheel2: 0, wheel3: 0)!)!
+            let event = NSEvent(cgEvent: CGEvent(scrollWheelEvent2Source: CGEventSource(stateID: .privateState), units: units, wheelCount: 1, wheel1: amount, wheel2: 0, wheel3: 0)!)!
             s.view.scrollWheel(with: event)
         }
         let step = Int32((s.view.font.cellHeight * 0.6).rounded())

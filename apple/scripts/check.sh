@@ -130,7 +130,22 @@ code_guard 'Text\(.*"ui-(search-empty|monitor-off)"' "show an empty search with 
 code_guard 'catch let AppError\.Failed' "show error.message, which covers every kind of error" \
   '+} catch let AppError.Failed(message) {' '-} catch let AppError.AlternativeConfirm(message) {'
 }
+focus_ring='focusRing\((true|false)|focusRingType = \.(default|exterior)|drawFocusRingMask|strokeBorder\([^,]*\.statusInfo|nsColor\(\.statusInfo\)\.setStroke'
+focus_ring_files='^RokanKit/Sources/RokanViews/(Components/(Texture|ComponentsGallery)|Controls/(TextInput|Splitter)|Lock/LockView|Overview/HostCells|Sidebar/SidebarTable|Terminal/SearchBar)\.swift:'
+hosting='NSHosting(View|Controller)(<[A-Za-z]+>)?(\(| *\{)'
+hosting_files='^(Rokan/Probe(Shots)?|RokanKit/Sources/RokanViews/(Components/(Toast|Tooltip)|Files/FileTable|Forwards/ForwardCells|Overview/HostTable|Sidebar/Sidebar(Cells|Table)|Tray/TrayHostingView))\.swift:|focusRings\(\)'
+focus_ring_guard() {
+allowed=$focus_ring_files code_guard "$focus_ring" "draw focus rings with focusRing, or in AppKit after asking showsFocusRing, and mark a default button by its kind" \
+  '+.focusRing(true, theme: theme, radius: radius)' '-.focusRing(focused, theme: theme, radius: radius)' \
+  '+override func drawFocusRingMask() {' '+shape.strokeBorder(theme.color(.statusInfo), lineWidth: line)' \
+  '+theme.nsColor(.statusInfo).setStroke()' '-theme.nsColor(.statusInfo).setFill()' \
+  '-RokanKit/Sources/RokanViews/Controls/Splitter.swift:1: override func drawFocusRingMask() {' &&
+allowed=$hosting_files code_guard "$hosting" "give a hosting view focusRings, or the system draws its focus ring after a click" \
+  '+let host = NSHostingView(rootView: content)' '-let host = NSHostingView(rootView: content.focusRings())' \
+  '+NSWindow(contentViewController: NSHostingController(rootView: $0))' '+final class Host: NSHostingView<AnyView> {'
+}
 timed shared-format shared_format_guard || failed shared-format
+timed focus-ring focus_ring_guard || failed focus-ring
 clipboard_write='\.(clearContents|prepareForNewContents|declareTypes|writeObjects)\('
 clipboard_write_code() { code_only | grep -E "$clipboard_write"; }
 clipboard_writes() {

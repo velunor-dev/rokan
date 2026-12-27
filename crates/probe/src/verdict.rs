@@ -4,10 +4,11 @@
 //! the target. A connection that was reset at once had been made. A refusal
 //! reported by connect itself leaves no error on the socket, only no peer.
 use crate::trace::Answer;
-use std::io::{self, ErrorKind};
-use std::net::{IpAddr, TcpStream};
+use std::io::ErrorKind;
+use std::net::IpAddr;
 
-pub fn error(stream: &TcpStream) -> io::Result<Option<ErrorKind>> {
+#[cfg(unix)]
+pub fn error(stream: &std::net::TcpStream) -> std::io::Result<Option<ErrorKind>> {
     let error = stream.take_error()?.map(|e| e.kind());
     Ok(error.or_else(|| stream.peer_addr().is_err().then_some(ErrorKind::ConnectionRefused)))
 }

@@ -54,6 +54,9 @@ struct MenuBarSection: View {
                     toggle("hide-when-locked", titleID: "ui-pin-hide-when-locked", on: pins.snapshot.hideWhenLocked) { on in
                         write("hide-when-locked", pending: on) { await pins.setHideWhenLocked(on) }
                     }
+                    toggle("hide-default", titleID: "ui-pin-hide-default", on: pins.snapshot.hideDefault) { on in
+                        write("hide-default", pending: on) { await pins.setHideDefault(on) }
+                    }
                 }
             }
             .task(id: CatalogInput(revision: hosts.snapshot.revision, pins: pins.snapshot)) { await loadCandidates() }

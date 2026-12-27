@@ -1754,6 +1754,10 @@ impl Backend for RealBackend {
         self.edit_each(vec![id], move |draft| draft.tags = tags.clone())
     }
 
+    fn enable_shell_integration(&self, id: Uuid) -> BoxFuture<'_, BResult<()>> {
+        self.edit_each(vec![id], |draft| draft.options.shell_integration = true)
+    }
+
     fn move_connections(&self, ids: Vec<Uuid>, group: Option<Uuid>) -> BoxFuture<'_, BResult<()>> {
         self.edit_each(ids, move |draft| draft.group = group)
     }
@@ -2943,7 +2947,7 @@ mod tests {
             init: true,
             root: rokan_core::ssh::RootAccess::Root,
             others: 0,
-            version: sum.map(|_| "0.1.0".into()),
+            version: sum.map(|_| rokan_core::collect::AGENT_VERSION.into()),
             target: Some(AgentTarget {
                 system: AgentSystem::Linux,
                 arch: AgentArch::X86_64,

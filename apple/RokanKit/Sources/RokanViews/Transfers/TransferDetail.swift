@@ -22,7 +22,8 @@ import SwiftUI
     let id: String
     var name: String
     var direction: TransferDirection
-    var percent: UInt32?
+    var progress: String
+    var fraction: Double?
     var amount: String
     var chart: Chart?
     var speeds: String
@@ -46,16 +47,18 @@ import SwiftUI
         id = row.id
         name = row.name
         direction = row.direction
-        percent = row.percent
-        amount = row.size.isEmpty ? row.transferred : "\(row.transferred) / \(row.size)"
+        progress = [row.percent.map { "\($0)%" } ?? "", row.eta].filter { !$0.isEmpty }.joined(separator: " · ")
+        fraction = row.state == .done ? nil : row.percent.map { Double(min($0, 100)) / 100 }
+        amount = transferAmount(moved: row.moved, total: row.total)
         chart = row.rates.isEmpty
-            ? nil : Chart.recent(above: [Chart.Series(values: row.rates.map { $0.map { Double($0) } }, color: .textSecondary, dashed: false)])
+            ? nil : Chart.recent(above: [Chart.Series(values: row.rates.map { $0.map { Double($0) } }, color: .chartBlue, dashed: false)])
         speeds = [
             row.speed.isEmpty ? "" : L("ui-transfers-speed-current", ["speed": row.speed]),
             row.average.isEmpty ? "" : L("ui-transfers-speed-average", ["speed": row.average]),
         ].filter { !$0.isEmpty }.joined(separator: " · ")
         lines = [
-            Line(id: "status", value: row.status, color: row.statusColor, mono: false),
+            Line(id: "status", title: row.state == .failed ? nil : L("ui-transfers-status"),
+                 value: row.doneAt.isEmpty ? row.status : L("ui-transfers-scope-done") + " · " + row.doneAt, color: row.statusColor, mono: false),
             Line(id: "note", value: row.note, color: .textTertiary, mono: false),
             Line(id: "host", title: L("ui-forward-host"), value: row.host, color: .text, mono: false),
             Line(id: "remote", title: L("ui-transfers-remote-directory"), value: remote, color: .text, mono: true),
@@ -96,9 +99,9 @@ struct TransferDetailPanel: View {
     @Environment(WindowState.self) private var window
     @Environment(\.revealer) private var revealer
     @Environment(\.pasteboard) private var pasteboard
-    @Environment(\.displayScale) private var displayScale
     @Environment(\.dockControls) private var dockControls
 
+    private static let outcome = ["status", "note"]
     private static let policies: [ConflictPolicy] = [.ask, .overwrite, .skip]
 
     private static func name(_ policy: ConflictPolicy) -> String {
@@ -152,49 +155,25 @@ struct TransferDetailPanel: View {
                 dockControls
             }
             ScrollView(.vertical) {
-                VStack(alignment: .leading, spacing: theme.spacing(2)) {
-                    DetailGroup(title: L("ui-transfers-progress")) {
-                        HStack(alignment: .firstTextBaseline, spacing: theme.spacing(2)) {
-                            if let percent = model.percent {
-                                Text("\(percent)%")
-                                    .font(.system(size: CGFloat(theme.metrics.title), design: .monospaced))
-                                    .foregroundStyle(theme.color(.textEmphasis))
-                                    .accessibilityIdentifier("transfer-detail-percent")
-                            }
-                            Spacer(minLength: 0)
-                            Text(model.amount)
-                                .font(Font(theme.font(.mono)))
-                                .foregroundStyle(theme.color(.textSecondary))
-                                .lineLimit(1)
-                                .accessibilityIdentifier("transfer-detail-amount")
-                        }
-                        if let percent = model.percent {
-                            Bar(fraction: Double(min(percent, 100)) / 100, color: .buttonPrimary, height: CGFloat(theme.metrics.progressHeight))
-                        }
-                        ForEach(model.lines.filter { $0.title == nil }, id: \.id) { line in
-                            Text(line.value)
-                                .font(Font(theme.font(.body)))
-                                .foregroundStyle(theme.color(line.color))
-                                .fixedSize(horizontal: false, vertical: true)
-                                .textSelection(.enabled)
-                                .accessibilityIdentifier("transfer-detail-\(line.id)")
+                VStack(alignment: .leading, spacing: 0) {
+                    DetailGroup(title: L("ui-transfers-progress"), meta: model.progress) {
+                        LiveMonitor.usage(
+                            theme, L("ui-transfers-transferred"), .init(text: model.amount, level: .normal, fraction: model.fraction),
+                            identifier: "transfer-detail-amount"
+                        )
+                        ForEach(model.lines.filter { Self.outcome.contains($0.id) }, id: \.id) { line($0) }
+                        if !model.speeds.isEmpty {
+                            KeyValueLine(title: L("transfers-column-speed"), value: model.speeds, identifier: "transfer-detail-speeds")
                         }
                         if let chart = model.chart {
-                            Text(model.speeds).font(Font(theme.font(.small))).foregroundStyle(theme.color(.textTertiary))
-                                .frame(maxWidth: .infinity, alignment: .trailing)
-                            ChartBox(chart: chart, label: L("ui-transfers-speed-history"), value: model.speeds, identifier: "transfer-detail-speed")
-                                .frame(maxWidth: .infinity)
-                                .frame(height: CGFloat(theme.metrics.chartHeight))
-                        }
-                    }
-                    separator
-                    DetailGroup(title: L("ui-transfers-detail")) {
-                        ForEach(model.lines.filter { $0.title != nil }, id: \.id) { line in
-                            KeyValueLine(
-                                title: line.title ?? "", value: line.value, mono: line.mono, color: line.color,
-                                identifier: "transfer-detail-\(line.id)"
+                            AreaChart(
+                                chart: chart, height: CGFloat(theme.metrics.chartHeight), label: L("ui-transfers-speed-history"),
+                                value: model.speeds, identifier: "transfer-detail-speed", axis: [rate(bytesPerSecond: UInt64(chart.top))]
                             )
                         }
+                    }
+                    DetailGroup(title: L("ui-transfers-detail")) {
+                        ForEach(model.lines.filter { !Self.outcome.contains($0.id) }, id: \.id) { self.line($0) }
                     }
                     if !model.skipped.isEmpty {
                         list(titleID: "ui-transfers-skipped", identifier: "transfer-detail-skipped") {
@@ -218,10 +197,8 @@ struct TransferDetailPanel: View {
                             }
                             }
                     }
-                    separator
                     after(model, actions: actions)
                     if !model.peers.isEmpty {
-                        separator
                         DetailGroup(title: L("ui-transfers-same-host"), meta: String(model.peers.count)) {
                             ForEach(model.peers, id: \.id) { peer in
                                 HStack(spacing: theme.spacing(2)) {
@@ -235,6 +212,7 @@ struct TransferDetailPanel: View {
                                         .truncationMode(.middle)
                                 }
                                 .lineLimit(1)
+                                .padding(.horizontal, theme.spacing(2))
                                 .frame(height: CGFloat(theme.metrics.h28))
                                 .accessibilityElement(children: .combine)
                                 .accessibilityIdentifier("transfer-detail-peer-\(peer.id)")
@@ -244,17 +222,32 @@ struct TransferDetailPanel: View {
                         .accessibilityIdentifier("transfer-detail-peers")
                     }
                 }
-                .padding(.horizontal, theme.spacing(3))
-                .padding(.vertical, theme.spacing(2))
                 .overlayScrollers(fade: .panel)
             }
-            separator
+            .background(theme.color(.panel))
             conflict
-                .padding(.horizontal, theme.spacing(3))
-                .padding(.vertical, theme.spacing(2))
+                .padding(theme.spacing(2))
+                .background(theme.color(.panel))
+                .overlay(alignment: .top) { theme.color(.separator).frame(height: CGFloat(theme.metrics.separator)) }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("transfer-detail")
+    }
+
+    @ViewBuilder private func line(_ line: TransferDetailModel.Line) -> some View {
+        if let title = line.title {
+            KeyValueLine(title: title, value: line.value, mono: line.mono, color: line.color, identifier: "transfer-detail-\(line.id)")
+        } else {
+            Text(line.value)
+                .font(Font(settings.theme.font(.body)))
+                .foregroundStyle(settings.theme.color(line.color))
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, settings.theme.spacing(2))
+                .padding(.vertical, settings.theme.spacing(0))
+                .accessibilityIdentifier("transfer-detail-\(line.id)")
+        }
     }
 
     private func after(_ model: TransferDetailModel, actions: TransferActions) -> some View {
@@ -277,15 +270,13 @@ struct TransferDetailPanel: View {
                 .labelsHidden()
                 .accessibilityIdentifier("transfer-detail-notify")
             }
+            .font(Font(theme.font(.body)))
+            .foregroundStyle(theme.color(.text))
+            .padding(.horizontal, theme.spacing(2))
+            .frame(height: CGFloat(theme.metrics.h40))
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("transfer-detail-after")
-    }
-
-    private var separator: some View {
-        Rectangle()
-            .fill(settings.theme.color(.separator))
-            .frame(height: CGFloat(settings.theme.metrics.separator) / displayScale)
     }
 
     private var conflict: some View {
@@ -318,6 +309,7 @@ struct TransferDetailPanel: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
+                .padding(.horizontal, settings.theme.spacing(2))
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(identifier)

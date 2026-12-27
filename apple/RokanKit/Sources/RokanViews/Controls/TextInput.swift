@@ -72,10 +72,11 @@ struct TextInput: View {
         let radius = CGFloat(theme.metrics.radius)
         let shape = RoundedRectangle(cornerRadius: radius)
         let invalid = error?.isEmpty == false
+        let ringed = focused && FocusVisible.shared.shown
         #if canImport(RokanMock)
-        let active = forcedState.map { $0 == .focused } ?? focused
+        let active = forcedState.map { $0 == .focused } ?? ringed
         #else
-        let active = focused
+        let active = ringed
         #endif
         let line = CGFloat(theme.metrics.separator)
         VStack(alignment: .leading, spacing: theme.spacing(1)) {

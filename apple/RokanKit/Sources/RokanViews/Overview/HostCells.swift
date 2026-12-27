@@ -747,7 +747,7 @@ final class OverviewRowView: HostRowView {
 
     override func drawSelection(in dirtyRect: NSRect) {
         if filled { super.drawSelection(in: dirtyRect) }
-        guard let theme, let table = superview as? NSTableView, window?.firstResponder === table,
+        guard let theme, let table = superview as? NSTableView, table.showsFocusRing,
             table.selectedRow == table.row(for: self) else { return }
         let width = CGFloat(theme.metrics.accentLine)
         let path = NSBezierPath(rect: bounds.insetBy(dx: width / 2, dy: width / 2))

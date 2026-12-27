@@ -14,7 +14,7 @@
 # In an EXIT trap a bare return gives the status from before the trap since Bash 4.4, so selected names its status.
 # Bash 3.2 has no associative arrays, so name lists are space-separated strings.
 rust_steps="script-tests vendor engine-isolation code-rules list-separator acknowledgments fmt workspace-clippy windows-agent-clippy workspace-tests plugin-contract app-clippy swift-clippy app-tests app-check ffi-layout build-agent cargo-deny cargo-audit"
-mac_stages="check-labels ui-literals motion-policy sf-symbols shared-format clipboard-writes generate perf-build build cross-check build-agent package-tests hosted-tests smoke"
+mac_stages="check-labels ui-literals motion-policy sf-symbols shared-format focus-ring clipboard-writes generate perf-build build cross-check build-agent package-tests hosted-tests smoke"
 desktop_steps="desktop windows-clippy"
 
 has() {

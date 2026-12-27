@@ -39,7 +39,6 @@ import SwiftUI
     }
 
     var destructive: Bool { sudo == .uninstall }
-    var cancelByDefault: Bool { isHostKey || destructive }
 
     var passwordLabel: String? {
         switch prompt.kind {
@@ -262,8 +261,7 @@ struct PromptBody: View {
             }
             Spacer()
             Button(L("ui-cancel")) { form.cancel(store) }
-                .buttonStyle(RokanButtonStyle(kind: .secondary))
-                .focusRing(form.cancelByDefault, theme: theme, radius: CGFloat(theme.metrics.radius))
+                .buttonStyle(RokanButtonStyle(kind: form.destructive ? .primary : .secondary))
                 .keyboardShortcut(form.destructive ? .defaultAction : nil)
                 .accessibilityIdentifier("prompt-cancel")
             if form.isHostKey {

@@ -1,4 +1,6 @@
 //! list-units provides live state. list-unit-files also includes installed but unloaded units.
+//! list-units --all also names units that others only refer to and that are not installed. One removed while it runs is
+//! not found either, but stays. Templates are left out: systemctl refuses to show or start one without an instance.
 //! Pass validated names after --. Never interpret an action or a unit as a command line.
 
 use std::collections::BTreeMap;
@@ -24,11 +26,19 @@ pub(super) fn systemctl(op: &Operation<'_>, scope: Scope, args: &[&str]) -> Resu
     op.command(scope, Program::Systemctl, &words, REPLY_LIMIT)
 }
 
+pub(super) fn absent(load: &str, active: &str) -> bool {
+    load == "not-found" && active == "inactive"
+}
+
 pub(super) fn list(op: &Operation<'_>, scope: Scope) -> Reply {
     let units = systemctl(op, scope, &["list-units", "--type=service", "--all", "--no-legend", "--plain", "--full"])?;
     let files = systemctl(op, scope, &["list-unit-files", "--type=service", "--no-legend", "--full"])?;
     let mut rows = BTreeMap::new();
-    for row in String::from_utf8_lossy(&units.stdout).lines().filter_map(systemd::service) {
+    for row in String::from_utf8_lossy(&units.stdout)
+        .lines()
+        .filter_map(systemd::service)
+        .filter(|row| !absent(&row.load, &row.active))
+    {
         rows.insert(
             row.unit.clone(),
             Service {
@@ -46,7 +56,7 @@ pub(super) fn list(op: &Operation<'_>, scope: Scope) -> Reply {
         let (Some(unit), Some(state)) = (fields.next(), fields.next()) else {
             continue;
         };
-        if validate(unit).is_err() || state == "alias" {
+        if validate(unit).is_err() || state == "alias" || systemd::template(unit) {
             continue;
         }
         rows.entry(unit.to_owned())
@@ -110,7 +120,7 @@ pub(super) fn detail(op: &Operation<'_>, scope: Scope, unit: &str) -> Reply {
             .find(|(key, _)| *key == name)
             .map_or("", |(_, value)| value)
     };
-    if field("LoadState") == "not-found" {
+    if absent(field("LoadState"), field("ActiveState")) {
         return Err(ManageError::NotFound);
     }
     let service = Service {

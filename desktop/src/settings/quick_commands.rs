@@ -236,7 +236,7 @@ impl SettingsView {
                     )
                     .child(t("ui-quick-command"))
                     .child(
-                        ui::input_surface(theme, invalid, e.command.focus_handle(cx).is_focused(w))
+                        ui::input_surface(theme, invalid, e.command.focus_handle(cx).is_focused(w) && ui::keyboard_focus())
                             .h(px(m.h32 * 2. + 2. * m.spacing[1]))
                             .p(px(m.spacing[1]))
                             .font_family(theme.terminal_family.clone())

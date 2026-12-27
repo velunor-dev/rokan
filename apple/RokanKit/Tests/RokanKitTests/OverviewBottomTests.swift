@@ -40,4 +40,25 @@ import Testing
         #expect(TransfersColumn.end(row(.done, finished: at)) == "84 MB · 13:12")
         #expect(TransfersColumn.end(row(.failed, finished: at)) == "Paused")
     }
+
+    @Test func aButtonHeldWhileTheRowsMoveUpActsOnNone() async throws {
+        let s = try await StoreScene.make()
+        defer { s.close() }
+        let transfers = s.stores.transfers
+        let place = try await s.fixture.opened(s.stores, host: Fixture.Showcase.hosts[0])
+        let files = try ["notes.txt", "backup.tar.gz"].map { try s.fixture.fileID(s.stores.files, named: $0) }
+        #expect(await transfers.download(at: place, rows: files, to: FileManager.default.temporaryDirectory.path).message == nil)
+        s.show(TransfersColumn { _ in }.environment(transfers))
+        let ids = transfers.pages(nil).prefix(2).map(\.id)
+        try await s.until { ids.count == 2 && ids.allSatisfy { s.element("popover-transfer-pause-\($0)") != nil } }
+        let place0 = AX.frame(try #require(s.element("popover-transfer-pause-\(ids[0])")))
+        let point = s.frame.convertPoint(fromScreen: NSPoint(x: place0.midX, y: place0.midY))
+        try s.mouse(.leftMouseDown, at: point)
+        transfers.remove(ids[0])
+        try await s.until { s.element("popover-transfer-pause-\(ids[1])").map(AX.frame) == place0 }
+        try s.mouse(.leftMouseUp, at: point)
+        #expect(transfers.row(ids[1])?.state != .paused)
+        try s.click(at: point)
+        try await s.until { transfers.row(ids[1])?.state == .paused }
+    }
 }

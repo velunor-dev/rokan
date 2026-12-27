@@ -33,6 +33,19 @@ pub(super) fn perform(owner: &Entity<TransfersStore>, id: &str, a: TransferActio
         CopyRemotePath => ui::clipboard::copy(m.remote_path(id), cx),
     }
 }
+pub(super) fn buttons(owner: &Entity<TransfersStore>, r: &TransferRow, theme: &Theme) -> impl Iterator<Item = impl IntoElement> {
+    r.actions.iter().filter(|a| **a != CopyRemotePath).map(move |&a| {
+        let (key, g) = label(a);
+        let owner = owner.clone();
+        let id = r.id.clone();
+        ui::icon_button(t(key), g, ui::IconButtonSize::Inline)
+            .on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                perform(&owner, &id, a, cx)
+            })
+            .build(theme)
+    })
+}
 pub(super) fn menu(owner: &Entity<TransfersStore>, r: &TransferRow) -> Vec<ui::MenuItem> {
     r.actions
         .iter()

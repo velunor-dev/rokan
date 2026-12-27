@@ -32,11 +32,11 @@ use super::list::{Far, Kind, Pair, Verdict, button, delete, end, plain, plain_fo
 use super::poll::{FRESH, Reading, Seen};
 use super::{
     HostForwardAction, HostForwardBanner, HostForwardButton, HostForwardKey, HostForwardSection, Inner, Purpose, Stage, State, TopologyEnds, TunnelDot,
-    TunnelTarget, Tunnels,
+    TunnelTarget, Tunnels, ready,
 };
 use crate::i18n::{self, Arg, Text};
 use crate::latency::{LatencyTone, LatencyValue, canonical};
-use crate::route::{Reason, RouteEntry, ready};
+use crate::route::{Reason, RouteEntry};
 use crate::settings::OverviewMode;
 use rokan_core::collect::manage::{Forward, RuleProtocol};
 use rokan_core::collect::tunnel::{Protocol, PublicKey, Side, Transport, TunnelRule};

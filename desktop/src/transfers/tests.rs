@@ -14,13 +14,13 @@ fn fixture(cx: &mut TestAppContext) -> (Entity<Store>, &mut VisualTestContext) {
 #[gpui_kit::test]
 fn transfers_page_groups_and_collapse(cx: &mut TestAppContext) {
     let (store, cx) = fixture(cx);
+    let top = cx.debug_bounds("dock-Leading").unwrap().top();
     cx.update(|w, cx| {
         let m = &store.read(cx).theme().metrics;
         let pause = w.find(gpui_kit::SharedString::from(t("ui-transfers-pause-all"))).bounds();
         assert_eq!(pause.size.height, px(m.h32));
-        let toggle = w.find(("dock-menu", Dock::Leading as usize)).bounds();
         let first = w.find(("tr-scope", 0usize)).bounds();
-        assert_eq!(first.top() - toggle.center().y, px(m.h32 / 2. + m.spacing[2] + m.spacing[3] + m.h28));
+        assert_eq!(first.top() - top, px(m.spacing[1] + m.h32 + m.spacing[3] + m.h28));
         let last = w.find(("tr-scope", 5usize)).bounds();
         let next = w.find("ui-transfers-download").bounds();
         assert_eq!(next.top() - last.bottom(), px(m.h28 + m.spacing[3]));
@@ -199,10 +199,12 @@ fn overview_bottom_and_sidebar_footer(cx: &mut TestAppContext) {
     let (store, shell, cx) = live(cx);
     let column = cx.debug_bounds("overview-transfers").unwrap();
     let progress = cx.debug_bounds("overview-progress-0").unwrap();
+    let mut first = String::new();
     let owner = store.read_with(cx, |s, _| s.features.transfers.clone());
     owner.read_with(cx, |owner, _| {
         owner
             .row(None, 0, |r| {
+                first = r.id.clone();
                 let percent = r.percent.unwrap();
                 assert!(!r.speed.is_empty());
                 assert_eq!(panel::overview_meta(r), format!("{percent}% · {}", r.speed));
@@ -218,7 +220,7 @@ fn overview_bottom_and_sidebar_footer(cx: &mut TestAppContext) {
             .unwrap();
     });
     cx.update(|w, _| {
-        let first = w.find(("overview-transfer", 0usize)).bounds();
+        let first = w.find(gpui_kit::SharedString::from(format!("overview-transfer-{first}"))).bounds();
         assert_eq!(first.size.height, px(28.));
         assert_eq!(progress.size.height, first.size.height);
         let pause = w.find(gpui_kit::SharedString::from(t("ui-transfers-pause-all"))).bounds();
@@ -240,9 +242,107 @@ fn overview_bottom_and_sidebar_footer(cx: &mut TestAppContext) {
     shutdown(&store, cx)
 }
 #[gpui_kit::test]
+fn the_top_bar_lists_the_transfers(cx: &mut TestAppContext) {
+    let (store, shell, cx) = live(cx);
+    cx.simulate_accessibility_activation();
+    draw(cx);
+    let owner = store.read_with(cx, |s, _| s.features.transfers.clone());
+    let row = owner.read_with(cx, |s, _| s.row(None, 1, Clone::clone).unwrap());
+    let line = gpui_kit::SharedString::from(format!("popover-transfer-{}", row.id));
+    let name = t("ui-nav-transfers");
+    cx.update(|w, _| {
+        let icon = ui::aria(w, &name);
+        assert_eq!(icon["value"].as_str(), Some(label_count("ui-transfers-running-count".into(), 2).as_str()));
+        assert_eq!(icon["selected"].as_bool(), Some(false));
+    });
+    let open = |cx: &mut VisualTestContext| {
+        assert!(cx.debug_bounds("transfers-popover").is_none());
+        cx.update(|w, cx| w.click("nav-transfers", cx));
+        crate::shot::finish_frames(cx);
+        assert!(cx.debug_bounds("transfers-popover").is_some());
+    };
+    open(cx);
+    let pause = cx.update(|w, _| {
+        let line = w.find(line.clone()).bounds();
+        let found = w.find_all_by_label(&t("ui-transfers-action-pause"));
+        found.iter().map(|e| e.bounds()).find(|b| line.contains(&b.center())).unwrap().center()
+    });
+    cx.simulate_click(pause, gpui_kit::Modifiers::none());
+    wait_until(cx, |cx| {
+        owner.read_with(cx, |s, _| s.model.row(row.id.clone()).unwrap().state == TransferState::Paused)
+    });
+    crate::shot::finish_frames(cx);
+    assert!(cx.debug_bounds("transfers-popover").is_some());
+    assert_eq!(shell.read_with(cx, |s, _| s.page()), AppPage::Overview);
+    let shown = |cx: &mut VisualTestContext| {
+        wait_until(cx, |cx| shell.read_with(cx, |s, _| s.page() == AppPage::Transfers));
+        crate::shot::finish_frames(cx);
+        assert!(cx.debug_bounds("transfers-popover").is_none());
+        cx.update(|w, _| assert_eq!(ui::aria(w, &name)["selected"].as_bool(), Some(true)));
+    };
+    owner.read_with(cx, |s, _| {
+        s.model.toggle(TransferGroup::Paused);
+        s.model.set_filter(TransferFilter {
+            query: "hidden".into(),
+            ..Default::default()
+        });
+    });
+    wait_until(cx, |cx| owner.read_with(cx, |s, _| s.header.filter.query == "hidden"));
+    shell.update_in(cx, |s, w, cx| s.show(Some(AppPage::Transfers), w, cx));
+    crate::shot::finish_frames(cx);
+    shell.update_in(cx, |s, w, cx| s.show(Some(AppPage::Overview), w, cx));
+    crate::shot::finish_frames(cx);
+    open(cx);
+    cx.update(|w, cx| w.click(line.clone(), cx));
+    shown(cx);
+    owner.read_with(cx, |s, _| {
+        assert_eq!(s.header.selected.as_ref(), Some(&row.id));
+        assert!(s.header.page.selected_index.is_some() && s.header.collapsed.is_empty());
+    });
+    let search = cx.update(|w, _| w.find_by_label(&t("ui-transfers-filter")).bounds().center());
+    cx.simulate_click(search, Default::default());
+    cx.simulate_input("x");
+    assert_eq!(owner.read_with(cx, |s, _| s.header.filter.query.clone()), "x");
+    shell.update_in(cx, |s, w, cx| s.show(Some(AppPage::Overview), w, cx));
+    crate::shot::finish_frames(cx);
+    open(cx);
+    cx.update(|w, cx| w.click("transfers-view-all", cx));
+    shown(cx);
+    shutdown(&store, cx)
+}
+#[gpui_kit::test]
+fn a_button_held_while_the_rows_move_up_acts_on_none(cx: &mut TestAppContext) {
+    let (store, _, cx) = live(cx);
+    let owner = store.read_with(cx, |s, _| s.features.transfers.clone());
+    let row = |cx: &mut VisualTestContext, i| owner.read_with(cx, |s, _| s.row(None, i, |r| r.id.clone()).unwrap());
+    let (held, next) = (row(cx, 0), row(cx, 1));
+    cx.update(|w, cx| w.click("nav-transfers", cx));
+    crate::shot::finish_frames(cx);
+    let list = cx.debug_bounds("transfers-popover").unwrap();
+    let pause = cx.update(|w, _| {
+        let found = w.find_all_by_label(&t("ui-transfers-action-pause"));
+        found.iter().map(|e| e.bounds().center()).find(|at| list.contains(at)).unwrap()
+    });
+    cx.simulate_mouse_down(pause, gpui_kit::MouseButton::Left, Default::default());
+    owner.read_with(cx, |s, _| s.model.remove(held));
+    wait_until(cx, |cx| owner.read_with(cx, |s, _| s.row(None, 0, |r| r.id == next).unwrap()));
+    draw(cx);
+    cx.simulate_mouse_up(pause, gpui_kit::MouseButton::Left, Default::default());
+    cx.run_until_parked();
+    assert_eq!(owner.read_with(cx, |s, _| s.model.row(next.clone()).unwrap().state), TransferState::Running);
+    cx.simulate_click(pause, Default::default());
+    wait_until(cx, |cx| {
+        owner.read_with(cx, |s, _| s.model.row(next.clone()).unwrap().state == TransferState::Paused)
+    });
+    shutdown(&store, cx)
+}
+#[gpui_kit::test]
 fn overview_empty_queue_keeps_its_column(cx: &mut TestAppContext) {
     let (store, _, cx) = crate::shell::tests::open(cx, rokan_app::backend::mock::MockScenario::Overview);
     assert!(cx.debug_bounds("overview-transfers-empty").is_some());
+    cx.update(|w, cx| w.click("nav-transfers", cx));
+    draw(cx);
+    assert!(cx.debug_bounds("transfers-popover-empty").is_some());
     shutdown(&store, cx)
 }
 fn conflict_fixture(cx: &mut TestAppContext, waiting: u32) -> (Entity<Store>, Entity<TransfersStore>, TransferConflict, &mut VisualTestContext) {

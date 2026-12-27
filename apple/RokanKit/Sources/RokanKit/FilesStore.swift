@@ -157,6 +157,14 @@ import RokanCore
         await attempt { try await files.setFollow(on: on) }
     }
 
+    public func followPrompt(session: String) -> Result<FollowPrompt, StoreError> {
+        attempt { try files.followPrompt(session: session) }
+    }
+
+    public func enableFollow(_ connection: String) async -> Result<Void, StoreError> {
+        await attempt { try await files.enableFollow(connection: connection) }
+    }
+
     @discardableResult public func setShowHidden(_ on: Bool) async -> Result<Void, StoreError> {
         await attempt { try await files.setShowHidden(on: on) }
     }

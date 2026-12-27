@@ -1,13 +1,15 @@
-use super::{ManageReply, Operation, Reply};
+//! `follow` gets each report encoded, and nothing when it only has to look whether the client is still there.
+
+use rokan_collect::manage::{ManageError, ManageReply};
 use rokan_collect::route::{RouteRequest, RouteUpdate};
 
-pub(super) fn run(op: &mut Operation<'_>, request: &RouteRequest) -> Reply {
+pub(crate) fn run(request: &RouteRequest, mut follow: impl FnMut(Option<&[u8]>) -> Result<(), ManageError>) -> Result<Vec<u8>, ManageError> {
     let frame = |data| ManageReply::Data { data, truncated: false }.encode();
     let mut result = Ok(());
     let outcome = rokan_probe::run(request, &mut |report| {
         result = match report {
-            None => op.check(),
-            Some(report) => frame(RouteUpdate::Report(report.clone())).and_then(|bytes| op.chunk(&bytes)),
+            None => follow(None),
+            Some(report) => frame(RouteUpdate::Report(report.clone())).and_then(|bytes| follow(Some(&bytes))),
         };
         result.is_ok()
     });
@@ -18,7 +20,7 @@ pub(super) fn run(op: &mut Operation<'_>, request: &RouteRequest) -> Reply {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use crate::serve::tests::{ROUTE, ask, client, setup};
     use rokan_collect::Head;

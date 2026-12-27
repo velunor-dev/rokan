@@ -166,8 +166,8 @@ import Testing
 
         store.selection = running.id
         let moving = TransferDetailModel(row: running, detail: store.detail, peers: store.snapshot.peers, now: Date())
-        #expect(moving.percent == 68)
-        #expect(moving.amount == "\(running.transferred) / \(running.size)")
+        #expect(moving.fraction == 0.68)
+        #expect(moving.amount == "68 / 100 B")
         #expect(!moving.lines.contains { $0.id == "files" })
     }
 
@@ -204,8 +204,8 @@ import Testing
         let moving = row("a", .running, started: at, rate: 2, rates: rates, average: "2 B/s")
         let peers = [row("b", .queued), row("c", .done, finished: at + 60), row("d", .failed)]
         let model = TransferDetailModel(row: moving, detail: nil, peers: peers, now: Date(timeIntervalSince1970: TimeInterval(at + 60)))
-        #expect(model.percent == 68)
-        #expect(model.amount == "680 B / 1 KB")
+        #expect(model.progress == "68%")
+        #expect(model.amount == "680 / 1000 B")
         #expect(model.chart?.above.map(\.values) == [rates.map { $0.map { Double($0) } }])
         let speeds = [L("ui-transfers-speed-current", ["speed": "2 B/s"]), L("ui-transfers-speed-average", ["speed": "2 B/s"])]
         #expect(model.speeds == speeds.joined(separator: " · "))
@@ -220,6 +220,9 @@ import Testing
         #expect(model.peers.map(\.id) == ["b", "c", "d"])
         #expect(model.peers.map(\.time) == [L("ui-transfers-scope-queued"), "13:12", L("ui-transfers-scope-failed")])
         #expect(model.peers.first?.text == "b.tar.gz · 1 KB")
+        let done = TransferDetailModel(row: peers[1], detail: nil, peers: [], now: Date())
+        #expect(done.fraction == nil)
+        #expect(done.lines.first?.value == L("ui-transfers-scope-done") + " · 13:12")
         let idle = TransferDetailModel(row: peers[0], detail: nil, peers: [], now: Date())
         #expect(idle.chart == nil)
         #expect(idle.speeds.isEmpty)

@@ -153,7 +153,7 @@ impl HostMonitor {
             gpu.level = level_for(gpu.busy, 90, MonitorLevel::Normal);
         }
         if let Some(gpu) = busiest_gpu(&self.gpus) {
-            self.gpu_meta = if self.gpus.len() > 1 {
+            self.gpu_meta = if self.gpus.len() > 1 && gpu.busy.is_some() {
                 i18n::tf("ui-monitor-gpu-max", &[("value", Arg::Str(gpu.busy_text.clone()))])
             } else {
                 gpu.busy_text.clone()

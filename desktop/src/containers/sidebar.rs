@@ -51,7 +51,6 @@ impl Render for Sidebar {
                 div()
                     .flex()
                     .items_center()
-                    .mt(px(m.spacing[3]))
                     .h(px(m.h28))
                     .px(px(m.spacing[2]))
                     .map(ui::heading(theme))
@@ -129,11 +128,6 @@ impl Render for Sidebar {
             }
             list = list.child(fold.body("projects", projects))
         }
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .child(ui::panel_header(theme).h(px(m.h44)).pr(px(m.h32)).child(ui::text_input(input, theme).filled()))
-            .child(list)
+        ui::sidebar(ui::sidebar_filter(input, theme).build(), theme).child(list)
     }
 }

@@ -174,6 +174,53 @@ private final class PluginRecorder: ManageModel, @unchecked Sendable {
         }
     }
 
+    @Test func aClickedRowHasTheFocusAndNoSystemRing() async throws {
+        let s = try await Scene(.none)
+        defer { s.close() }
+        let window = TerminalViewTests.KeyWindow(contentRect: NSRect(x: -20000, y: -20000, width: 1240, height: 540), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.key = true
+        defer { window.close() }
+        window.contentView = NSHostingView(rootView: s.configured(ManagePage().focusRings()))
+        window.orderFrontRegardless()
+        try await s.fixture.waitUntil(laying: window.contentView) { AX.find("plugin-row-postgresql", in: window) != nil }
+        let row = window.convertFromScreen(try #require(AX.frame("plugin-row-postgresql", in: window)))
+        // SwiftUI keeps this private view for a focusable view whose ring the system may draw.
+        func ringed() -> Bool {
+            window.contentView?.layoutSubtreeIfNeeded()
+            return window.contentView?.testDescendants.contains {
+                String(describing: type(of: $0)).contains("FocusRing") && $0.convert($0.bounds, to: nil).insetBy(dx: -1, dy: -1).contains(row)
+            } == true
+        }
+        func click() async throws {
+            let point = NSPoint(x: row.midX, y: row.midY)
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                let event = try #require(NSEvent.mouseEvent(
+                    with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+                ))
+                FocusVisible.shared.note(event)
+                window.sendEvent(event)
+            }
+            try await s.fixture.waitUntil {
+                (window.firstResponder as? NSView).map { $0.convert($0.bounds, to: nil).insetBy(dx: -1, dy: -1).contains(NSPoint(x: point.x, y: point.y)) } == true
+            }
+        }
+        try await click()
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(!ringed())
+        let tab = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+            characters: "\t", charactersIgnoringModifiers: "\t", isARepeat: false, keyCode: 48
+        ))
+        try await s.fixture.waitUntil {
+            FocusVisible.shared.note(tab)
+            return ringed()
+        }
+        try await click()
+        try await s.fixture.waitUntil { !ringed() }
+    }
+
     @Test func uploadAndLostOutputCannotCopyPreviousText() async throws {
         var output = ManageStore.JobOutput()
         output.append(OutputBlock(version: 1, first: 0, next: 3, bytes: Data("old".utf8), truncated: true), stream: 5)

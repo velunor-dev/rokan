@@ -56,7 +56,7 @@ use windows_sys::Win32::System::Threading::{GetExitCodeProcess, INFINITE, Termin
 use windows_sys::core::w;
 
 use super::desk::Ask;
-use super::install::{random, rename};
+use super::install::{random, save};
 use super::pipe::{Event, Listener, Stream};
 use super::session::{self, Session};
 use super::{AI_ALLOWED, AI_STOPPED, Layout, STOPPED, picture};
@@ -151,12 +151,7 @@ impl State {
 
     fn save(&mut self) -> io::Result<()> {
         self.saved = false;
-        let new = self.file.with_extension("new");
-        let mut file = File::create(&new)?;
-        file.write_all(&serde_json::to_vec(&self.stored)?)?;
-        file.sync_all()?;
-        drop(file);
-        rename(&new, &self.file).map_err(|fault| io::Error::other(fault.word()))?;
+        save(&self.file, &serde_json::to_vec(&self.stored)?)?;
         self.saved = true;
         Ok(())
     }

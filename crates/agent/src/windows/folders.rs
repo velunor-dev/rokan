@@ -34,6 +34,10 @@ pub(super) fn data(layout: &Layout) -> Result<(), Fault> {
     prepare(&layout.data, WINDOWS_DATA_SDDL)
 }
 
+pub(crate) fn private_folder(path: &Path) -> io::Result<()> {
+    prepare(path, WINDOWS_DATA_SDDL).map_err(|fault| io::Error::other(fault.word()))
+}
+
 pub(super) fn check(layout: &Layout) -> Result<(), Fault> {
     let folders = [Some(&*layout.programs), layout.shared_parent(), Some(&*layout.data)];
     folders.into_iter().flatten().try_for_each(|path| open(path, 0).map(drop))

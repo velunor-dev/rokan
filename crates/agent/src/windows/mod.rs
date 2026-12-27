@@ -52,6 +52,8 @@ use std::time::{Duration, Instant};
 use rokan_collect::Request;
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
 
+pub(crate) use folders::private_folder;
+pub(crate) use install::save;
 pub(crate) use pipe::Stream;
 
 use crate::{STATUS_WAIT, copy, log};
@@ -66,6 +68,7 @@ const AI_ALLOWED: i32 = 12;
 pub(crate) struct Limits {
     pub idle: Duration,
     pub line: Duration,
+    pub heartbeat: Duration,
     pub reply: Duration,
     pub disks: Duration,
 }
@@ -73,6 +76,7 @@ pub(crate) struct Limits {
 const LIMITS: Limits = Limits {
     idle: Duration::from_secs(300),
     line: Duration::from_secs(10),
+    heartbeat: Duration::from_secs(60),
     reply: Duration::from_secs(120),
     disks: Duration::from_secs(10),
 };

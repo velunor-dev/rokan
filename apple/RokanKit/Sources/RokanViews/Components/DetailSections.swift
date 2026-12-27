@@ -7,13 +7,13 @@ import SwiftUI
 struct DetailGroup<Content: View>: View {
     let title: String
     var meta: String?
-    var mark: String?
+    var monitor = true
     var expansionRows: Int?
     @ViewBuilder let content: Content
     @State private var expanded = true
 
     var body: some View {
-        PanelShell(title: title, meta: meta, mark: mark, embedded: true, expanded: $expanded, expansionRows: expansionRows) {} content: {
+        PanelShell(title: title, meta: meta, monitor: monitor, embedded: !monitor, expanded: $expanded, expansionRows: expansionRows) {} content: {
             content
         }
     }
@@ -37,7 +37,7 @@ struct DetailOrder {
 
 extension EnvironmentValues {
     @Entry var lastOpenDetail = false
-    @Entry var strongHeadings = false
+    @Entry var lineInset: CGFloat = 0
 }
 
 struct DetailSections<Content: View, Footer: View>: View {

@@ -234,8 +234,10 @@ fn service_list_parses_system_and_user() {
   *) name=web ;;
 esac
 case "$*" in
-  *list-unit-files*) echo "$name.service enabled enabled"; echo 'off.service disabled enabled' ;;
-  *list-units*) echo "$name.service loaded active running A long description"; echo 'other.socket loaded inactive dead No' ;;
+  *list-unit-files*) echo "$name.service enabled enabled"; echo 'off.service disabled enabled'; echo 'getty@.service enabled enabled' ;;
+  *list-units*)
+    echo "$name.service loaded active running A long description"; echo 'other.socket loaded inactive dead No'
+    echo 'ghost.service not-found inactive dead ghost.service'; echo 'removed.service not-found active running Removed' ;;
   *) exit 1 ;;
 esac"#,
     );
@@ -244,7 +246,15 @@ esac"#,
         let ManageReply::Data { data, truncated: false } = ManageReply::<Vec<Service>>::decode(&body).unwrap() else {
             panic!()
         };
-        assert_eq!(data.len(), 2);
+        let units = data.iter().map(|row| &*row.unit).collect::<Vec<_>>();
+        assert_eq!(
+            units,
+            if scope == "system" {
+                ["off.service", "removed.service", name]
+            } else {
+                ["off.service", name, "removed.service"]
+            }
+        );
         let row = data.iter().find(|row| row.unit == name).unwrap();
         assert_eq!(row.scope, if scope == "system" { Scope::System } else { Scope::User });
         assert_eq!(
@@ -322,6 +332,17 @@ done"#,
     assert_eq!(data.recent.len(), 100);
     assert_eq!(data.recent[0].message, "line 2");
     assert_eq!(data.recent[99].message, "line 101");
+    fake(&f.dir, "systemctl", "printf 'LoadState=not-found\nActiveState=active\nMainPID=1184\n'");
+    let body = f.ask("manage.service_detail", r#"{"scope":"system","unit":"removed.service"}"#);
+    let ManageReply::Data { data, .. } = ManageReply::<ServiceDetail>::decode(&body).unwrap() else {
+        panic!()
+    };
+    assert_eq!(data.main_pid, Some(1184));
+    fake(&f.dir, "systemctl", "printf 'LoadState=not-found\nActiveState=inactive\n'");
+    assert_eq!(
+        error(&f.ask("manage.service_detail", r#"{"scope":"system","unit":"ghost.service"}"#)),
+        ManageError::NotFound
+    );
 }
 
 #[test]
@@ -337,6 +358,18 @@ fn journal_query_builds_args_and_caps() {
     let line = |i: usize| {
         format!(r#"{{"__CURSOR":"c{i}","PRIORITY":"3","MESSAGE":"line {i}","__REALTIME_TIMESTAMP":"10000000","SYSLOG_IDENTIFIER":"web","_PID":"42"}}"#) + "\n"
     };
+    fs::write(
+        &rows,
+        r#"{"__CURSOR":"b","MESSAGE":[104,255]}
+{"__CURSOR":"a","MESSAGE":["one",[116,119,111]]}
+"#,
+    )
+    .unwrap();
+    let body = f.ask("manage.journal_query", r#"{"filter":{"scope":"system"}}"#);
+    let ManageReply::Data { data, truncated: false } = ManageReply::<JournalPage>::decode(&body).unwrap() else {
+        panic!("every row must be readable")
+    };
+    assert_eq!(data.entries.iter().map(|e| e.message.as_str()).collect::<Vec<_>>(), ["one\ntwo", "h\u{fffd}"]);
     fs::write(&rows, (0..=1000).rev().map(line).collect::<String>()).unwrap();
     let body = f.ask(
         "manage.journal_query",

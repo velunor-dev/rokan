@@ -17,6 +17,7 @@ import Testing
     var image: NSImage?
     var labels: [String] = []
     var isPresented: Bool { window.contentView != nil }
+    var isVisible = true
 
     init() {
         AX.enable(true)
@@ -49,6 +50,15 @@ import Testing
         dismiss()
         clicked = nil
         removed = true
+    }
+
+    var cornerAlpha: CGFloat? {
+        guard let content = window.contentView else { return nil }
+        window.setContentSize(content.intrinsicContentSize)
+        content.layoutSubtreeIfNeeded()
+        guard let image = content.bitmapImageRepForCachingDisplay(in: content.bounds) else { return nil }
+        content.cacheDisplay(in: content.bounds, to: image)
+        return image.colorAt(x: 0, y: 0)?.alphaComponent
     }
 
     func close() {

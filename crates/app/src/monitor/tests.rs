@@ -4567,7 +4567,7 @@ async fn showcase_has_every_agent_state() {
         [Running, Absent, Stopped, Denied, AppOutdated, Unsupported, Installing, Upgrading, Removing]
     );
     let running = env.agent(hosts[0]).unwrap();
-    assert_eq!(running.text, "Running · 0.1.0");
+    assert_eq!(running.text, format!("Running · {}", rokan_core::collect::AGENT_VERSION));
     assert!(running.note.is_empty());
     let confirmation = env.monitor.uninstall_confirmation(hosts[0].to_string()).await.unwrap();
     let sites = Text::new("agent-uninstall-sites")
@@ -5366,6 +5366,11 @@ async fn published_snapshot_carries_the_reading_levels_and_the_first_busiest_gpu
     assert_eq!(host.gpus.iter().map(|gpu| gpu.level).collect::<Vec<_>>(), [Normal, Alert, Alert]);
     assert_eq!(busiest_gpu(&host.gpus), Some(&host.gpus[1]));
     assert_eq!(host.gpu_meta, i18n::tf("ui-monitor-gpu-max", &[("value", Arg::Str("95%".into()))]));
+    let mut unread = host.clone();
+    for gpu in &mut unread.gpus {
+        (gpu.busy, gpu.busy_text) = (None, String::new());
+    }
+    assert_eq!(unread.displayed(Limits { cpu: 90, memory: 90, disk: 90 }).gpu_meta, "");
 }
 
 #[tokio::test(start_paused = true)]

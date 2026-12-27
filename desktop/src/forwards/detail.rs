@@ -8,6 +8,7 @@ pub(super) struct Detail {
     pub(super) draws: u64,
     store: Entity<Store>,
     traffic: Entity<Traffic>,
+    pub(super) last: Option<(ForwardRow, ForwardDetails)>,
 }
 
 struct Traffic {
@@ -49,6 +50,7 @@ pub(super) fn view(store: Entity<Store>, cx: &mut App) -> AnyView {
             draws: 0,
             store,
             traffic,
+            last: None,
         }
     })
     .into()
@@ -125,13 +127,13 @@ impl Render for Detail {
         let feature = &store.features.forwards;
         let f = feature.read(cx);
         let snap = &f.snapshot;
-        let Some(row) = selected(snap) else {
-            return div();
-        };
+        let now = selected(snap).map(|row| (row.clone(), f.model.details(row.id.clone())));
+        crate::dock::keep(&mut self.last, now.as_ref());
+        let Some((row, details)) = &self.last else { return div() };
         let theme = store.theme();
         let m = &theme.metrics;
         let items = f.model.menu(row.id.clone());
-        let details = f.model.details(row.id.clone());
+        let details = details.clone();
         let address = &details.address;
         let button = |id, action, glyph| {
             let enabled = items.iter().any(|i| i.action == action && i.enabled);
@@ -175,6 +177,7 @@ impl Render for Detail {
                 theme,
             ));
         let address_bar = div()
+            .p(px(m.spacing[2]))
             .flex()
             .items_center()
             .gap(px(m.spacing[0]))
@@ -199,13 +202,12 @@ impl Render for Detail {
             });
         let mut body = ui::scroll("forward-detail", div().flex_1().min_h_0(), ui::ScrollAxis::Vertical)
             .edge_fade(Panel, theme)
-            .px(px(m.spacing[3]))
-            .py(px(m.spacing[2]))
+            .bg(theme.color(Panel))
             .child(address_bar);
         if let Some(reason) = details.reason {
-            body = body.child(ui::error_text("forward-status-error", reason, theme))
+            body = body.child(ui::error_text("forward-status-error", reason, theme).px(px(m.spacing[2])).pb(px(m.spacing[2])))
         }
-        let group = |id, label, content| div().mt(px(m.spacing[2])).child(ui::detail_section(&self.store, id, label, None, content));
+        let group = |id, label, content| ui::detail_section(&self.store, id, label, None, content);
         if !row.received_rates.is_empty() {
             let chart = div().debug_selector(|| "forward-chart".into()).child(
                 self.traffic

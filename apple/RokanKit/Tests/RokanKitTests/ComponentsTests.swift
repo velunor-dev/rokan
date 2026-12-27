@@ -38,6 +38,30 @@ import Testing
         #expect(normal.cancelShortcut == .cancelAction && normal.confirmShortcut == .defaultAction)
     }
 
+    @Test func linesOfADetailGroupStandInFromTheEdgesLikeItsTitle() async throws {
+        let fixture = try await Fixture.make(.firstRun)
+        defer { fixture.model.shutdown() }
+        let (theme, width) = (fixture.model.settings.theme, CGFloat(320))
+        let group = DetailGroup(title: "HHH") { KeyValueLine(title: "HHH", value: "HHH", identifier: "line") }
+        let view = NSHostingView(rootView: group.frame(width: width).environment(fixture.model.settings))
+        view.frame.size = view.fittingSize
+        view.layoutSubtreeIfNeeded()
+        let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let scale = CGFloat(bitmap.pixelsWide) / width
+        let header = CGFloat(theme.metrics.h32)
+        func ink(_ y: CGFloat) -> [CGFloat] {
+            let rows = Int((y - 4) * scale)..<Int((y + 4) * scale)
+            let ground = bitmap.colorAt(x: 0, y: rows.lowerBound)
+            return (0..<bitmap.pixelsWide).filter { x in rows.contains { bitmap.colorAt(x: x, y: $0) != ground } }.map { CGFloat($0) / scale }
+        }
+        let inset = theme.spacing(2)
+        let (title, line) = (ink(header / 2), ink(header + CGFloat(theme.metrics.h28) / 2))
+        #expect(abs(try #require(title.first) - inset) < 4)
+        #expect(abs(try #require(line.first) - inset) < 2)
+        #expect(abs(try #require(line.last) - (width - inset)) < 2)
+    }
+
     @Test func dialogsPanelsAndChartsUseTheThemeGrid() async throws {
         let fixture = try await Fixture.make(.firstRun)
         defer { fixture.model.shutdown() }

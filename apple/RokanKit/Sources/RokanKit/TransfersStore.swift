@@ -21,6 +21,11 @@ import RokanCore
         }
     }
 
+    public func reveal(_ id: String) {
+        transfers.reveal(id: id)
+        refresh()
+    }
+
     public var detail: TransferDetail? { snapshot.detail }
     public var collapsed: [TransferGroup] { snapshot.collapsed }
     public var pendingConflict: TransferConflict? { snapshot.pending }

@@ -131,11 +131,11 @@ final class SplitterView: NSView {
     }
 
     override var focusRingMaskBounds: NSRect {
-        bounds
+        showsFocusRing ? bounds : .zero
     }
 
     override func drawFocusRingMask() {
-        bounds.fill()
+        if showsFocusRing { bounds.fill() }
     }
 
     override func isAccessibilityElement() -> Bool {

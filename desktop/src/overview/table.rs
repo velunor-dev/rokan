@@ -224,7 +224,16 @@ impl Render for Body {
         .min_h_0()
         .flex_1()
         .w_full();
-        ui::viewport("hosts", list, scroll, ui::ScrollAxis::Vertical)
+        let view = self.view.clone();
+        div()
+            .id("hosts-blank")
+            .debug_selector(|| "hosts-blank".into())
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .on_click(move |_, _, cx| drop(view.update(cx, |s, cx| s.choose_none(cx))))
+            .child(ui::viewport("hosts", list, scroll, ui::ScrollAxis::Vertical))
     }
 }
 
@@ -489,6 +498,17 @@ impl HostsView {
         });
     }
 
+    pub(super) fn choose_none(&mut self, cx: &mut Context<Self>) {
+        let store = self.store.read(cx);
+        if store.overview.read(cx).batch.active() {
+            return;
+        }
+        store.core().hosts().select_host(None);
+        self.selection.clear();
+        self.anchor = None;
+        cx.notify()
+    }
+
     pub(crate) fn select(&mut self, index: u32, control: bool, shift: bool, cx: &mut Context<Self>) {
         let first = if shift { self.anchor.unwrap_or(index) } else { index };
         let indices = first.min(index)..=first.max(index);
@@ -689,7 +709,10 @@ impl HostsView {
                                 .gap(px(m.spacing[0]))
                                 .px(px(m.spacing[1]))
                                 .child(div().flex_1().child(title))
-                                .on_click(move |_, _, _| hosts.toggle_section(group.clone())),
+                                .on_click(move |_, _, cx| {
+                                    cx.stop_propagation();
+                                    hosts.toggle_section(group.clone())
+                                }),
                         )
                         .into_any_element(),
                     )
@@ -704,6 +727,7 @@ impl HostsView {
                     let menu = row.clone();
                     let clicked = row.clone();
                     let click = w.listener_for(view, move |this, e: &ClickEvent, w, cx| {
+                        cx.stop_propagation();
                         this.focus.focus(w, cx);
                         let a = this.store.read(cx).overview.clone();
                         if a.read(cx).batch.active() {
@@ -996,6 +1020,9 @@ impl Render for HostsView {
                     .flex_1()
                     .min_h_0()
                     .opacity(fade)
+                    .id("overview-blank")
+                    .debug_selector(|| "overview-blank".into())
+                    .when(h.shown == 0, |e| e.on_click(cx.listener(|s, _, _, cx| s.choose_none(cx))))
                     .child(gpui_kit::container_query(move |room, _, cx| {
                         cards.update(cx, |s, _| (s.room, s.below) = (room, list.as_ref().map_or(0., |(_, height)| *height)));
                         div().size_full().flex().flex_col().child(cards).children(list.map(|(table, _)| table))

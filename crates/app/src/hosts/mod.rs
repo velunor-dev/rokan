@@ -578,6 +578,11 @@ impl Hosts {
         self.inner.delete(ids, keep).await
     }
 
+    pub(crate) async fn enable_shell_integration(&self, id: String) -> Result<(), AppError> {
+        self.change(move |backend| async move { backend.enable_shell_integration(parse(&id)?).await })
+            .await
+    }
+
     pub(crate) fn login_key(&self, id: Uuid) -> Option<String> {
         self.inner.lock().data.login_key(id).map(str::to_owned)
     }

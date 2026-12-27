@@ -341,13 +341,30 @@ import Testing
         let session = try await s.connectFirst()
         #expect(s.fixture.app.mockDisconnect(session: session.id))
         try await s.fixture.waitUntil { s.session(session.id)?.interrupted == true }
+        let tab = try #require(s.store.activeTab)
+        #expect(TerminalToolbar.marksInterrupted(tab: tab, session: try #require(s.session(session.id))))
         s.store.reconnect(session: session.id)
         #expect(s.store.error == nil)
         #expect(s.fixture.app.mockReconnected(session: session.id))
         let restored = try await s.connected(session.id)
-        #expect(restored.interrupted)
-        let tab = try #require(s.store.activeTab)
-        #expect(TerminalToolbar.marksInterrupted(tab: tab, session: restored))
+        #expect(!restored.interrupted)
+        #expect(!TerminalToolbar.marksInterrupted(tab: tab, session: restored))
+    }
+
+    @Test func aTabThatDoesNotFitKeepsItsPadding() async throws {
+        let s = try await Scene.make()
+        defer { s.fixture.model.shutdown() }
+        let id = try await s.connected(s.store.openLocal()).id
+        #expect(s.fixture.app.mockFeed(session: id, bytes: Data("\u{1b}]0;WWWWWWWWWW WWWWWWWWWW WWWWWWWWWW\u{07}".utf8)))
+        try await s.fixture.waitUntil { s.store.activeTab?.title.contains("WWWW") == true }
+        let (hosting, window) = Self.host(s, state: WindowState())
+        AX.enable(true)
+        defer { AX.enable(false); window.close() }
+        let tab = try #require(s.store.activeTab).id
+        try await s.fixture.waitUntil(laying: hosting) { AX.find("tab-\(tab)", in: window) != nil }
+        let bar = try #require(AX.frame("tab-bar", in: window))
+        let label = try #require(AX.frame("tab-\(tab)", in: window))
+        #expect(abs(label.minX - bar.minX - 2 * s.fixture.model.settings.theme.spacing(2)) < 1)
     }
 
     @Test func aBackgroundPaneNoticeLeadsItsTab() async throws {

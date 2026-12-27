@@ -317,6 +317,17 @@ pub struct JournalEntry {
     pub message: String,
 }
 
+// journalctl writes text that is not UTF-8 as an array of bytes, and a field given twice as an array of its values
+fn message(value: &serde_json::Value) -> String {
+    let serde_json::Value::Array(values) = value else {
+        return value.as_str().unwrap_or_default().to_owned();
+    };
+    match values.iter().map(|v| u8::try_from(v.as_u64()?).ok()).collect::<Option<Vec<_>>>() {
+        Some(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+        None => values.iter().map(message).collect::<Vec<_>>().join("\n"),
+    }
+}
+
 impl JournalEntry {
     pub fn encoded_len(&self) -> usize {
         serde_json::to_vec(self).map_or(REPLY_LIMIT, |bytes| bytes.len())
@@ -326,13 +337,6 @@ impl JournalEntry {
         let row: serde_json::Value = serde_json::from_slice(line).ok()?;
         let text = |field: &str| row[field].as_str().unwrap_or_default();
         let cursor = row["__CURSOR"].as_str()?.to_owned();
-        let message = match &row["MESSAGE"] {
-            serde_json::Value::Array(values) => {
-                let bytes = values.iter().map(|v| u8::try_from(v.as_u64()?).ok()).collect::<Option<Vec<_>>>()?;
-                String::from_utf8_lossy(&bytes).into_owned()
-            }
-            value => value.as_str().unwrap_or_default().to_owned(),
-        };
         Some((
             cursor,
             Self {
@@ -340,7 +344,7 @@ impl JournalEntry {
                 priority: text("PRIORITY").parse().ok(),
                 identifier: row["SYSLOG_IDENTIFIER"].as_str().unwrap_or_else(|| text("_COMM")).to_owned(),
                 pid: text("_PID").parse().ok(),
-                message,
+                message: message(&row["MESSAGE"]),
             },
         ))
     }

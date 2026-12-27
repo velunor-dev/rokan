@@ -4,6 +4,7 @@
 // The buttons stay while their menu is open: a menu closes with its button, and the pointer leaves the card for it.
 //
 // The clicks belong to the card below its buttons: a second quick click on a button must not open a terminal.
+// The inspector that the first click opens can put another card under the second, so a double click opens the chosen host.
 // A new picture replaces the old one without a transition.
 // shortcut: metrics that find no room are left out from the right by a fixed least width, measure them if one gets cut
 import RokanCore
@@ -41,14 +42,13 @@ struct DesktopCardView: View {
             picture(card, shown: tile == nil)
             facts(reading.metrics)
         }
-        .background(theme.color(selected ? .selectionRow : .panelRaised))
+        .background(theme.color(.panelRaised))
         .clipShape(shape)
         .overlay {
-            shape.strokeBorder(selected ? theme.color(.textEmphasis) : theme.edge(theme.elevation.raised), lineWidth: selected ? 1.5 * line : line)
+            shape.strokeBorder(selected ? theme.color(.textTertiary) : theme.edge(theme.elevation.raised), lineWidth: line)
         }
         .contentShape(shape)
-        .gesture(TapGesture(count: 2).onEnded(open))
-        .simultaneousGesture(TapGesture().onEnded(select))
+        .onTapGesture { NSApp.currentEvent.map { $0.clickCount > 1 } == true ? open() : select() }
         .overlay(alignment: .top) {
             ZStack {
                 if let tile {
@@ -185,7 +185,7 @@ struct DesktopCardView: View {
 
     private func facts(_ metrics: [DesktopMetric]?) -> some View {
         let theme = settings.theme
-        let quiet = theme.color(selected ? .textSelected : .textTertiary)
+        let quiet = theme.color(.textTertiary)
         let small = Font(theme.font(.small)).monospacedDigit()
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: theme.spacing(1)) {

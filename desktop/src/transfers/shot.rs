@@ -12,6 +12,13 @@ pub fn prepare(page: ShotPage, shell: Entity<Shell>, w: &mut Window, cx: &mut Ap
         for _ in 0..300 {
             let Ok(ready) = cx.update(|w, cx| {
                 let tr = store.read(cx).features.transfers.read(cx);
+                if page == ShotPage::TransfersPopover {
+                    let ready = tr.header.running == 2;
+                    if ready {
+                        shell.update(cx, |s, cx| s.show(Some(AppPage::Overview), w, cx));
+                    }
+                    return ready;
+                }
                 if !selected
                     && tr.header.running == 2
                     && let Some(id) = tr.row(Some(TransferList::Page), 0, |r| r.id.clone())
@@ -40,7 +47,18 @@ pub fn prepare(page: ShotPage, shell: Entity<Shell>, w: &mut Window, cx: &mut Ap
                 return;
             };
             if ready {
-                let _ = cx.update(|w, _| page.ready(w));
+                let _ = cx.update(|w, cx| {
+                    if page != ShotPage::TransfersPopover {
+                        return page.ready(w);
+                    }
+                    let shell = shell.read(cx);
+                    let motion = shell.store.read(cx).theme().motion;
+                    shell.top.clone().update(cx, |top, cx| {
+                        top.transfers_shot = true;
+                        cx.notify()
+                    });
+                    page.after_transition(motion, w)
+                });
                 return;
             }
             cx.background_executor().timer(std::time::Duration::from_millis(100)).await

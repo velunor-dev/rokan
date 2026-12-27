@@ -105,13 +105,7 @@ impl Render for Sidebar {
             let name = gpui_kit::SharedString::from(name);
             let text = div().debug_selector(|| "manage-host-name".into()).child(name.clone());
             let label = ui::middle_text(name, px(m.body), false, text);
-            picker
-                .flex_1()
-                .w_full()
-                .min_w_0()
-                .justify_start()
-                .bg(theme.color(Field))
-                .px(px(m.spacing[1]))
+            ui::input_look(picker.flex_1().w_full().min_w_0().justify_start(), theme, false, false)
                 .when(selected, |e| e.child(ui::status_dot("host-status", status, theme)))
                 .child(label.flex_1())
                 .when(!user.is_empty(), |e| {
@@ -121,30 +115,18 @@ impl Render for Sidebar {
         };
         let mut menu = ui::menu(items).action("manage-host-menu", picker, theme);
         menu.fit = true;
-        let mut body = div().size_full().flex().flex_col().text_size(px(m.body)).text_color(theme.color(Text));
-        body = if compact {
-            body.items_center()
-                .pt(px(m.spacing[1]))
-                .child(menu)
-                .child(div().w(px(m.h28)).h(px(m.separator)).my(px(m.spacing[0])).bg(theme.color(Separator)))
+        let body = if compact {
+            let line = div().w(px(m.h28)).h(px(m.separator)).my(px(m.spacing[0])).bg(theme.color(Separator));
+            div().size_full().flex().flex_col().items_center().pt(px(m.spacing[1])).child(menu).child(line)
         } else {
-            body.child(
-                ui::panel_header(theme)
-                    .h(px(m.h44))
-                    .pr(px(m.spacing[0] + m.h24 + m.spacing[3]))
-                    .child(div().flex_1().min_w_0().child(menu)),
-            )
+            ui::sidebar(menu, theme)
         };
+        let body = body.text_size(px(m.body)).text_color(theme.color(Text));
         let sections = &s.snapshot.sections;
         let current = sections.iter().position(|&section| selected && section == s.section());
         let order: std::rc::Rc<[gpui_kit::FocusHandle]> = sections.iter().map(|&section| self.focus[section as usize].clone()).collect();
         let (height, gap) = if compact { (32., 2.) } else { (m.h28, 0.) };
-        let mut list = div()
-            .flex()
-            .flex_col()
-            .when(!selected, |e| e.opacity(m.disabled_opacity))
-            .gap(px(gap))
-            .when(!compact, |e| e.p(px(m.spacing[1])));
+        let mut list = div().flex().flex_col().when(!selected, |e| e.opacity(m.disabled_opacity)).gap(px(gap));
         for (index, &section) in sections.iter().enumerate() {
             let i = section as usize;
             let id = IDS[i];

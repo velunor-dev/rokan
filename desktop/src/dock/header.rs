@@ -20,6 +20,33 @@ fn lift(area: gpui_kit::WeakEntity<DockArea>) -> impl Fn(&Drag, gpui_kit::Point<
     }
 }
 impl DockArea {
+    fn drag(&self, panel: &PanelDef) -> Drag {
+        Drag {
+            page: self.page,
+            id: panel.id,
+            title: panel.title,
+        }
+    }
+    fn moves(&self, owner: &Entity<Self>, panel: &PanelDef, d: Dock) -> Vec<ui::MenuItem> {
+        let panel = panel.id;
+        let places = [
+            (Leading, "ui-dock-move-leading", Glyph::Sidebar),
+            (Bottom, "ui-dock-move-bottom", Glyph::SquareHalfBottom),
+            (Trailing, "ui-dock-move-trailing", Glyph::SidebarMirror),
+        ];
+        let others = places.into_iter().filter(|(dest, ..)| *dest != d);
+        others
+            .map(|(dock, label, glyph)| {
+                let area = owner.clone();
+                ui::MenuItem::new(t(label), glyph, move |_, cx| {
+                    area.update(cx, |s, cx| {
+                        s.shown[dock as usize] = true;
+                        s.edit(LayoutEdit::Move { panel: panel.into(), dock }, cx)
+                    })
+                })
+            })
+            .collect()
+    }
     pub(super) fn drop_panel(&mut self, drag: &Drag, d: Dock, target: Option<&str>, cx: &mut Context<Self>) {
         if drag.page != self.page || !self.panels.iter().any(|p| p.id == drag.id) {
             return;
@@ -62,49 +89,49 @@ impl DockArea {
     pub(super) fn header(&self, d: Dock, theme: &Theme, width: f32, w: &Window, cx: &Context<Self>) -> Div {
         let st = state(&self.layout, d);
         let m = &theme.metrics;
-        let compact = st.active.as_deref() == Some("monitor") && {
-            let titles = self
-                .panels
-                .iter()
-                .filter(|p| st.panels.iter().any(|id| id == p.id))
-                .map(|p| crate::overview::measure(t(p.title).into(), m.body, w) + m.spacing[1])
-                .sum::<f32>();
-            let range = if width >= 10. * m.h44 { 3. * m.h56 } else { m.h56 };
-            titles + range + 2. * m.h24 + m.spacing[3] > width
-        };
         let panels: Vec<_> = st.panels.iter().filter_map(|id| self.panels.iter().find(|p| p.id == id)).collect();
+        let range = match st.active.as_deref() {
+            Some("monitor") if width >= 10. * m.h44 => 3. * m.h56 + m.h24,
+            Some("monitor") => m.h56 + m.h24,
+            _ => 0.,
+        };
+        let room = width - range - m.h24 - m.spacing[3];
         let selected = panels.iter().position(|p| Some(p.id) == st.active.as_deref()).unwrap_or_default();
         let choices = panels.iter().map(|panel| {
             let id = panel.id;
             let count = (panel.count)(self.store.read(cx), cx);
             let mut choice = ui::Choice::new(panel.heading.map_or_else(|| t(panel.title), |heading| heading(self.store.read(cx), cx)));
             choice.id = Some(id);
-            if compact {
-                choice.icon = match id {
+            if count > 0 {
+                choice = choice.detail(count.to_string())
+            }
+            choice
+        });
+        let mut choices: Vec<_> = choices.collect();
+        let fits = |choices: &[ui::Choice]| {
+            let widths = choices.iter().enumerate().map(|(i, c)| c.width(i == selected, theme, w) + m.spacing[1]);
+            widths.sum::<f32>() <= room
+        };
+        if !fits(&choices) {
+            for (choice, panel) in choices.iter_mut().zip(&panels) {
+                choice.icon = match panel.id {
                     "monitor" => Some(Glyph::Gauge),
                     "processes" => Some(Glyph::Article),
                     "system" => Some(Glyph::Info),
                     "commands" => Some(Glyph::Lightning),
                     _ => None,
                 };
+                choice.titled = choice.icon.is_none() || Some(panel.id) == st.active.as_deref();
             }
-            if count > 0 {
-                choice = choice.detail(count.to_string())
+            if !fits(&choices) {
+                choices.iter_mut().for_each(|choice| choice.titled = choice.icon.is_none())
             }
-            choice
-        });
-        let tabs = ui::panel_tabs(("dock-tabs", d as usize), m.spacing[1], choices.collect(), selected, theme, |i, tab| {
+        }
+        let tabs = ui::panel_tabs(("dock-tabs", d as usize), m.spacing[1], choices, selected, theme, |i, tab| {
             let panel = panels[i];
             let id = panel.id;
             tab.on_click(cx.listener(move |s, _, _, cx| s.edit(LayoutEdit::Activate { panel: id.into() }, cx)))
-                .on_drag(
-                    Drag {
-                        page: self.page,
-                        id,
-                        title: panel.title,
-                    },
-                    lift(cx.weak_entity()),
-                )
+                .on_drag(self.drag(panel), lift(cx.weak_entity()))
                 .on_drop(cx.listener(move |s, drag: &Drag, _, cx| {
                     cx.stop_propagation();
                     s.drop_panel(drag, d, Some(id), cx)
@@ -134,6 +161,28 @@ impl DockArea {
     }
 }
 
+#[derive(IntoElement)]
+pub(crate) struct SidebarTop(pub Div);
+impl RenderOnce for SidebarTop {
+    fn render(self, w: &mut Window, cx: &mut App) -> impl IntoElement {
+        let row = self.0;
+        let owner = crate::sheet::root(w, cx).and_then(|shell| shell.read(cx).dock().cloned());
+        let Some(owner) = owner else { return row.into_any_element() };
+        let dock = owner.read(cx);
+        let theme = dock.store.read(cx).theme();
+        let place = dock.panels.iter().find(|p| SIDEBARS.contains(&p.id)).and_then(|p| Some((p, dock.home(p.id)?)));
+        let Some((panel, d)) = place else { return row.into_any_element() };
+        let alone = state(&dock.layout, d).panels.len() == 1;
+        let row = row.when(d != Leading && alone, |e| e.child(dock.controls[d as usize].clone()));
+        div()
+            .id("sidebar-top")
+            .debug_selector(|| "sidebar-top".into())
+            .on_drag(dock.drag(panel), lift(owner.downgrade()))
+            .child(ui::menu(dock.moves(&owner, panel, d)).over("sidebar-move", row, theme))
+            .into_any_element()
+    }
+}
+
 pub(super) struct Controls(pub gpui_kit::WeakEntity<DockArea>, pub Dock);
 impl Render for Controls {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -143,6 +192,7 @@ impl Render for Controls {
         let d = self.1;
         let st = state(&dock.layout, d);
         let m = &theme.metrics;
+        let active = dock.active(d).unwrap();
         let mut items = Vec::new();
         if st.active.as_deref() == Some("batch-results") && st.panels.iter().any(|id| id == "overview-bottom") {
             let area = owner.clone();
@@ -157,31 +207,8 @@ impl Render for Controls {
                 });
             }));
         }
-        for (dest, label, glyph) in [
-            (Leading, "ui-dock-move-leading", Glyph::Sidebar),
-            (Bottom, "ui-dock-move-bottom", Glyph::SquareHalfBottom),
-            (Trailing, "ui-dock-move-trailing", Glyph::SidebarMirror),
-        ] {
-            if dest == d {
-                continue;
-            }
-            let panel = st.active.clone().unwrap();
-            let area = owner.clone();
-            items.push(ui::MenuItem::new(t(label), glyph, move |_, cx| {
-                area.update(cx, |s, cx| {
-                    s.shown[dest as usize] = true;
-                    s.edit(
-                        LayoutEdit::Move {
-                            panel: panel.clone(),
-                            dock: dest,
-                        },
-                        cx,
-                    )
-                })
-            }));
-        }
+        items.extend(dock.moves(&owner, active, d));
         let area = owner.clone();
-        let active = dock.panels.iter().find(|p| Some(p.id) == st.active.as_deref()).unwrap();
         let glyph = match d {
             Leading => Glyph::Sidebar,
             Trailing => Glyph::SidebarMirror,
@@ -221,14 +248,7 @@ impl Render for Controls {
             .child(
                 div()
                     .id(("move-drag", d as usize))
-                    .on_drag(
-                        Drag {
-                            page: dock.page,
-                            id: active.id,
-                            title: active.title,
-                        },
-                        lift(self.0.clone()),
-                    )
+                    .on_drag(dock.drag(active), lift(self.0.clone()))
                     .child(ui::menu(items).context(("move", d as usize), trigger, theme)),
             )
     }

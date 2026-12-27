@@ -178,8 +178,7 @@ private struct ConflictBody: View {
                 .accessibilityIdentifier("transfers-conflict-skip")
             Button(L("ui-cancel")) { model.cancel(id) }
                 .keyboardShortcut(.defaultAction)
-                .buttonStyle(RokanButtonStyle(kind: .secondary))
-                .focusRing(true, theme: theme, radius: CGFloat(theme.metrics.radius))
+                .buttonStyle(RokanButtonStyle(kind: .primary))
                 .focusable(interactions: .activate)
                 .focused($cancelFocused)
                 .accessibilityIdentifier("transfers-conflict-cancel")

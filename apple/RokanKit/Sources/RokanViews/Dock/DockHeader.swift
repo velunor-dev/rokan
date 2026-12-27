@@ -2,6 +2,7 @@
 // Only release a drag still owned by this panel and page, including on gesture cancellation or disappearance.
 // Move keyboard focus by panel ID after a non-drag move. A panel without a tab needs the same move controls
 // through DockMover, including keyboard and VoiceOver actions.
+// Tabs that do not all fit with their titles turn into icons; the selected one keeps its title while there is room.
 // shortcut: tabs that do not fit even as icons are clipped, add an overflow menu when a dock can hold more panels than fit
 import RokanCore
 import RokanKit
@@ -89,16 +90,19 @@ struct DockHeader: View {
 
     private var strip: some View {
         ViewThatFits(in: .horizontal) {
-            row(titles: true)
-            row(titles: false)
+            row(.all)
+            row(.selected)
+            row(.none)
         }
         .frame(minWidth: 0, alignment: .leading)
         .clipped()
         .layoutPriority(1)
     }
 
-    private func row(titles: Bool) -> some View {
-        HStack(spacing: settings.theme.spacing(titles ? 3 : 1)) { tabs(titles: titles) }
+    private enum Titles { case all, selected, none }
+
+    private func row(_ titles: Titles) -> some View {
+        HStack(spacing: settings.theme.spacing(titles == .all ? 3 : 1)) { tabs(titles) }
             .slidingSelection(model.active(in: dock)?.id)
     }
 
@@ -106,7 +110,7 @@ struct DockHeader: View {
         DockControls(model: model, dock: dock, collapsed: collapsed, maximized: maximized)
     }
 
-    private func tabs(titles: Bool) -> some View {
+    private func tabs(_ titles: Titles) -> some View {
         let active = model.active(in: dock)?.id
         let panels = model.panels(in: dock)
         return ForEach(panels) { panel in
@@ -119,8 +123,9 @@ struct DockHeader: View {
                     .buttonStyle(.plain)
                     .accessibilityValue(String(panel.count))
                 } else {
-                    PanelTab(title: panel.title, icon: titles ? nil : panel.icon, count: panel.count > 0 ? String(panel.count) : nil,
-                             selected: panel.id == active) {
+                    PanelTab(title: panel.title, icon: titles == .all ? nil : panel.icon,
+                             titled: titles == .all || titles == .selected && panel.id == active,
+                             count: panel.count > 0 ? String(panel.count) : nil, selected: panel.id == active) {
                         Task { await model.select(panel.id) }
                     }
                 }

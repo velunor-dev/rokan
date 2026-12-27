@@ -661,6 +661,14 @@ impl Backend for MockBackend {
         })
     }
 
+    fn enable_shell_integration(&self, id: Uuid) -> BoxFuture<'_, BResult<()>> {
+        self.run(method::ENABLE_SHELL_INTEGRATION, move |state| {
+            let index = state.connection_index(id)?;
+            edited(&mut state.connections[index], |profile| profile.options.shell_integration = true);
+            Ok(())
+        })
+    }
+
     fn move_connections(&self, ids: Vec<Uuid>, group: Option<Uuid>) -> BoxFuture<'_, BResult<()>> {
         self.run(method::MOVE_CONNECTIONS, move |state| {
             state.ready()?;

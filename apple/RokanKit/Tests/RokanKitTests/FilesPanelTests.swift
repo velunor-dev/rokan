@@ -202,6 +202,17 @@ import Testing
         #expect(status.error == nil && files.snapshot.showHidden && files.snapshot.shown == 9, "Show hidden after reconnect")
     }
 
+    @Test(arguments: [true, false]) func aSilentSessionOffersTheIntegrationThatFollowingNeeds(accepts: Bool) async throws {
+        _ = try await opened(0)
+        await model.setFollow(false, store: files, status: status).value
+        await model.toggleFollow(silent: true, store: files, status: status, confirmer: AnsweringConfirmer(accepts)).value
+        #expect(status.error == nil && files.snapshot.follow == accepts)
+        await model.toggleFollow(silent: true, store: files, status: status, confirmer: AnsweringConfirmer(accepts)).value
+        #expect(status.error == (accepts ? L("ui-files-follow-silent") : nil) && files.snapshot.follow == accepts)
+        await model.toggleFollow(silent: false, store: files, status: status, confirmer: AnsweringConfirmer(false)).value
+        #expect(files.snapshot.follow != accepts)
+    }
+
     @Test func thePathDraftBelongsToItsPlace() async throws {
         _ = try await opened(0)
         #expect(!window.focusFilesPath(files))

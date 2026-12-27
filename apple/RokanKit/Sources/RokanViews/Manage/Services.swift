@@ -200,7 +200,7 @@ struct ServiceInspector: View {
                 Spacer()
             }.buttonStyle(RokanButtonStyle(kind: .secondary))
         }
-        PanelShell(title: L("ui-manage-status"), embedded: true, expanded: $status) {} content: {
+        PanelShell(title: L("ui-manage-status"), monitor: true, expanded: $status) {} content: {
             VStack(spacing: 0) {
                 line("ui-manage-status", "\(serviceStatus(service: row)) · \(row.active) (\(row.sub))")
                 if let d = store.detail {
@@ -219,12 +219,12 @@ struct ServiceInspector: View {
                         }))
                         .id(row.unit)
                         .toggleStyle(RokanToggle()).disabled(store.refused(row, .enable))
-                    }.frame(height: CGFloat(theme.metrics.h28))
+                    }.padding(.horizontal, theme.spacing(2)).frame(height: CGFloat(theme.metrics.h28))
                 } else { line("ui-manage-startup", serviceStartup(service: row)).rokanTooltip(row.unitFileState == "static" ? L("ui-tip-unit-static") : "") }
-            }.padding(.horizontal, theme.spacing(3))
+            }
         }
         let logs = store.detail?.recent ?? []
-        PanelShell(title: L("ui-manage-recent"), meta: String(logs.count), embedded: true, expanded: $recent, expansionRows: logs.count) {
+        PanelShell(title: L("ui-manage-recent"), meta: String(logs.count), monitor: true, expanded: $recent, expansionRows: logs.count) {
             Button { store.showServiceLogs(row) } label: { Label(L("ui-manage-view-logs"), icon: .arrowRight) }.buttonStyle(RokanButtonStyle(kind: .text, size: .compact))
         } content: {
             VStack(alignment: .leading, spacing: 0) {
@@ -234,7 +234,7 @@ struct ServiceInspector: View {
                 ForEach(logs.indices, id: \.self) { i in
                     JournalLine(entry: logs[i], compact: true).modifier(ExpansionRow(index: i))
                 }
-            }.padding(.horizontal, theme.spacing(3)).textSelection(.enabled)
+            }.padding(.horizontal, theme.spacing(2)).textSelection(.enabled)
         }
     }
 

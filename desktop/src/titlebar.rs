@@ -137,6 +137,7 @@ mod tests {
         let height = px(theme.metrics.h44);
         let ink = theme.color(StatusInfo);
         cx.update(gpui_kit::base::init);
+        cx.update(crate::ui::track);
         let (_, cx) = cx.add_window_view(|w, cx| {
             let bar = cx.new(|_| TestBar(theme));
             gpui_kit::base::Root::new(bar, w, cx)

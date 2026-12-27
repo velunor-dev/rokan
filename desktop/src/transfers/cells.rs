@@ -61,27 +61,6 @@ fn abbreviated(path: &str, sep: char, width: f32, theme: &Theme, w: &Window) -> 
     }
     path.into()
 }
-pub(super) fn progress(r: &TransferRow, theme: &Theme) -> Div {
-    let mut d = div()
-        .flex()
-        .items_center()
-        .gap(px(theme.metrics.spacing[1]))
-        .min_w_0()
-        .flex_1()
-        .font_features(ui::numeric());
-    if let Some(percent) = r.percent {
-        d = d
-            .child(
-                div()
-                    .flex_1()
-                    .child(ui::meter::bar(percent as f64 / 100., rokan_app::monitor::MonitorLevel::Normal, false, theme)),
-            )
-            .child(format!("{percent}%"))
-    } else {
-        d = d.text_color(theme.color(status_color(r.tone))).child(r.status.clone())
-    }
-    d
-}
 pub(super) fn row(
     owner: &Entity<TransfersStore>,
     r: &TransferRow,
@@ -140,22 +119,10 @@ pub(super) fn row(
                 }
             }
             "actions" => {
-                let buttons = r
-                    .actions
-                    .iter()
-                    .copied()
-                    .filter(|a| r.state != TransferState::Done && *a != TransferAction::CopyRemotePath)
-                    .map(|a| {
-                        let (key, g) = actions::label(a);
-                        let f = owner.clone();
-                        let id = r.id.clone();
-                        ui::icon_button(t(key), g, ui::IconButtonSize::Inline)
-                            .on_click(move |_, _, cx| {
-                                cx.stop_propagation();
-                                actions::perform(&f, &id, a, cx)
-                            })
-                            .build(theme)
-                    });
+                let buttons = (r.state != TransferState::Done)
+                    .then(|| actions::buttons(owner, r, theme))
+                    .into_iter()
+                    .flatten();
                 cells = cells.child(ui::row_actions(cell.children(buttons), selected, theme));
                 continue;
             }

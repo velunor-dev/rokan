@@ -245,7 +245,6 @@ struct ContainerSidebar: View {
     @Environment(ContainersStore.self) private var store
     @Environment(HostsStore.self) private var hosts
     @Environment(SettingsStore.self) private var settings
-    @Environment(\.dockControls) private var dockControls
     @State private var filter = ""
     @State private var expanded = true
     private var targets: [BatchTarget] {
@@ -259,10 +258,9 @@ struct ContainerSidebar: View {
     var body: some View {
         let theme = settings.theme
         VStack(spacing: 0) {
-            PanelHeader(height: CGFloat(theme.metrics.h44)) {
-                TextInput("ui-sidebar-filter", text: $filter, identifier: "container-host-filter", placeholder: L("ui-sidebar-filter"), showsLabel: false)
-                dockControls
-            }.dockMoves()
+            SidebarTop {
+                CommandField(text: filter, placeholder: L("ui-sidebar-filter"), identifier: "container-host-filter", icon: .magnifyingGlass) { filter = $0 }
+            }
             ScrollView {
                 VStack(spacing: 0) {
                     SectionTitle(titleID: "ui-panel-hosts")

@@ -157,6 +157,11 @@ import SwiftUI
         hosts.selected = host
     }
 
+    func chooseNone() {
+        window.hostTable.table?.deselectAll(nil)
+        hosts.selected = nil
+    }
+
     func copyAddress(_ id: String) {
         let address = hosts.address(id: id)
         guard !address.isEmpty else { return }
@@ -215,6 +220,7 @@ public struct OverviewPage: View {
     @Environment(MonitorStore.self) private var monitor
     @Environment(\.confirmer) private var confirmer
     @Environment(\.pasteboard) private var pasteboard
+    @Environment(\.centerWithoutSide) private var full
     @State private var width: CGFloat = 0
     @State private var columnsAt: CGPoint?
 
@@ -270,6 +276,7 @@ public struct OverviewPage: View {
                                 }
                             }
                         }
+                        .background { if snapshot.desktops > 0 { Blank(click: actions.chooseNone) } }
                         .columnChooser(at: $columnsAt) { ColumnChooser(actions: actions, table: table, close: $0) }
                         .onDisappear { columnsAt = nil }
                     }
@@ -296,7 +303,7 @@ public struct OverviewPage: View {
         let theme = settings.theme
         let snapshot = hosts.snapshot
         let chosen = columns.filter(\.visible).map(\.id).filter(DesktopCards.reads.contains)
-        let grid = DesktopGrid(width: room.width, count: Int(snapshot.desktops), metrics: chosen.contains(where: UsageColumn.bars.contains), theme: theme)
+        let grid = DesktopGrid(width: room.width, full: full, count: Int(snapshot.desktops), metrics: chosen.contains(where: UsageColumn.bars.contains), theme: theme)
         let sections = snapshot.sections.count
         let needed = CGFloat(theme.metrics.h28) * CGFloat(1 + sections) + CGFloat(theme.metrics.h32) * CGFloat(hosts.displayCount - sections)
         return DesktopCards(actions: actions, columns: chosen, grid: grid, height: grid.height(room: room.height, table: table ? needed : 0), columnsAt: $columnsAt)

@@ -488,11 +488,11 @@ pub(super) fn inspector(store: &Entity<ManageStore>, w: &mut Window, cx: &mut Ap
     let job = m.cron.pane.job.as_ref()?;
     let mut body = ui::scroll("cron-inspector", div().size_full(), ui::ScrollAxis::Vertical)
         .edge_fade(Panel, theme)
+        .bg(theme.color(Panel))
         .text_size(px(dim.body))
         .text_color(theme.color(Text));
-    let fields = || div().px(px(dim.spacing[3]));
     let line = |key, value: String| ui::key_value_line(key, t(key), if value.is_empty() { "—".into() } else { value }, false, theme);
-    let mut info = fields();
+    let mut info = div();
     match job {
         ScheduleJob::Cron(_, e) => {
             body = body.child(
@@ -525,10 +525,10 @@ pub(super) fn inspector(store: &Entity<ManageStore>, w: &mut Window, cx: &mut Ap
                 .child(line("ui-manage-status", job_status(job)));
         }
     }
-    body = body.child(schedule.render(t("ui-manage-schedule"), None, None, info, theme));
+    body = body.child(schedule.render(t("ui-manage-schedule"), None, info, theme));
     if let ScheduleJob::Cron(src, e) = job {
         let user = job_user(job, &m.cron.account);
-        let info = fields()
+        let info = div()
             .child(line("ui-manage-source", cron_source_description(src, &user)))
             .child(line("ui-manage-user", user))
             .child(line("ui-manage-comment", e.comment.clone()))
@@ -554,14 +554,13 @@ pub(super) fn inspector(store: &Entity<ManageStore>, w: &mut Window, cx: &mut Ap
                 command.render(
                     t("ui-manage-command"),
                     None,
-                    None,
-                    fields()
+                    div()
                         .py(px(dim.spacing[1]))
                         .child(ui::command_line("job-command-line", e.command.clone(), theme)),
                     theme,
                 ),
             )
-            .child(source.with_action(action).render(t("ui-manage-source"), None, None, info, theme));
+            .child(source.with_action(action).render(t("ui-manage-source"), None, info, theme));
     }
     Some(body.into_any_element())
 }

@@ -134,9 +134,9 @@ jobs:
               fi
             done
             gh release upload "$TAG" "${files[@]}"
-            gh release edit "$TAG" --notes-file "$notes"
+            gh release edit "$TAG" --title "Rokan $VERSION" --notes-file "$notes"
           else
-            gh release create "$TAG" "${files[@]}" --draft --verify-tag --notes-file "$notes"
+            gh release create "$TAG" "${files[@]}" --draft --verify-tag --title "Rokan $VERSION" --notes-file "$notes"
           fi
 
       - name: Backfill release

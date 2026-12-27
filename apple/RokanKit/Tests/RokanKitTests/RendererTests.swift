@@ -1,6 +1,8 @@
 // End-to-end tests of terminal text shaping and rasterization on mock frames.
 // Courier New covers Hebrew. Apple Chancery shapes quotes across spaces, exposing incorrect segment joins.
 // Compare ligatures against individually shaped characters. The Ethiopic sample barely exceeds one cell.
+// Glyphs placed without shaping are compared with the same rows shaped run by run, which the layouter still does for
+// other fonts. Cursor addressing starts every sample on its own row or column, so none of them wraps.
 import CoreText
 import Foundation
 import RokanCore
@@ -24,6 +26,101 @@ import Testing
             var glyphs = [CGGlyph](repeating: 0, count: CTRunGetGlyphCount(run))
             CTRunGetGlyphs(run, CFRange(), &glyphs)
             return glyphs
+        }
+    }
+
+    private struct Placed: Equatable {
+        let font: String
+        let size: CGFloat
+        let color: CGColor
+        let glyph: CGGlyph
+        let col: Int
+        let x: Int
+        let y: Int
+    }
+
+    private func placed(_ layout: RowLayout) -> [Placed] {
+        layout.runs.flatMap { run in
+            run.glyphs.indices.map { i in
+                Placed(
+                    font: CTFontCopyPostScriptName(run.font) as String, size: CTFontGetSize(run.font), color: run.color,
+                    glyph: run.glyphs[i], col: run.cols[i],
+                    x: Int((run.positions[i].x * 1000).rounded()), y: Int((run.positions[i].y * 1000).rounded())
+                )
+            }
+        }
+    }
+
+    private func expectSameAsWholeRuns(_ samples: [String], cols: Int, width: Int, style: String = "0") async throws {
+        let perRow = cols / width
+        let rows = (samples.count + perRow - 1) / perRow
+        let feed = samples.enumerated().map { "\u{1b}[\($0 / perRow + 1);\($0 % perRow * width + 1)H\u{1b}[0;\(style)m\($1)" }.joined()
+        let scene = try await scene(feed, cols: UInt16(cols), rows: UInt16(rows))
+        defer { scene.fixture.model.shutdown() }
+        var whole = scene.layouter
+        #expect(!whole.whole)
+        whole.whole = true
+        for row in 0..<rows {
+            let (new, old) = scene.handle.withFrame { (scene.layouter.layout(frame: $0, row: row), whole.layout(frame: $0, row: row)) }!
+            #expect(!old.runs.isEmpty && placed(new) == placed(old), "style \(style): \(old.text)")
+        }
+    }
+
+    @Test(arguments: ["0", "1", "3", "1;3"])
+    func placedGlyphsMatchWholeRuns(_ style: String) async throws {
+        let samples = [
+            "plain Text 0123 fi ffi www 0xFF \u{1b}[31mab\u{1b}[32mcd\u{1b}[34me",
+            "-> => != == === !== := :: <= <- <-- <-> <=> && || |> // /* */ ## ... ?? </ /> <!-- --- [| |] ~~> x->y a!=b",
+            "\u{1b}[31m-\u{1b}[32m> \u{1b}[31m!\u{1b}[33m= \u{1b}[34m:\u{1b}[35m= A\u{1b}[31m:\u{1b}[32mB \u{1b}[31ma->\u{1b}[32mb",
+            "/\\ /\\  \\/ ./\\ /\\. a/\\ /\\b \u{1b}[31m/\\\u{1b}[32m \\/ /usr / bin C:\\x",
+            "<-1> <-12> x<-1 a<-9b <-a> <- >",
+            "12:34:56 A:B a:b x:1 A: :B \u{C9}:\u{C9} http://a::b/c?d=e&&f A` A`b `a` 0`1 `` ``` key: value",
+            "\u{4E2D}\u{6587}->\u{FF0C}abc\u{65E5}\u{672C} \u{D55C}\u{AD6D} \u{FF21}:\u{FF22}",
+            "\u{1F600}!=\u{26A0}\u{FE0F} \u{26A0} \u{2713} \u{1F1E8}\u{1F1F3} \u{2192}->",
+            "e\u{301}-> x\u{301}y a\u{308}:B \u{1200}->\u{0915}\u{093F}",
+            "\u{5E9}\u{5DC}\u{5D5}\u{5DD} (abc) -> [\u{5E9}] 12:34",
+            "\u{645}\u{631}\u{62D}\u{628}\u{627} (abc) \u{644}\u{627} -> 123",
+            "\u{E9}\u{D7}\u{DF} A\u{DF} \u{3A3}\u{384} \u{384}\u{384} \u{44F}\u{2502}\u{2588}\u{250C}\u{2500}\u{28FF}",
+            "\u{1b}[4mun->der\u{1b}[24m<-\u{1b}[9mst!=ruck\u{1b}[29m \u{1b}[7minv=>erse\u{1b}[27m \u{1b}[8m->\u{1b}[28m",
+        ]
+        try await expectSameAsWholeRuns(samples, cols: 120, width: 120, style: style)
+    }
+
+    @Test(arguments: ["0", "1", "3", "1;3"])
+    func symbolsMatchWholeRunsInEveryContext(_ style: String) async throws {
+        let symbols = (0x21...0x7E).map { Character(Unicode.Scalar($0)) }.filter { !$0.isLetter && !$0.isNumber }
+        var samples = symbols.flatMap { a in symbols.map { "\(a)\($0)" } } + symbols.map(String.init)
+        samples = ["a", "A", "0", " "].flatMap { before in ["b", "F", "9", " "].flatMap { after in samples.map { before + $0 + after } } }
+        try await expectSameAsWholeRuns(samples, cols: 500, width: 5, style: style)
+    }
+
+    @Test func charactersThatStandAloneMatchWholeRuns() async throws {
+        let characters = (UInt16(0xA0)...0x28FF).filter(RowLayouter.standsAlone).map { Character(Unicode.Scalar($0)!) }
+        let samples = characters.map { "\($0)\($0)A\($0)a\($0)0\($0)-\($0)/\($0) \($0) " }
+        try await expectSameAsWholeRuns(samples, cols: 480, width: 16)
+    }
+
+    @Test func onlyJoinedSymbolsAreShapedAndOncePerStyle() async throws {
+        let scene = try await scene("ab \u{1b}[31mcd\u{1b}[1mef\r\n\u{1b}[0ma->b \u{1b}[31m->\u{1b}[32m->\r\n\u{1b}[1mx->y->")
+        defer { scene.fixture.model.shutdown() }
+        for (row, count) in [(0, 0), (1, 1), (2, 2), (1, 2)] {
+            _ = scene.layout(row: row)
+            #expect(scene.layouter.clusters.count == count)
+        }
+    }
+
+    @Test func otherSizesAndFontsKeepTheirOwnGlyphs() async throws {
+        let scene = try await scene("ab->\u{1b}[31mab \u{1b}[1mab->")
+        defer { scene.fixture.model.shutdown() }
+        for (family, size) in [("JetBrains Mono", CGFloat(13)), ("JetBrains Mono", 20), ("Courier New", 13), ("JetBrains Mono", 13)] {
+            let font = TerminalFont(family: family, size: size, scale: 2)
+            let layouter = RowLayouter(font: font, colors: ColorCache(colorSpace: RowScene.srgb), theme: scene.theme)
+            #expect(layouter.whole != (family == "JetBrains Mono"))
+            let layout = scene.handle.withFrame { layouter.layout(frame: $0, row: 0) }!
+            let glyphs = placed(layout)
+            let names = [false, true].map { CTFontCopyPostScriptName(font.font(bold: $0, italic: false)) as String }
+            #expect(Set(glyphs.map(\.font)) == Set(names) && glyphs.allSatisfy { $0.size == size })
+            #expect(glyphs.allSatisfy { $0.x == Int((CGFloat($0.col) * font.cellWidth * 1000).rounded()) })
         }
     }
 

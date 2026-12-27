@@ -56,7 +56,6 @@ struct ButtonFace: ViewModifier {
     @Environment(SettingsStore.self) private var settings
     @Environment(\.isEnabled) private var enabled
     @Environment(\.isFocused) private var focused
-    @Environment(\.quietFocus) private var quietFocus
     #if canImport(RokanMock)
     @Environment(\.forcedState) private var forcedState
     #endif
@@ -78,7 +77,7 @@ struct ButtonFace: ViewModifier {
             .font(Font(theme.font(size == .compact ? .small : .body)))
             .imageScale(size == .compact ? .small : .medium)
             .fontWeight(kind == .primary ? .semibold : .medium)
-            .foregroundStyle(theme.color(colors.text))
+            .foregroundStyle(theme.color(on ? .statusInfo : colors.text))
             .lineLimit(1)
             .padding(.horizontal, theme.spacing(size == .compact ? 1 : 2))
             .frame(height: size.height(theme.metrics))
@@ -93,7 +92,7 @@ struct ButtonFace: ViewModifier {
                 }
             }
             .contentShape(shape)
-            .focusRing(focused && !quietFocus, theme: theme, radius: radius)
+            .focusRing(focused, theme: theme, radius: radius)
             .opacity(state == .disabled ? Double(theme.metrics.disabledOpacity) : 1)
             .onHover { hovering = $0 }
             .animation(motion.hover, value: hovering)

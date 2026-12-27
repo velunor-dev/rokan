@@ -1,9 +1,67 @@
 //! A normal border participates in layout and a drop shadow covers transparent faces, so `focus_ring` draws an inset
 //! shadow inside the control's bounds; while it shows it stands in for the control's own shadows.
 //! The outer stroke follows the visible face, which may be smaller than the hit target.
+//! Rings, and the stroke of a text field, show once Tab moves the focus, until a click, and not on what a dialog focuses as
+//! it opens. Arrow keys never bring them up. GPUI counts any key as keyboard input and any mouse move as the end of it, so
+//! `NAVIGATING` holds the answer: `track` follows Tab in all windows and `presses` the clicks in one. A dialog or a popup
+//! window takes the flag with `pause` and gives it back with `resume` when it closes. Ask `keyboard_focus` for anything drawn by hand; clippy.toml keeps GPUI's own checks out.
 //! `ringed` also searches layer scenes and matches a ring by size, not position: a layer paints in its own space.
 use super::*;
 use gpui_kit::{BoxShadow, ClickEvent, FocusHandle, Hsla};
+use std::cell::Cell;
+
+thread_local! { static NAVIGATING: Cell<bool> = const { Cell::new(false) } }
+
+pub(crate) fn track(cx: &mut App) {
+    cx.intercept_keystrokes(|e, w, cx| {
+        let k = &e.keystroke;
+        if k.key != "tab" || k.modifiers.control || k.modifiers.platform {
+            return;
+        }
+        // A terminal sends Tab and an editor indents with it, so there it counts only if the focus moved.
+        let types = e.context_stack.iter().any(|c| c.contains("Terminal") || c.contains("Input"));
+        let before = w.focused(cx).filter(|_| types);
+        w.defer(cx, move |w, cx| {
+            if !(types && w.focused(cx) == before) && !NAVIGATING.replace(true) {
+                w.refresh()
+            }
+        })
+    })
+    .detach()
+}
+
+pub(crate) fn presses() -> impl IntoElement {
+    let watch = |_, _, w: &mut Window, _: &mut App| {
+        w.on_mouse_event(|_: &gpui_kit::MouseDownEvent, phase, w, _| {
+            if phase.capture() && NAVIGATING.replace(false) {
+                w.refresh()
+            }
+        })
+    };
+    gpui_kit::canvas(|_, _, _| (), watch).absolute().size_0()
+}
+
+pub(crate) fn pause(w: &mut Window, cx: &mut App) -> bool {
+    let navigating = NAVIGATING.replace(false);
+    if navigating {
+        // A refresh while drawing is lost, and a cached page would keep its ring.
+        w.defer(cx, |w, _| w.refresh())
+    }
+    navigating
+}
+
+pub(crate) fn resume(navigating: bool) {
+    NAVIGATING.set(navigating)
+}
+
+#[allow(clippy::disallowed_methods)]
+pub(super) fn keyboard_input(w: &Window) -> bool {
+    w.last_input_was_keyboard()
+}
+
+pub fn keyboard_focus() -> bool {
+    NAVIGATING.get()
+}
 
 pub(super) fn focus_ring<E: StatefulInteractiveElement + Styled>(element: E, t: &Theme) -> E {
     focus_border(
@@ -14,15 +72,20 @@ pub(super) fn focus_ring<E: StatefulInteractiveElement + Styled>(element: E, t: 
 }
 
 pub(super) fn focus_border<E: StatefulInteractiveElement>(element: E, line: gpui_kit::Pixels, ink: Hsla) -> E {
-    element.focus_visible(|s| s.shadow(vec![inset(line, ink)]))
+    focus_style(element, |s| s.shadow(vec![inset(line, ink)]))
+}
+
+#[allow(clippy::disallowed_methods)]
+pub(super) fn focus_style<E: StatefulInteractiveElement>(element: E, style: impl FnOnce(gpui_kit::StyleRefinement) -> gpui_kit::StyleRefinement) -> E {
+    if NAVIGATING.get() { element.focus(style) } else { element }
 }
 
 fn inset(line: gpui_kit::Pixels, ink: Hsla) -> BoxShadow {
     BoxShadow::new(px(0.), px(0.), ink).spread_radius(line).inset()
 }
 
-pub fn focus_line(t: &Theme) -> BoxShadow {
-    inset(px(t.metrics.accent_line), t.color(StatusInfo))
+pub fn focus_line(focus: &FocusHandle, w: &Window, t: &Theme) -> Option<BoxShadow> {
+    (focus.is_focused(w) && keyboard_focus()).then(|| inset(px(t.metrics.accent_line), t.color(StatusInfo)))
 }
 
 #[derive(IntoElement)]
@@ -70,7 +133,7 @@ impl<E: ParentElement + Styled + IntoElement + 'static> RenderOnce for Outlined<
     fn render(mut self, w: &mut Window, cx: &mut App) -> impl IntoElement {
         let focus = self.focus(w, cx);
         let mut control = (self.track)(self.control, &focus);
-        if !(self.forced || focus.is_focused(w) && w.last_input_was_keyboard()) {
+        if !(self.forced || focus.is_focused(w) && keyboard_focus()) {
             return control;
         }
         let pad = self.line * 2.;
@@ -242,6 +305,73 @@ mod tests {
             assert_eq!(auto.bounds(), before);
             assert!(ringed(w, before, &s.read(cx).theme));
         });
+    }
+
+    #[gpui_kit::test]
+    fn rings_show_for_keyboard_navigation_only(cx: &mut TestAppContext) {
+        let (s, cx) = fixture(cx, 100, |s, _| {
+            let t = &s.theme;
+            div()
+                .p(px(16.))
+                .child(control("row", "Row", t).size(px(40.)))
+                .child(button("Save", ButtonKind::Primary, ControlSize::Regular).build(t))
+                .child(text_input(&s.input, t).build())
+        });
+        let shown = |cx: &mut VisualTestContext| {
+            cx.update(|w, cx| {
+                let t = &s.read(cx).theme;
+                ["row", "Save"].map(|id| ringed(w, w.find(id).bounds(), t))
+            })
+        };
+        assert_eq!(shown(cx), [false; 2], "a new window");
+        for (step, expected) in [
+            ("click", [false; 2]),
+            ("x", [false; 2]),
+            ("enter", [false; 2]),
+            ("tab", [false, true]),
+            ("enter", [false, true]),
+            ("shift-tab", [true, false]),
+            ("move", [true, false]),
+            ("x", [true, false]),
+            ("click", [false; 2]),
+            ("down", [false; 2]),
+            ("enter", [false; 2]),
+        ] {
+            match step {
+                "click" => click(cx, "row"),
+                "move" => {
+                    cx.simulate_mouse_move(point(px(90.), px(90.)), None, Default::default());
+                    draw(cx)
+                }
+                _ => key(cx, step),
+            }
+            assert_eq!(shown(cx), expected, "{step}");
+            cx.update(|w, _| assert_eq!(w.find("Save").focused(), Some(expected[1]), "{step}: the focus itself stays"));
+        }
+    }
+
+    #[gpui_kit::test]
+    fn the_button_a_dialog_focuses_is_ringed_once_the_keyboard_moves(cx: &mut TestAppContext) {
+        let (s, cx) = fixture(cx, 100, |s, _| {
+            let root = div().child(control("row", "Row", &s.theme).size(px(40.)));
+            let dialog = confirm_dialog("Delete", "Sure?", "Delete", true).cancel_first();
+            root.children((!s.events.is_empty()).then(|| dialog.build(&s.theme, |_, _, _| {})))
+        });
+        key(cx, "tab");
+        s.update(cx, |s, cx| {
+            s.events.push(1);
+            cx.notify()
+        });
+        crate::shot::finish_frames(cx);
+        for ring in [false, true] {
+            cx.update(|w, cx| {
+                let cancel = w.find("dialog-cancel");
+                assert_eq!(cancel.focused(), Some(true));
+                assert_eq!(ringed(w, cancel.bounds(), &s.read(cx).theme), ring);
+            });
+            key(cx, "tab");
+            key(cx, "shift-tab");
+        }
     }
 
     #[gpui_kit::test]

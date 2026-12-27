@@ -374,6 +374,7 @@ pub(crate) struct Pinned {
     pub metric_order: Vec<PinMetric>,
     pub show_names: bool,
     pub hide_when_locked: bool,
+    pub hide_default: bool,
 }
 
 impl Pinned {
@@ -412,6 +413,7 @@ impl Pinned {
             metric_order,
             show_names: field(doc, "pinned_names").unwrap_or(true),
             hide_when_locked: field(doc, "pinned_hide_locked").unwrap_or(false),
+            hide_default: field(doc, "pinned_hide_default").unwrap_or(true),
         }
     }
 
@@ -422,6 +424,7 @@ impl Pinned {
         doc["pinned_metric_order"] = json!(self.metric_order);
         doc["pinned_names"] = json!(self.show_names);
         doc["pinned_hide_locked"] = json!(self.hide_when_locked);
+        doc["pinned_hide_default"] = json!(self.hide_default);
     }
 }
 

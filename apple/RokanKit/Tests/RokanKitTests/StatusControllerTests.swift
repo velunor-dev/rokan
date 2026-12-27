@@ -118,11 +118,33 @@ import Testing
         #expect(!s.host.labels.contains { $0.contains(name) })
     }
 
+    @Test func iconStepsAsideOnlyWhilePinnedHostsAreShown() async throws {
+        let s = try await TrayScene()
+        defer { s.close() }
+        try await s.password()
+        #expect(s.host.isVisible)
+        let id = try await s.fixture.firstConnectionID
+        try await s.stores.pins.pin(id).get()
+        try await s.fixture.waitUntil { !s.host.isVisible }
+        try await s.stores.pins.setHideWhenLocked(true).get()
+        s.fixture.lockUnseen()
+        await s.fixture.model.lockApp()
+        try await s.fixture.waitUntil { s.host.isVisible }
+        await s.fixture.model.unlock(password: "pw")
+        try await s.fixture.waitUntil { !s.host.isVisible }
+        try await s.stores.pins.setHideDefault(false).get()
+        try await s.fixture.waitUntil { s.host.isVisible }
+        try await s.stores.pins.setHideDefault(true).get()
+        try await s.fixture.waitUntil { !s.host.isVisible }
+        try await s.stores.pins.unpin(id).get()
+        try await s.fixture.waitUntil { s.host.isVisible }
+    }
+
     @Test func clickTogglesThePanel() async throws {
         let s = try await TrayScene()
         defer { s.close() }
         s.toggle()
-        #expect(s.host.isPresented)
+        #expect(s.host.isPresented && s.host.cornerAlpha == 0)
         s.toggle()
         #expect(!s.host.isPresented)
     }

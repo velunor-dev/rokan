@@ -2,7 +2,12 @@
 //! A missed usage version returns the whole publication, which replaces every row.
 use crate::bridge::{Pulse, Store};
 use gpui_kit::{App, Context, Entity, Window, prelude::*};
-use rokan_app::{app::App as Core, monitor::*, sessions::SessionTarget};
+use rokan_app::{
+    app::App as Core,
+    hosts::{HostRow, HostStatus},
+    monitor::*,
+    sessions::SessionTarget,
+};
 use std::{collections::HashMap, sync::Arc};
 
 pub struct MonitorStore {
@@ -166,22 +171,18 @@ impl Drop for Claim {
     }
 }
 
-pub fn mount(root: &Entity<Store>, terminal: bool, w: &mut Window, cx: &mut App) {
-    claim(root, terminal, true, w, cx);
+pub fn mount(root: &Entity<Store>, host: Option<&HostRow>, w: &mut Window, cx: &mut App) {
+    claim(root, host, true, w, cx);
 }
-pub(crate) fn claim(root: &Entity<Store>, terminal: bool, monitor: bool, w: &mut Window, cx: &mut App) -> String {
+pub(crate) fn claim(root: &Entity<Store>, host: Option<&HostRow>, monitor: bool, w: &mut Window, cx: &mut App) -> String {
     let s = root.read(cx);
     let m = s.features.monitor.read(cx);
     let target = if !m.summary.enabled {
         None
-    } else if terminal {
-        target(s, m).filter(|id| *id != m.local || s.core().settings().monitor_local())
+    } else if let Some(row) = host {
+        matches!(row.status, HostStatus::Connected { .. }).then_some(row.id.as_str())
     } else {
-        s.hosts()
-            .selected
-            .as_ref()
-            .filter(|r| matches!(r.status, rokan_app::hosts::HostStatus::Connected { .. }))
-            .map(|r| r.id.as_str())
+        target(s, m).filter(|id| *id != m.local || s.core().settings().monitor_local())
     };
     let connection = target.map(str::to_owned);
     let core = s.core().clone();

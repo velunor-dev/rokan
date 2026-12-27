@@ -2268,16 +2268,40 @@ fn invalid_octal_retains_the_last_valid_boxes() {
     assert_eq!(bad.modes.mode, 0o600);
 }
 
-#[test]
-fn follow_warning_requires_a_session_and_missing_directory() {
-    for (on, session, cwd, warn) in [
-        (true, true, false, true),
-        (true, true, true, false),
-        (false, true, false, false),
-        (true, false, false, false),
-    ] {
-        assert_eq!(follow_unreported(on, session, cwd), warn);
-    }
+#[tokio::test]
+async fn a_silent_session_can_turn_on_the_integration_that_following_needs() {
+    let env = opened().await;
+    env.files.set_follow(false).await.unwrap();
+    let prompt = env.files.follow_prompt(env.session.clone()).unwrap();
+    assert!(!env.files.state(env.session.clone()).follow, "asking changes nothing");
+    assert!(prompt.text.message.contains("bash"));
+    env.files.enable_follow(prompt.connection.clone()).await.unwrap();
+    let id = Uuid::parse_str(&prompt.connection).unwrap();
+    assert_eq!(env.files.inner.hosts.profile(id, |profile| profile.options.shell_integration), Some(true));
+    assert!(env.files.state(env.session.clone()).follow);
+    let refused = env.files.follow_prompt(env.session.clone()).unwrap_err();
+    assert!(matches!(refused, AppError::Failed { message } if message == crate::i18n::t("ui-files-follow-silent")));
+}
+
+#[tokio::test]
+async fn turning_on_the_integration_of_one_host_leaves_the_directory_of_others() {
+    let env = opened().await;
+    assert!(env.state().follow);
+    env.cwd(&["/home/mock/a"]).await;
+    env.go(HOME).await.unwrap();
+    let visit = env.state().visit;
+    env.files.enable_follow(env.connection.to_string()).await.unwrap();
+    env.settle().await;
+    let now = env.state();
+    assert!((now.path.as_str(), now.visit) == (HOME, visit) && now.opening.is_none());
+}
+
+#[tokio::test]
+async fn a_windows_host_has_no_integration_to_turn_on_even_before_its_files_open() {
+    let env = env().await;
+    env.mock.set_windows(env.connection, true);
+    let refused = env.files.follow_prompt(env.session.clone()).unwrap_err();
+    assert!(matches!(refused, AppError::Failed { message } if message == crate::i18n::t("ui-files-follow-windows")));
 }
 
 #[tokio::test]

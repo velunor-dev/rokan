@@ -523,6 +523,10 @@ struct HostTable: NSViewRepresentable {
             Task { await record.apply(edit) }
         }
 
+        func clickedBesideRows() {
+            if card { hosts.selected = nil }
+        }
+
         @objc func doubleClick(_ sender: Any?) {
             open(row: table.clickedRow)
         }
@@ -662,6 +666,11 @@ extension HostActions {
 final class HostTableView: MenuTableView {
     private var coordinator: HostTable.Coordinator? {
         delegate as? HostTable.Coordinator
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        super.mouseDown(with: event)
+        if row(at: convert(event.locationInWindow, from: nil)) < 0 { coordinator?.clickedBesideRows() }
     }
 
     override func keyDown(with event: NSEvent) {

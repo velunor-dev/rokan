@@ -302,8 +302,13 @@ mod tests {
             detail.read_with(cx, |d, _| d.draws) - before
         };
         assert_eq!([drawn(cx), drawn(cx)], [1, 1]);
-        block_on(model.stop(id));
+        block_on(model.stop(id.clone()));
         assert_eq!(drawn(cx), 0);
+        let shown = |cx: &mut VisualTestContext| detail.read_with(cx, |d, _| d.last.clone().unwrap().1);
+        let before = shown(cx);
+        block_on(model.delete(id)).unwrap();
+        draw(cx);
+        assert_eq!(shown(cx).address, before.address, "the panel slides out with what it showed");
         shutdown(&store, cx);
     }
 

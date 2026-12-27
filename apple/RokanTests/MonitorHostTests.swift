@@ -76,7 +76,7 @@ import Testing
         #expect(AX.find("monitor-agent-uninstall", in: s.window) == nil)
         AX.press(try await s.reveal("monitor-agent-install"))
         _ = try await s.runningAgent()
-        #expect(s.value("monitor-agent-text") == "Running · 0.1.0")
+        #expect(s.value("monitor-agent-text") == s.monitor.agent(connection: Fixture.Showcase.hosts[0])?.text)
         #expect(AX.find("monitor-agent-install", in: s.window) == nil)
     }
 

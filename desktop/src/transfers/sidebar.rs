@@ -26,6 +26,17 @@ impl Surface {
                 }
             })
             .detach();
+            cx.observe_in(&owner, w, |s, owner, w, cx| {
+                let query = &owner.read(cx).header.filter.query;
+                if let Some(input) = &s.filter
+                    && !input.read(cx).is_composing()
+                    && ui::input_value(input, cx).as_ref() != query
+                {
+                    let query = query.clone();
+                    ui::fill_input(input, query, w, cx)
+                }
+            })
+            .detach();
             input
         });
         let h = &owner.read(cx).header;
@@ -103,18 +114,11 @@ impl Surface {
             .child(directions)
             .child(heading("ui-transfers-hosts"))
             .child(hosts);
-        div()
-            .size_full()
-            .p(px(m.spacing[1]))
-            .flex()
-            .flex_col()
-            .gap(px(m.spacing[2]))
-            .child(div().pr(px(m.h32)).child(ui::text_input(input, theme).icon(Icon::MagnifyingGlass).build()))
-            .child(
-                ui::scroll("tr-filters", div().flex_1(), ui::ScrollAxis::Vertical)
-                    .edge_fade(Background, theme)
-                    .child(heading("ui-transfers-status"))
-                    .child(list),
-            )
+        ui::sidebar(ui::sidebar_filter(input, theme).build(), theme).child(
+            ui::scroll("tr-filters", div().flex_1(), ui::ScrollAxis::Vertical)
+                .edge_fade(Background, theme)
+                .child(heading("ui-transfers-status").mt_0())
+                .child(list),
+        )
     }
 }

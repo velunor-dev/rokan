@@ -106,7 +106,7 @@ impl Page {
                 .child(div().text_color(theme.color(TextSecondary)).child(t(about)))
                 .child(diagram(from, to, theme))
         }));
-        ui::detail_section(&self.store, "forwards-kinds", t("ui-forward-types"), None, body)
+        ui::detail_section(&self.store, "forwards-kinds", t("ui-forward-types"), None, body).flush()
     }
 }
 impl Render for Page {

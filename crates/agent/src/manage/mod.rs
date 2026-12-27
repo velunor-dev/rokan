@@ -9,12 +9,10 @@ pub(crate) mod files;
 pub(crate) mod firewall;
 pub(crate) mod guard;
 mod job;
-pub(crate) mod latency;
 mod logs;
 pub(crate) mod nginx;
 pub(crate) mod packages;
 pub(crate) mod plugin;
-mod route;
 pub(crate) mod security;
 mod services;
 pub(crate) mod sites;
@@ -34,6 +32,8 @@ use rokan_collect::plugins::UninstallOptions;
 
 use crate::exec::{self, Output, Program, checked};
 use crate::serve::Operation;
+use crate::wire::file_error;
+use crate::{latency, route};
 
 #[derive(Clone)]
 pub(crate) struct Manager {
@@ -270,8 +270,11 @@ pub(crate) fn dispatch(request: ManageRequest, op: &mut Operation<'_>) -> Reply 
             truncated: false,
         }
         .encode(),
-        RouteTest { route } => route::run(op, &route),
-        req @ (LatencyList { .. } | LatencyHistory { .. } | LatencySet { .. }) => latency::dispatch(op.manager, req),
+        RouteTest { route } => route::run(&route, |report| match report {
+            None => op.check(),
+            Some(report) => op.chunk(report),
+        }),
+        req @ (LatencyList { .. } | LatencyHistory { .. } | LatencySet { .. }) => latency::dispatch(op.manager.latency.as_ref(), req),
         Heartbeat => Err(ManageError::Invalid),
     }
 }
@@ -304,12 +307,5 @@ impl Operation<'_> {
             return Ok(output);
         }
         checked(output)
-    }
-}
-
-fn file_error(error: std::io::Error) -> ManageError {
-    match error.kind() {
-        std::io::ErrorKind::NotFound => ManageError::NotFound,
-        _ => ManageError::Failed { message: error.to_string() },
     }
 }

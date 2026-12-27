@@ -157,7 +157,7 @@ pub fn settings_search(query: &str, platform: SettingsPlatform, actions: Vec<Sho
         for &(id, hint) in rows {
             match id {
                 "ui-settings-launch-at-login" | "ui-local-shell" if !windows => continue,
-                "ui-pin-show-names" if !mac => continue,
+                "ui-pin-show-names" | "ui-pin-hide-default" if !mac => continue,
                 "ui-cloud-backup" | "ui-cloud-auto" | "ui-cloud-last" | "ui-cloud-history" | "ui-cloud-add" if !account => continue,
                 "ui-update-auto-download" if !updates => continue,
                 _ => add(id, hint, true),
@@ -238,6 +238,7 @@ pub fn settings_search(query: &str, platform: SettingsPlatform, actions: Vec<Sho
             ("ui-pin-disk", Some("ui-pin-metrics-hint")),
             ("ui-pin-show-names", None),
             ("ui-pin-hide-when-locked", None),
+            ("ui-pin-hide-default", None),
         ],
     );
     section(

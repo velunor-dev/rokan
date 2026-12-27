@@ -38,7 +38,7 @@ pub fn panel(id: &'static str, store: Entity<Store>, cx: &mut App) -> AnyView {
                 for pulse in &pulses {
                     cx.observe(pulse, |_, _, cx| cx.notify()).detach()
                 }
-                inspector::Inspector(store)
+                inspector::Inspector::new(store)
             })
             .into()
         }

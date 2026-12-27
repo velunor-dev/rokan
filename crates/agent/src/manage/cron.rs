@@ -10,6 +10,7 @@
 //! backup unless a fresh read confirms that the original table is still in place.
 //! Timer Result describes the timer itself. Query the triggered service for its result.
 //! list-timers also resolves monotonic timers to local timestamps under LC_ALL=C.
+//! One timer template, such as chrony-dnssrv@.timer, makes systemctl show fail for every timer named with it.
 
 use super::files::{atomic_write, create, private_dir, timestamp};
 use std::collections::{BTreeMap, HashMap};
@@ -537,6 +538,7 @@ fn timers(op: &Operation<'_>, scope: Scope) -> Result<Vec<Timer>, ManageError> {
         let mut fields = row.split_ascii_whitespace();
         if let (Some(unit), Some(state)) = (fields.next(), fields.next())
             && systemd::valid_unit(unit, ".timer")
+            && !systemd::template(unit)
             && state != "alias"
         {
             names.insert(unit, (state, None));
@@ -560,7 +562,7 @@ fn timers(op: &Operation<'_>, scope: Scope) -> Result<Vec<Timer>, ManageError> {
         let mut args = vec![
             "show",
             "--all",
-            "--property=Id,Unit,Triggers,UnitFileState,ActiveState,TimersCalendar,TimersMonotonic,NextElapseUSecRealtime",
+            "--property=Id,Unit,Triggers,LoadState,UnitFileState,ActiveState,TimersCalendar,TimersMonotonic,NextElapseUSecRealtime",
             "--",
         ];
         args.extend_from_slice(chunk);
@@ -572,6 +574,12 @@ fn timers(op: &Operation<'_>, scope: Scope) -> Result<Vec<Timer>, ManageError> {
             let Some((state, next)) = names.get_mut(unit) else {
                 continue;
             };
+            if services::absent(
+                property(record, "LoadState").unwrap_or_default(),
+                property(record, "ActiveState").unwrap_or_default(),
+            ) {
+                continue;
+            }
             let enabled = matches!(property(record, "UnitFileState").unwrap_or(state), "enabled" | "enabled-runtime")
                 || property(record, "ActiveState") == Some("active");
             let next = next.take().or_else(|| {

@@ -166,6 +166,10 @@ impl Shell {
                 ("escape", "CommandBar > Input"),
                 ("up", "CommandHistory > CommandBar > Input"),
                 ("down", "CommandHistory > CommandBar > Input"),
+                // The root moves the focus with Tab and copies with Ctrl+C; both belong to the shell here.
+                ("tab", "Terminal"),
+                ("shift-tab", "Terminal"),
+                ("ctrl-c", "Terminal"),
             ]
             .map(|(key, context)| gpui_kit::KeyBinding::new(key, gpui_kit::NoAction, Some(context))),
         );
@@ -353,6 +357,7 @@ impl Shell {
             tray_panel: None,
             importer: None,
         };
+        ui::track(cx);
         shell.sync(window, cx);
         shell
     }
@@ -639,6 +644,7 @@ impl Render for Shell {
             .text_color(theme.color(ThemeColorName::Text))
             .text_size(px(m.body))
             .line_height(gpui_kit::relative(ui::ROW_LINE))
+            .child(ui::presses())
             .child(bar)
             .when_some(self.zoom_error.as_ref().filter(|_| shell), |root, error| {
                 root.child(ui::error_text_small("zoom-error", error.clone(), theme).debug_selector(|| "zoom-error".into()))
@@ -1261,20 +1267,12 @@ pub(crate) mod tests {
     }
 
     #[gpui_kit::test]
-    fn nav_lists_seven_pages_and_overflows(cx: &mut TestAppContext) {
+    fn nav_lists_five_pages_and_overflows(cx: &mut TestAppContext) {
         use gpui_kit::test::TestWindowExt as _;
         let (store, shell, cx) = live(cx);
-        for (i, page) in [
-            AppPage::Overview,
-            AppPage::Terminal,
-            AppPage::Transfers,
-            AppPage::Containers,
-            AppPage::Manage,
-            AppPage::Forwards,
-            AppPage::Ai,
-        ]
-        .into_iter()
-        .enumerate()
+        for (i, page) in [AppPage::Overview, AppPage::Terminal, AppPage::Containers, AppPage::Manage, AppPage::Forwards]
+            .into_iter()
+            .enumerate()
         {
             let pt = cx.update(|w, _| {
                 if page == AppPage::Manage {
@@ -1287,16 +1285,65 @@ pub(crate) mod tests {
             draw(cx);
             assert_eq!(shell.read_with(cx, |s, _| s.page), page);
         }
-        for badge in ["nav-badge-2", "nav-badge-5"] {
-            assert!(cx.debug_bounds(badge).is_some())
-        }
+        assert!(cx.debug_bounds("nav-badge-4").is_some());
+        assert!(cx.update(|w, _| w.try_find(("nav", 5usize)).is_none()));
         cx.update(|w, _| w.activate_window());
-        cx.simulate_resize(size(px(1024.), px(640.)));
+        cx.simulate_resize(size(px(800.), px(640.)));
         crate::shot::finish_frames(cx);
         let more = cx.debug_bounds("nav-more-selected").unwrap();
+        cx.update(|w, _| {
+            let icons = ["nav-more", "nav-transfers", "nav-ai", "notifications", "nav-settings"].map(|id| w.find(id).bounds());
+            assert!(icons.windows(2).all(|pair| pair[0].right() <= pair[1].left()), "{icons:?}");
+            let captions = if cfg!(windows) { crate::titlebar::CAPTIONS_WIDTH } else { 0. };
+            assert!(icons[4].right() <= w.viewport_size().width - px(captions), "{icons:?}");
+        });
+        shell.update_in(cx, |s, w, cx| s.show(Some(AppPage::Ai), w, cx));
+        crate::shot::finish_frames(cx);
+        assert!(cx.debug_bounds("nav-more-selected").is_none() && cx.debug_bounds("selection-slide").is_none());
+        shell.update_in(cx, |s, w, cx| s.show(Some(AppPage::Forwards), w, cx));
+        crate::shot::finish_frames(cx);
+        assert_eq!(cx.debug_bounds("nav-more-selected"), Some(more));
         shell.update_in(cx, |s, w, cx| s.show(Some(AppPage::Overview), w, cx));
         draw(cx);
         assert_eq!(cx.debug_bounds("selection-slide"), Some(more));
+        shutdown(&store, cx);
+    }
+
+    #[gpui_kit::test]
+    fn a_page_change_closes_the_popovers_of_the_top_bar(cx: &mut TestAppContext) {
+        use gpui_kit::test::TestWindowExt as _;
+        let (store, shell, cx) = live(cx);
+        for (icon, popover) in [("nav-transfers", "transfers-popover"), ("notifications", "bell-activity")] {
+            for page in [AppPage::Settings, AppPage::Overview] {
+                cx.update(|w, cx| w.click(icon, cx));
+                crate::shot::finish_frames(cx);
+                assert!(cx.debug_bounds(popover).is_some());
+                shell.update_in(cx, |s, w, cx| s.show(Some(page), w, cx));
+                crate::shot::finish_frames(cx);
+                assert!(cx.debug_bounds(popover).is_none(), "{icon} {page:?}");
+                assert!(cx.update(|w, cx| w.focused(cx).is_some_and(|f| f.is_rendered(w))));
+            }
+        }
+        shutdown(&store, cx);
+    }
+
+    #[gpui_kit::test]
+    fn the_ai_icon_opens_its_page_and_is_selected_there(cx: &mut TestAppContext) {
+        use gpui_kit::test::TestWindowExt as _;
+        let (store, shell, cx) = live(cx);
+        cx.simulate_accessibility_activation();
+        let selected = |cx: &mut VisualTestContext| {
+            draw(cx);
+            cx.update(|w, _| {
+                ["ui-nav-transfers", "ui-nav-ai", "ui-nav-settings"].map(|name| crate::ui::aria(w, &rokan_app::i18n::t(name))["selected"].as_bool())
+            })
+        };
+        assert_eq!(selected(cx), [Some(false); 3]);
+        cx.update(|w, cx| w.click("nav-ai", cx));
+        wait_until(cx, |cx| shell.read_with(cx, |s, _| s.page == AppPage::Ai));
+        assert_eq!(selected(cx), [Some(false), Some(true), Some(false)]);
+        shell.update_in(cx, |s, w, cx| s.show(Some(AppPage::Settings), w, cx));
+        assert_eq!(selected(cx), [Some(false), Some(false), Some(true)]);
         shutdown(&store, cx);
     }
 
@@ -1350,6 +1397,36 @@ pub(crate) mod tests {
             |cx| cx.update(|w, cx| w.click("dialog-cancel", cx)),
         );
         assert!(!cx.windows().is_empty());
+        shutdown(&store, cx);
+    }
+
+    #[gpui_kit::test]
+    fn a_dialog_opens_without_a_focus_ring_and_gives_it_back(cx: &mut TestAppContext) {
+        use gpui_kit::test::{TestQueryExt as _, TestWindowExt as _};
+        let (store, _, cx) = live(cx);
+        cx.update(|w, _| w.activate_window());
+        let page = |cx: &mut VisualTestContext| {
+            crate::shot::finish_frames(cx);
+            cx.update(|w, cx| {
+                let focused = w.elements().into_iter().rev().find(|e| e.try_focused() == Ok(Some(true)));
+                focused.is_some_and(|e| ui::ringed(w, e.bounds(), store.read(cx).theme()))
+            })
+        };
+        let buttons = |cx: &mut VisualTestContext| {
+            crate::shot::finish_frames(cx);
+            cx.update(|w, cx| ["dialog-cancel", "dialog-confirm"].map(|b| ui::ringed(w, w.find(b).bounds(), store.read(cx).theme())))
+        };
+        cx.simulate_keystrokes("tab tab");
+        assert!(page(cx));
+        cx.dispatch_action(Quit);
+        assert_eq!(buttons(cx), [false, false], "a dialog that just opened");
+        assert!(!page(cx), "the page behind it");
+        cx.simulate_keystrokes("tab");
+        assert_eq!(buttons(cx), [true, false]);
+        cx.simulate_keystrokes("shift-tab");
+        assert_eq!(buttons(cx), [false, true], "the default button once the keyboard is back on it");
+        cx.simulate_keystrokes("escape");
+        assert!(page(cx), "the control that had it before");
         shutdown(&store, cx);
     }
 

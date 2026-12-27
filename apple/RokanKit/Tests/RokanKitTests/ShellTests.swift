@@ -17,7 +17,7 @@ import Testing
         let fixture = try await Fixture.make(Fixture.showcase)
         defer { fixture.model.shutdown() }
         func widths(_ count: Int) -> [CGFloat] {
-            TopBar.pages(tabs: count, transfers: UInt32(count), forwards: UInt32(count)).map { choice in
+            TopBar.pages(tabs: count, forwards: UInt32(count)).map { choice in
                 let tab = TabChoice(choice: choice, selected: count > 0, segment: nil) {}
                 return NSHostingView(rootView: tab.fixedSize().environment(fixture.model.settings)).fittingSize.width
             }
@@ -25,7 +25,7 @@ import Testing
         for scale: UInt32 in [80, 100, 150] {
             let settings = fixture.model.settings
             try await settings.setUiScale(scale)
-            let plain = TopBar.pages(tabs: 0, transfers: 0, forwards: 0).map { page in
+            let plain = TopBar.pages(tabs: 0, forwards: 0).map { page in
                 let choice = Choice(value: page.value, title: page.title, identifier: page.identifier)
                 let tab = TabChoice(choice: choice, selected: false, segment: nil) {}
                 return NSHostingView(rootView: tab.fixedSize().environment(settings)).fittingSize.width
@@ -58,6 +58,28 @@ import Testing
             try await settings.setShortcut(.closeTab, key: key, modifiers: key.isEmpty ? [] : [.primary, .alt])
             #expect(TabBar.closeMenu(["a"], tab: "a", settings: settings) { _ in }.first?.shortcut == shown)
         }
+    }
+
+    @Test func everySidebarStartsWithTheSameBox() async throws {
+        let scene = try await ShellScene.make()
+        AX.enable(true)
+        defer { AX.enable(false); scene.close() }
+        func box(_ page: AppPage, _ id: String) async throws -> CGRect {
+            scene.fixture.model.page = page
+            try await scene.until { scene.field(id) != nil || AX.find(id, in: scene.frame) != nil }
+            scene.hosting.layoutSubtreeIfNeeded()
+            let field = scene.field(id)
+            return try field.map { scene.frame.convertToScreen($0.convert($0.bounds, to: nil)) } ?? #require(AX.frame(id, in: scene.frame))
+        }
+        let field = try await box(.overview, "sidebar-filter")
+        for (page, id) in [(AppPage.transfers, "transfers-filter"), (.forwards, "forwards-filter"), (.containers, "container-host-filter")] {
+            #expect(try await box(page, id) == field, "\(page)")
+        }
+        let picker = try await box(.manage, "manage-host")
+        let dock = try #require(AX.frame("dock-leading", in: scene.frame))
+        let (theme, inset) = (scene.settings.theme, scene.settings.theme.spacing(1))
+        let height = CGFloat(theme.metrics.h32)
+        #expect(picker == CGRect(x: dock.minX + inset, y: field.midY - height / 2, width: dock.width - 2 * inset, height: height))
     }
 
     @Test(arguments: [false, true]) func polishManageEmptyStates(hasHosts: Bool) async throws {
@@ -134,17 +156,19 @@ import Testing
     }
 
     @Test func pageArrowsAndCounts() {
-        let tabs = TopBar.pages(tabs: 4, transfers: 2, forwards: 1)
+        let tabs = TopBar.pages(tabs: 4, forwards: 1)
         let pages = tabs.map(\.value)
-        #expect(pages == [.overview, .terminal, .transfers, .containers, .manage, .forwards, .ai])
-        #expect(tabs.map(\.detail) == [nil, "4", "2", nil, nil, "1", nil])
-        #expect(TopBar.pages(tabs: 0, transfers: 0, forwards: 0).allSatisfy { $0.detail == nil })
+        #expect(pages == [.overview, .terminal, .containers, .manage, .forwards])
+        #expect(tabs.map(\.detail) == [nil, "4", nil, nil, "1"])
+        #expect(TopBar.pages(tabs: 0, forwards: 0).allSatisfy { $0.detail == nil })
         #expect(pages.neighbour(of: .overview, moving: .right) == .terminal)
         #expect(pages.neighbour(of: .forwards, moving: .left) == .manage)
-        #expect(pages.neighbour(of: .forwards, moving: .right) == .ai)
+        #expect(pages.neighbour(of: .forwards, moving: .right) == nil)
         #expect(pages.neighbour(of: .overview, moving: .left) == nil)
-        #expect(pages.neighbour(of: .settings, moving: .right) == .overview)
-        #expect(pages.neighbour(of: .settings, moving: .left) == .ai)
+        for page: AppPage in [.transfers, .ai, .settings] {
+            #expect(pages.neighbour(of: page, moving: .right) == .overview)
+            #expect(pages.neighbour(of: page, moving: .left) == .forwards)
+        }
         #expect(pages.neighbour(of: .overview, moving: .up) == nil)
     }
 
@@ -165,27 +189,32 @@ import Testing
         defer { AX.enable(false); scene.close() }
         try await scene.fixture.speaking("en") {
             scene.window.leadingInset = 100
-            scene.resize(1024)
-            try await scene.until { scene.window.size.width == 1024 }
+            scene.resize(900)
+            try await scene.until { scene.window.size.width == 900 }
             let narrowTerminal = try #require(AX.frame("topbar-local-terminal", in: scene.frame)).width
             let more = try #require(AX.find("nav-more", in: scene.frame))
             #expect(AX.name(more) == "More pages")
             #expect(!AX.selected(more))
-            let ids = TopBar.pages(tabs: 0, transfers: 0, forwards: 0).map(\.identifier)
+            let ids = TopBar.pages(tabs: 0, forwards: 0).map(\.identifier)
             let visible = ids.filter { AX.find($0, in: scene.frame) != nil }
             #expect(!visible.isEmpty && visible.count < ids.count)
             #expect(visible == Array(ids.prefix(visible.count)))
-            scene.fixture.model.page = .ai
+            let icons = try ["nav-transfers", "nav-ai", "topbar-notifications", "nav-settings"].map { try #require(AX.frame($0, in: scene.frame)) }
+            #expect(zip(icons, icons.dropFirst()).allSatisfy { $0.maxX <= $1.minX } && icons[3].maxX <= scene.frame.frame.maxX, "\(icons)")
+            scene.fixture.model.page = .forwards
             try await scene.until { AX.find("nav-more", in: scene.frame).map(AX.selected) == true }
-            #expect(AX.find("nav-more", in: scene.frame).map(AX.value) == "AI")
+            #expect(AX.find("nav-more", in: scene.frame).map(AX.value) == "Port Forwarding")
+            for page: AppPage in [.ai, .transfers] {
+                scene.fixture.model.page = page
+                try await scene.until { AX.find("nav-more", in: scene.frame).map(AX.selected) == false }
+                #expect(ids.compactMap { AX.find($0, in: scene.frame) }.allSatisfy { !AX.selected($0) })
+            }
             AX.press(try #require(AX.find("nav-more", in: scene.frame)))
-            try await scene.until { AX.find("nav-ai", in: scene.frame).map(AX.selected) == true }
-            #expect(ids.dropFirst(visible.count).allSatisfy { AX.find($0, in: scene.frame) != nil })
+            try await scene.until { ids.allSatisfy { AX.find($0, in: scene.frame) != nil } }
             AX.press(try #require(AX.find("nav-forwards", in: scene.frame)))
             try await scene.until { scene.fixture.model.page == .forwards }
             scene.resize(1600)
             try await scene.until { AX.find("nav-forwards", in: scene.frame).map(AX.selected) == true && AX.find("nav-more", in: scene.frame) == nil }
-            #expect(AX.find("nav-ai", in: scene.frame) != nil)
             #expect(try #require(AX.frame("topbar-local-terminal", in: scene.frame)).width > narrowTerminal)
         }
     }
@@ -207,7 +236,7 @@ import Testing
             let items = [
                 ("topbar-local-terminal", "Local Terminal"), ("layout-toggle-leading", "Sidebar, expanded"),
                 ("layout-toggle-bottom", "Bottom panel, expanded"), ("layout-toggle-trailing", "Details, expanded"),
-                ("topbar-notifications", "Notifications"), ("nav-settings", "Settings"),
+                ("nav-transfers", "Transfers"), ("nav-ai", "AI"), ("topbar-notifications", "Notifications"), ("nav-settings", "Settings"),
             ]
             try await s.until { items.allSatisfy { AX.find($0.0, in: s.frame) != nil } }
             let frames = try items.map { try #require(AX.frame($0.0, in: s.frame)) }
@@ -221,7 +250,7 @@ import Testing
                 try await s.until { s.window.size.width == width }
                 let field = try #require(s.field("global-search"))
                 let box = s.frame.convertToScreen(field.convert(field.bounds, to: nil))
-                let last = try #require(AX.frame("nav-more", in: s.frame) ?? AX.frame("nav-ai", in: s.frame))
+                let last = try #require(AX.frame("nav-more", in: s.frame) ?? AX.frame("nav-forwards", in: s.frame))
                 let button = try #require(AX.frame("topbar-local-terminal", in: s.frame))
                 #expect(box.width > 0 && last.maxX < box.minX && box.maxX < button.minX, "\(width): \(last), \(box), \(button)")
             }
@@ -294,6 +323,68 @@ import Testing
             try await s.until { unread() == 0 && bell().map(AX.value) == "" && bell().map(AX.selected) == true }
             try await failConnection(s)
             try await s.until { unread() == 0 }
+        }
+    }
+
+    @Test(arguments: ["nav-transfers", "topbar-notifications"]) func aPageChangeClosesThePopover(of icon: String) async throws {
+        let s = try await ShellScene.make()
+        AX.enable(true)
+        defer {
+            AX.enable(false)
+            s.close()
+        }
+        let selected = { AX.find(icon, in: s.frame).map(AX.selected) }
+        for page: AppPage in [.settings, .overview] {
+            AX.press(try #require(AX.find(icon, in: s.frame)))
+            try await s.until { selected() == true }
+            s.fixture.model.page = page
+            try await s.until { selected() == false }
+        }
+    }
+
+    @Test func theTransfersIconListsThemAndTheAiIconOpensItsPage() async throws {
+        let s = try await ShellScene.make()
+        AX.enable(true)
+        defer {
+            AX.enable(false)
+            s.close()
+        }
+        try await s.fixture.speaking("en") {
+            let model = s.fixture.model
+            let transfers = s.stores.transfers
+            let find = { AX.find($0, in: s.frame) }
+            let list = { find("popover-transfers-pause-all") }
+            let place = try await s.fixture.opened(s.stores, host: Fixture.Showcase.hosts[0])
+            let rows = try ["notes.txt", "backup.tar.gz"].map { try s.fixture.fileID(s.stores.files, named: $0) }
+            #expect(await transfers.download(at: place, rows: rows, to: FileManager.default.temporaryDirectory.path).message == nil)
+            model.page = .overview
+            try await s.until { transfers.snapshot.running == 2 && find("nav-transfers").map(AX.value) == "In progress 2" }
+            #expect(find("nav-transfers").map(AX.selected) == false)
+            let id = try #require(transfers.pages(nil).row(at: 1)).id
+
+            s.frame.orderFrontRegardless()
+            AX.press(try #require(find("nav-transfers")))
+            try await s.until { find("popover-transfer-pause-\(id)") != nil && find("nav-transfers").map(AX.selected) == true }
+            let center = { AX.frame($0, in: s.frame)?.midX }
+            try await s.until { center("popover-transfers-pause-all") == center("popover-transfer-remove-\(id)") }
+            AX.press(try #require(find("popover-transfer-pause-\(id)")))
+            try await s.until { transfers.row(id)?.state == .paused && find("popover-transfer-resume-\(id)") != nil }
+            #expect(list() != nil && model.page == .overview)
+            transfers.toggle(.paused)
+            transfers.setFilter(TransferFilter(query: "hidden", scope: .all, direction: nil, connection: nil))
+            AX.press(try #require(find("popover-transfer-\(id)")))
+            try await s.until { list() == nil && model.page == .transfers && transfers.selection == id }
+            #expect(transfers.view(.page).selectedIndex != nil && transfers.collapsed.isEmpty)
+            #expect(find("nav-transfers").map(AX.selected) == true)
+
+            AX.press(try #require(find("nav-ai")))
+            try await s.until { model.page == .ai && find("nav-ai").map(AX.selected) == true }
+            #expect(find("nav-transfers").map(AX.selected) == false)
+
+            AX.press(try #require(find("nav-transfers")))
+            try await s.until { find("popover-transfers-view-all") != nil }
+            AX.press(try #require(find("popover-transfers-view-all")))
+            try await s.until { list() == nil && model.page == .transfers }
         }
     }
 

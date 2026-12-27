@@ -567,6 +567,15 @@ pub(super) fn rename(from: &Path, to: &Path) -> Result<(), Fault> {
     }
 }
 
+pub(crate) fn save(path: &Path, content: &[u8]) -> io::Result<()> {
+    let new = path.with_extension("new");
+    let mut file = File::create(&new)?;
+    file.write_all(content)?;
+    file.sync_all()?;
+    drop(file);
+    rename(&new, path).map_err(|fault| io::Error::other(fault.word()))
+}
+
 fn remove_file(path: &Path) -> io::Result<()> {
     match fs::remove_file(path) {
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),

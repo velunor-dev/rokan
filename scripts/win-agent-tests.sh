@@ -2,8 +2,8 @@
 # Run the agent's Windows tests on the Windows computer that ROKAN_WIN_SSH names, a target ssh and scp accept, as an
 # administrator:
 #   ROKAN_WIN_SSH=<target> scripts/win-agent-tests.sh [unit] [service] [desktop] [measure]
-# unit is the library tests of the agent and of rokan-host, service crates/agent/tests/windows.rs. Those run by
-# default. desktop and measure are the ignored tests of that file whose names start so. They need the same account
+# unit is the library tests of the agent, of rokan-host and of rokan-probe, service crates/agent/tests/windows.rs. Those
+# run by default. desktop and measure are the ignored tests of that file whose names start so. They need the same account
 # signed in with the screen unlocked, and measure prints a table after about twelve minutes.
 # The test programs and the agent (built as it ships) go to a folder of their own in the account's home folder. The
 # tests use the name rokan-agent-test for the service, the folders and the pipes, so only one run at a time can use a
@@ -24,14 +24,15 @@ for part in "${parts[@]}"; do
 done
 source scripts/build-agent.sh --env
 target=x86_64-pc-windows-gnu
-built=$(cargo test -p rokan-agent -p rokan-host --lib --test windows --target "$target" --no-run --message-format=json-render-diagnostics)
+built=$(cargo test -p rokan-agent -p rokan-host -p rokan-probe --lib --test windows --target "$target" --no-run --message-format=json-render-diagnostics)
 executable() { jq -r "select(.executable and .profile.test and $1) | .executable" <<<"$built"; }
 unit=$(executable '.target.name == "rokan_agent"')
 host_unit=$(executable '.target.name == "rokan_host"')
+probe_unit=$(executable '.target.name == "rokan_probe"')
 service=$(executable '.target.name == "windows"')
 cargo build -p rokan-agent --profile agent --target "$target"
 agent=${CARGO_TARGET_DIR:-target}/$target/agent/rokan-agent.exe
-for file in "$unit" "$host_unit" "$service" "$agent"; do
+for file in "$unit" "$host_unit" "$probe_unit" "$service" "$agent"; do
     [[ -f $file ]] || { echo "cargo named no built program for one of the tests" >&2; exit 1; }
 done
 
@@ -42,7 +43,7 @@ remote() { ssh -o BatchMode=yes "$computer" "cmd /c $*" </dev/null; }
 clean() {
     local status=$?
     if [[ -n $made ]]; then
-        remote taskkill /f /t /im rokan-test-unit.exe /im rokan-test-host.exe /im rokan-test-service.exe >/dev/null 2>&1 || true
+        remote taskkill /f /t /im rokan-test-unit.exe /im rokan-test-host.exe /im rokan-test-probe.exe /im rokan-test-service.exe >/dev/null 2>&1 || true
         remote "$folder\\rokan-agent.exe uninstall rokan-agent-test" >/dev/null 2>&1 || true
         if ! run rokan-test-service.exe nothing_is_left --exact --ignored >/dev/null 2>&1; then
             echo "something of rokan-agent-test may be left on the Windows computer" >&2
@@ -63,6 +64,7 @@ trap clean EXIT
 trap 'exit 130' INT TERM
 cp "$unit" "$stage/rokan-test-unit.exe"
 cp "$host_unit" "$stage/rokan-test-host.exe"
+cp "$probe_unit" "$stage/rokan-test-probe.exe"
 cp "$service" "$stage/rokan-test-service.exe"
 cp "$agent" "$stage/rokan-agent.exe"
 remote "mkdir $folder"
@@ -70,9 +72,11 @@ made=yes
 scp -q -C -o BatchMode=yes "$stage"/*.exe "$computer:$folder/"
 
 unit() {
-    local host=0
-    run rokan-test-host.exe || host=1
-    run rokan-test-unit.exe && (( host == 0 ))
+    local failed=0
+    for program in host probe unit; do
+        run rokan-test-$program.exe || failed=1
+    done
+    (( failed == 0 ))
 }
 failed=()
 for part in "${parts[@]}"; do

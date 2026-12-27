@@ -1,7 +1,9 @@
 //! Page, panel and overview index one publication. Only header reads advance it, never
 //! background progress or tray reads. A row stamp includes localized text and progress.
 //! The overview keeps unfinished rows first without inheriting a table's filter or sort.
+use super::list::{group, passes};
 use super::*;
+use jiff::tz::TimeZone;
 
 const BLOCK: usize = 200;
 
@@ -243,6 +245,21 @@ impl Transfers {
         self.inner.core.notify_only(ModelId::Transfers);
     }
 
+    /// Selects a row and makes the lists show it: expands its group and drops the filter only when that hides the row.
+    pub fn reveal(&self, id: String) {
+        let mut state = self.inner.lock();
+        let Some(row) = state.get(&id).map(|row| row.view(i18n::current_tag(), &TimeZone::UTC, 0, None)) else {
+            return;
+        };
+        state.collapsed.retain(|g| *g != group(row.state));
+        if !passes(&state.filter)(&row) {
+            state.filter = TransferFilter::default();
+        }
+        state.selected = Some(id);
+        drop(state);
+        self.inner.core.notify_only(ModelId::Transfers);
+    }
+
     pub fn toggle(&self, group: TransferGroup) {
         let mut state = self.inner.lock();
         if let Some(pos) = state.collapsed.iter().position(|g| *g == group) {
@@ -411,6 +428,18 @@ pub fn transfer_finish(total: Option<u64>, moved: u64, rate: u64, now: i64) -> O
     eta_seconds(total, moved, rate)
         .and_then(|s| now.checked_add_unsigned(s))
         .filter(|&at| at < 253_402_300_800)
+}
+
+#[cfg_attr(feature = "uniffi", uniffi::export)]
+pub fn transfer_amount(moved: u64, total: Option<u64>) -> String {
+    let done = format::bytes(moved);
+    let Some(size) = total.filter(|&total| total != moved).map(format::bytes) else {
+        return done;
+    };
+    match (done.split_once(' '), size.split_once(' ')) {
+        (Some((number, unit)), Some((_, shared))) if unit == shared => format!("{number} / {size}"),
+        _ => format!("{done} / {size}"),
+    }
 }
 
 fn running_text(row: &TransferRow, lang: &str) -> String {

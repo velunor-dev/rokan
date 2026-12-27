@@ -49,9 +49,9 @@ struct TopologyInspector: View {
                     }
                     ForwardFacts(sections: detail.sections)
                 }
-                .environment(\.strongHeadings, true)
                 .overlayScrollers(fade: .panel)
             }
+            .background(theme.color(.panel))
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("topology-detail")
@@ -112,7 +112,7 @@ private struct TopologyForwardRow: View {
         .lineLimit(1)
         .font(Font(theme.font(.body)))
         .focused($focused)
-        .padding(.horizontal, theme.spacing(3))
+        .padding(.horizontal, theme.spacing(2))
         .background(hovered ? theme.color(.hoverRow) : .clear)
         .hairlineBelow()
         .onHover { hovered = $0 }

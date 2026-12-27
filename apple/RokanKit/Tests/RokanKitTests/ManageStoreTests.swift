@@ -328,7 +328,7 @@ import Testing
         let button = AX.frame(try #require(start()))
         let collapse = try #require(AX.frame("dock-trailing-collapse", in: scene.frame))
         #expect(button.maxX <= collapse.minX)
-        AX.press(try #require(AX.find("dock-leading-collapse", in: scene.frame)))
+        AX.press(try #require(AX.find("layout-toggle-leading", in: scene.frame)))
         try await scene.until { AX.find("manage-cron", in: scene.frame) != nil }
         try await scene.until { scene.settings.layouts["manage"]?.leading.collapsed == true }
         let cron = try #require(AX.find("manage-cron", in: scene.frame))

@@ -165,7 +165,7 @@ impl Samples<'_> {
                 hstack(m.spacing[3])
                     .child(compact("ui-host-import").icon(Glyph::ArrowLineDown).build(t).sample())
                     .child(compact("ui-host-action-connect").icon(Glyph::Power).build(t).sample())
-                    .child(compact("ui-files-follow").on(true).build(t).sample()),
+                    .child(compact("ui-monitor-cores").on(true).build(t).sample()),
             ),
         )
     }
@@ -244,17 +244,16 @@ impl Samples<'_> {
     fn tabs(&self) -> Div {
         let (t, m) = (self.t, self.m);
         let choice = |id: &str| Choice::new(l(id));
-        let mut transfers = choice("ui-nav-transfers").detail("2");
-        transfers.hovered = true;
+        let mut forwards = choice("ui-nav-forwards").detail("2");
+        forwards.hovered = true;
         let nav = nav_tabs(
             "nav",
             vec![
                 choice("ui-nav-overview"),
                 choice("ui-nav-terminal").detail("3"),
-                transfers,
                 choice("ui-nav-containers"),
-                choice("ui-nav-forwards").detail("2"),
-                Choice::new("AI"),
+                choice("ui-nav-manage"),
+                forwards,
             ],
             0,
             t,

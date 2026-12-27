@@ -12,6 +12,7 @@ import RokanKit
     func present(_ content: NSView)
     func dismiss()
     var isPresented: Bool { get }
+    var isVisible: Bool { get set }
 }
 
 @MainActor public struct TrayActions {

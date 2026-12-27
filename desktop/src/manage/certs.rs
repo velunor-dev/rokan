@@ -797,9 +797,8 @@ pub(super) fn inspector(store: &Entity<ManageStore>, w: &mut Window, cx: &mut Ap
     let s = &store.read(cx).certs;
     let c = s.item()?;
     let d = &theme.metrics;
-    let fields = || div().px(px(d.spacing[3]));
     let line = |key, value: String| ui::key_value_line(key, t(key), value, false, theme);
-    let domains = fields()
+    let domains = div()
         .font_family(theme.terminal_family.clone())
         .font_weight(ui::SEMIBOLD)
         .children(c.names.iter().enumerate().map(|(i, name)| {
@@ -812,6 +811,7 @@ pub(super) fn inspector(store: &Entity<ManageStore>, w: &mut Window, cx: &mut Ap
         }));
     let mut body = ui::scroll("cert-inspector", div().size_full(), ui::ScrollAxis::Vertical)
         .edge_fade(Panel, theme)
+        .bg(theme.color(Panel))
         .text_size(px(d.body))
         .text_color(theme.color(Text))
         .child(controls(store, c, theme, cx))
@@ -822,7 +822,7 @@ pub(super) fn inspector(store: &Entity<ManageStore>, w: &mut Window, cx: &mut Ap
             Some(c.names.len().to_string()),
             domains,
         ));
-    let mut info = fields()
+    let mut info = div()
         .child(line("ui-manage-status", cert_expiry(c.status, c.days, true)).text_color(theme.color(s.rows[s.pane.selected? as usize].color())))
         .child(line("ui-cert-issuer", c.issuer.clone()))
         .child(ui::key_value_line("ui-cert-valid", t("ui-cert-valid"), s.detail.valid.clone(), false, theme));
@@ -931,21 +931,17 @@ pub(super) fn inspector(store: &Entity<ManageStore>, w: &mut Window, cx: &mut Ap
         }
         if c.used_by.is_empty() {
             sites = sites.child(
-                fields()
+                div()
+                    .px(px(d.spacing[2]))
+                    .pb(px(d.spacing[2]))
                     .text_size(px(d.caption))
                     .text_color(theme.color(TextTertiary))
                     .child(t("ui-cert-sites-note")),
             )
         }
-        body = body.child(ui::detail_section(
-            &root,
-            "sites",
-            t("ui-cert-sites"),
-            Some(s.detail.sites.len().to_string()),
-            sites,
-        ))
+        body = body.child(ui::detail_section(&root, "sites", t("ui-cert-sites"), Some(s.detail.sites.len().to_string()), sites).flush())
     }
-    let mut files = fields().children(c.paths.iter().enumerate().map(|(i, path)| {
+    let mut files = div().children(c.paths.iter().enumerate().map(|(i, path)| {
         div()
             .id(("path", i))
             .child(ui::key_value_line("ui-cert-file", t("ui-cert-file"), path.clone(), true, theme))

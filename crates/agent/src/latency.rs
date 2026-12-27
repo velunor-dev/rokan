@@ -1,7 +1,8 @@
-//! Measures the delay to the targets of this server around the clock. One thread sends and
+//! Measures the delay to the targets of this host around the clock, the same on every system. One thread sends and
 //! counts (rokan_probe::Pinger). It is also the only one that writes to the rings of a target.
 //! Requests read them and exchange the list of targets. Nothing has to be done when the agent
 //! stops: a minute that has not ended is not written, and the thread ends with the process.
+//! Only the folder's permissions and the replacement of the settings differ (latency/).
 //!
 //! `data/latency/settings` holds the revision, the next ID and the targets. `<id>.fine` keeps
 //! a record per minute for 7 days and `<id>.coarse` one per half hour for 90 days, in the
@@ -58,10 +59,13 @@ use rokan_collect::route::{RouteFault, RouteMethod};
 use rokan_probe::{Endpoint, Outcome, Pinger};
 use serde::{Deserialize, Serialize};
 
-use super::{Manager, Reply, file_error, files};
 use crate::ring::{Record, field};
-use crate::serve::lock;
+use crate::wire::{file_error, lock};
 use crate::{Ring, log, now};
+
+#[cfg_attr(unix, path = "latency/unix.rs")]
+#[cfg_attr(windows, path = "latency/windows.rs")]
+mod disk;
 
 const MINUTE: u64 = 60;
 const HALF: u64 = 1800;
@@ -331,9 +335,9 @@ pub(crate) fn start(data: &Path) -> io::Result<Arc<Latency>> {
     Ok(latency)
 }
 
-pub(super) fn dispatch(manager: &Manager, request: ManageRequest) -> Reply {
+pub(crate) fn dispatch(latency: Option<&Arc<Latency>>, request: ManageRequest) -> Result<Vec<u8>, ManageError> {
     use ManageRequest::*;
-    let latency = manager.latency.as_ref().ok_or(ManageError::UNAVAILABLE)?;
+    let latency = latency.ok_or(ManageError::UNAVAILABLE)?;
     match request {
         LatencyList { after } => ManageReply::Data {
             data: latency.list(after, now()).map_err(file_error)?,
@@ -393,7 +397,7 @@ fn valid(targets: &[LatencyTarget]) -> bool {
 
 impl Latency {
     fn load(directory: PathBuf, events: Sender<Event>, now: u64) -> io::Result<Self> {
-        files::private_dir(&directory).map_err(|error| io::Error::other(error.word()))?;
+        disk::folder(&directory)?;
         let path = directory.join(SETTINGS);
         let stored = match fs::read(&path) {
             Ok(content) => Some(Settings::parse(&content)),
@@ -425,7 +429,7 @@ impl Latency {
         }
         if damaged || next > settings.next {
             settings.next = next;
-            files::atomic_write(&path, &serde_json::to_vec(&settings)?, None)?;
+            disk::write(&path, &serde_json::to_vec(&settings)?)?;
         }
         for path in unfinished {
             fs::remove_file(path)?;
@@ -528,7 +532,7 @@ impl Latency {
             .map(|&id| Ok((id, Rings::open(LAYERS.map(|layer| pending(id, layer)), now)?)))
             .collect::<io::Result<HashMap<_, _>>>()
             .and_then(|rings| {
-                files::atomic_write(&self.directory.join(SETTINGS), &serde_json::to_vec(&settings)?, None)?;
+                disk::write(&self.directory.join(SETTINGS), &serde_json::to_vec(&settings)?)?;
                 Ok(rings)
             });
         let ids = |ids: &[u32]| ids.iter().flat_map(|&id| LAYERS.map(|layer| (id, layer))).collect::<Vec<_>>();
@@ -689,13 +693,10 @@ impl Latency {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::MetadataExt;
-
-    use rokan_collect::{Head, REPLY_LIMIT};
+    use rokan_collect::REPLY_LIMIT;
     use tempfile::TempDir;
 
     use super::*;
-    use crate::serve::tests::{ask, client, setup};
 
     const T: u64 = 1_765_000_800;
 
@@ -982,7 +983,9 @@ mod tests {
         let state = f.latency.list(0, T + 310).unwrap();
         assert_eq!(state.rows.into_iter().map(|row| row.target).collect::<Vec<_>>(), set);
         assert_eq!((state.revision, f.set(&[target(0, "192.0.2.3")]).unwrap()[0].id), (T + 1, 5));
+        #[cfg(unix)]
         for name in f.files() {
+            use std::os::unix::fs::MetadataExt;
             assert_eq!(fs::metadata(f.dir.path().join("latency").join(name)).unwrap().mode() & 0o777, 0o600);
         }
     }
@@ -1071,7 +1074,7 @@ mod tests {
             let settings = settings.replace(&format!(r#""revision":{T},"#), &format!(r#""revision":{revision},"#));
             let other = tempfile::tempdir().unwrap();
             let copy = other.path().join("latency");
-            files::private_dir(&copy).unwrap();
+            disk::folder(&copy).unwrap();
             for name in f.files() {
                 fs::copy(directory.join(&name), copy.join(&name)).unwrap();
             }
@@ -1146,7 +1149,7 @@ mod tests {
     fn a_lasting_write_failure_is_logged_once() {
         if std::env::var_os("ROKAN_TEST_LATENCY_LOG").is_none() {
             let output = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", "manage::latency::tests::a_lasting_write_failure_is_logged_once", "--nocapture"])
+                .args(["--exact", "latency::tests::a_lasting_write_failure_is_logged_once", "--nocapture"])
                 .env("ROKAN_TEST_LATENCY_LOG", "1")
                 .output()
                 .unwrap();
@@ -1246,7 +1249,11 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn latency_answers_through_the_socket() {
+        use crate::serve::tests::{ask, client, setup};
+        use rokan_collect::Head;
+
         let (dir, _ring, mut server) = setup(crate::LIMITS, Vec::new);
         let request = |name: &str, body: &str| format!("{name} {}\n{body}", body.len()).into_bytes();
         let list = request("manage.latency_list", r#"{"after":0}"#);

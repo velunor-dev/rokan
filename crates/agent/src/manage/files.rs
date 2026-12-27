@@ -39,7 +39,7 @@ pub(crate) fn sync_parent(path: &Path) -> io::Result<()> {
     File::open(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?.sync_all()
 }
 
-pub(super) fn private_dir(path: &Path) -> Result<(), ManageError> {
+pub(crate) fn private_dir(path: &Path) -> Result<(), ManageError> {
     match fs::DirBuilder::new().mode(0o700).create(path) {
         Ok(()) => sync_parent(path).map_err(file_error),
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
@@ -63,7 +63,7 @@ pub(super) fn create(path: &Path) -> io::Result<File> {
         .open(path)
 }
 
-pub(super) fn atomic_write(path: &Path, content: &[u8], meta: Option<&Metadata>) -> io::Result<()> {
+pub(crate) fn atomic_write(path: &Path, content: &[u8], meta: Option<&Metadata>) -> io::Result<()> {
     #[cfg(test)]
     if path.with_extension("fail-write").exists() {
         return Err(io::Error::from_raw_os_error(libc::ENOSPC));

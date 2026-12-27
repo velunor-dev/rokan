@@ -22,9 +22,10 @@ use super::view::fingerprint;
 use super::{Effects, Inner, Msg, Pane, State, Tab, not_found, sample};
 use crate::app::{AppError, app_error, failed};
 use crate::backend::{BackendError, Keep, SessionEvents, TerminalLink};
-use crate::i18n::Text;
+use crate::format::{DateStyle, display_date};
+use crate::i18n::{Arg, Text, tf};
 use rokan_core::connections::ConnectionError;
-use rokan_core::ssh::{ChannelError, Kept, ManagerError, TrustState};
+use rokan_core::ssh::{ChannelError, Kept, ManagerError, SessionEvent, TrustState};
 use rokan_core::vault::open::{VaultError, random_uuid};
 use rokan_term::session::{OutboundRx, TermEvent, TermSize, Terminal, TryRecv, outbound_channel};
 use std::collections::HashSet;
@@ -242,17 +243,24 @@ impl Inner {
                             }),
                             Err(e) => return poster.post(id, generation, Msg::Opened(Err(e))),
                         } {
-                        poster.post(
-                            id,
-                            generation,
-                            Msg::Ssh(rokan_core::ssh::SessionEvent::Keeping(rokan_core::ssh::Keeping::NoAgent)),
-                        );
+                        poster.post(id, generation, Msg::Ssh(SessionEvent::Keeping(rokan_core::ssh::Keeping::NoAgent)));
                         None
                     } else {
                         keep
                     };
                     let events_poster = poster.clone();
-                    let events: SessionEvents = Box::new(move |event| events_poster.post(id, generation, Msg::Ssh(event)));
+                    let screen = terminal.clone();
+                    let events: SessionEvents = Box::new(move |event| {
+                        match event {
+                            SessionEvent::Disconnected(_) => {
+                                let lost = super::now();
+                                screen.next_shell(move || reconnected_note(lost));
+                            }
+                            SessionEvent::Reconnected => screen.feed(&[]),
+                            _ => {}
+                        }
+                        events_poster.post(id, generation, Msg::Ssh(event));
+                    });
                     backend
                         .open_ssh_terminal(connection, id, keep, startup_once, (terminal, outbound), events)
                         .await
@@ -479,6 +487,11 @@ impl State {
         let mut others = self.sessions.iter().enumerate().filter(|&(j, s)| j != except && s.holds());
         self.ending.contains(&name) || others.any(|(_, s)| s.name == Some(name))
     }
+}
+
+fn reconnected_note(lost: i64) -> String {
+    let time = |at| Arg::Str(display_date(at, DateStyle::LogFile, None));
+    tf("session-reconnected-note", &[("lost", time(lost)), ("back", time(super::now()))])
 }
 
 pub(super) fn named(target: Target) -> Result<Option<Uuid>, AppError> {

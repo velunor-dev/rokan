@@ -12,6 +12,31 @@ pub(crate) fn focus_path(f: Entity<FilesStore>, w: &mut Window, cx: &mut App) ->
     handle.focus(w, cx);
     true
 }
+fn toggle_follow(files: &Entity<FilesStore>, silent: bool, w: &mut Window, cx: &mut App) {
+    let (model, on, session) = files.read_with(cx, |s, _| (s.core.files(), s.browser.snapshot.follow, s.browser.session.clone()));
+    let Some(session) = session.filter(|_| silent) else {
+        return files.update(cx, |s, cx| s.run(async move { model.set_follow(!on).await }, cx));
+    };
+    let prompt = match model.follow_prompt(session) {
+        Ok(prompt) => prompt,
+        Err(refused) => return files.update(cx, |s, cx| s.run(async move { Err(refused) }, cx)),
+    };
+    let (files, text) = (files.clone(), prompt.text);
+    crate::sheet::ask(
+        move |_| ui::confirm_dialog(text.title.clone(), text.message.clone(), text.action.clone(), false),
+        |_| true,
+        move |yes, _, cx| {
+            if yes {
+                files.update(cx, |s, cx| {
+                    let model = s.core.files();
+                    s.run(async move { model.enable_follow(prompt.connection).await }, cx)
+                })
+            }
+        },
+        w,
+        cx,
+    )
+}
 pub(super) fn edit(f: &Entity<FilesStore>, filter: bool, focus: bool, w: &mut Window, cx: &mut App) {
     f.update(cx, |s, cx| {
         let snap = &s.browser.snapshot;
@@ -134,7 +159,7 @@ impl Panel {
                     .build(theme),
             );
         let path = files.clone();
-        let mut crumbs = div().flex().items_center().overflow_hidden().flex_1().min_w_0();
+        let mut crumbs = div().flex().items_center().overflow_hidden().flex_1().flex_basis(px(m.h44 * 2.)).min_w_0();
         let leaving = snap.opening.as_ref().is_some_and(|o| o.row.is_none());
         if let Some(input) = &f.path {
             let owner = files.clone();
@@ -229,23 +254,31 @@ impl Panel {
             .find(|v| Some(&v.id) == b.session.as_ref())
             .and_then(|v| v.cwd.as_ref())
             .is_some();
-        let hint = if follow_unreported(follow, b.session.is_some(), cwd) {
-            t("ui-files-follow-unreported")
-        } else {
-            t("ui-tip-files-follow")
-        };
-        let check = ui::button(t("ui-files-follow"), ui::ButtonKind::Secondary, ui::ControlSize::Compact)
-            .icon(Icon::ArrowRight)
-            .help(hint)
-            .on(follow)
-            .on_click(move |_, _, cx| {
-                owner.update(cx, |s, cx| {
-                    let model = s.core.files();
-                    s.run(async move { model.set_follow(!follow).await }, cx)
-                })
-            })
-            .build(theme);
-        bar = bar.child(crumbs).child(check);
+        let silent = b.session.is_some() && snap.status != FilesStatus::Offline && !cwd;
+        let hint = t(if silent { "ui-files-follow-unreported" } else { "ui-tip-files-follow" });
+        let label = t("ui-files-follow");
+        let turn = owner.clone();
+        let switch =
+            ui::toggle(label.clone(), follow && !silent, ui::ButtonState::Normal, theme).on_change(move |_, _, w, cx| toggle_follow(&turn, silent, w, cx));
+        let follow = div()
+            .flex()
+            .items_center()
+            .gap(px(m.spacing[0]))
+            .text_size(px(m.body))
+            .text_color(theme.color(TextSecondary))
+            .child(
+                div()
+                    .id("files-follow")
+                    .debug_selector(|| "files-follow".into())
+                    .min_w_0()
+                    .truncate()
+                    .child(label)
+                    .on_click(move |_, w, cx| toggle_follow(&owner, silent, w, cx)),
+            )
+            .child(div().flex_none().child(switch));
+        bar = bar
+            .child(crumbs)
+            .child(ui::tooltip("files-follow-tip", hint, follow, theme).min_w_0().flex_shrink(1000.));
         let choices = [false, true].map(|dirs| {
             let owner = files.clone();
             let (key, glyph) = if dirs {

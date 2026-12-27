@@ -1,5 +1,4 @@
-// Monospaced text to take elsewhere, with its copy button below. A button that has the focus as its dialog opens shows no
-// ring for it unless a key opened the dialog, and shows one when the focus comes back.
+// Monospaced text to take elsewhere, with its copy button below.
 import RokanKit
 import SwiftUI
 
@@ -13,7 +12,6 @@ struct CopyLine: View {
     let copy: () -> Void
     @Environment(SettingsStore.self) private var settings
     @FocusState private var focused: Bool
-    @State private var quiet = false
 
     var body: some View {
         let theme = settings.theme
@@ -33,13 +31,7 @@ struct CopyLine: View {
                     .accessibilityIdentifier(identifier)
                     .focusable(interactions: focusOnAppear ? .edit : .activate)
                     .focused($focused)
-                    .environment(\.quietFocus, quiet)
-                    .onChange(of: focused) { if !focused { quiet = false } }
-                    .initialDialogFocus {
-                        guard focusOnAppear else { return }
-                        quiet = !MenuPointer.keyed
-                        focused = true
-                    }
+                    .initialDialogFocus { if focusOnAppear { focused = true } }
             }
         }
     }

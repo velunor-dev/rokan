@@ -248,22 +248,24 @@ pub(super) fn header(s: &Store, cx: &App) -> Div {
         )
         .child(ui::mark("Esc", theme))
 }
-pub(super) fn selection(store: Entity<Store>, cx: &App) -> Div {
+pub(super) fn targets(s: &Store, cx: &App) -> Rc<[String]> {
+    let batch = &s.overview.read(cx).batch;
+    let mut cache = batch.selected.borrow_mut();
+    let revision = s.hosts().revision;
+    if cache.as_ref().is_some_and(|(r, _)| *r != revision) {
+        *cache = None;
+    }
+    let ids = || s.core().hosts().selected_ids(&batch.checked).into();
+    cache.get_or_insert_with(|| (revision, ids())).1.clone()
+}
+pub(super) fn selection(store: Entity<Store>, targets: Rc<[String]>, cx: &App) -> Div {
     let s = store.read(cx);
     let a = s.overview.clone();
     let theme = s.theme();
     let m = &theme.metrics;
     let hosts = s.core().hosts();
-    let batch = &a.read(cx).batch;
-    let targets = {
-        let mut cache = batch.selected.borrow_mut();
-        let revision = s.hosts().revision;
-        if cache.as_ref().is_some_and(|(r, _)| *r != revision) {
-            *cache = None;
-        }
-        cache.get_or_insert_with(|| (revision, hosts.selected_ids(&batch.checked).into())).1.clone()
-    };
     let list_store = store.clone();
+    let count = targets.len();
     div()
         .flex()
         .flex_col()
@@ -272,12 +274,12 @@ pub(super) fn selection(store: Entity<Store>, cx: &App) -> Div {
                 div()
                     .text_size(px(m.title))
                     .font_weight(crate::ui::SEMIBOLD)
-                    .child(arg("ui-batch-selected", "count", targets.len().to_string())),
+                    .child(arg("ui-batch-selected", "count", count.to_string())),
             ),
         )
         .child(
             ui::panel_header(theme)
-                .child(arg("ui-batch-targets", "count", targets.len().to_string()))
+                .child(arg("ui-batch-targets", "count", count.to_string()))
                 .child(div().flex_1())
                 .child(
                     ui::button(t("ui-batch-clear"), ButtonKind::Text, ControlSize::Compact)
@@ -293,7 +295,7 @@ pub(super) fn selection(store: Entity<Store>, cx: &App) -> Div {
         )
         .size_full()
         .child(
-            ui::uniform_list("batch-selection", targets.len(), move |range, _, cx| {
+            ui::uniform_list("batch-selection", count, move |range, _, cx| {
                 let theme = list_store.read(cx).theme();
                 let m = &theme.metrics;
                 range
@@ -326,7 +328,7 @@ pub(super) fn selection(store: Entity<Store>, cx: &App) -> Div {
             })
             .flex_1()
             .min_h_0()
-            .max_h(px(m.h32 * batch.checked.len() as f32))
+            .max_h(px(m.h32 * count as f32))
             .w_full(),
         )
         .child(

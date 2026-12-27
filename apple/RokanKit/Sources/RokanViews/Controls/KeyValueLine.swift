@@ -11,6 +11,7 @@ struct KeyValueLine: View {
     let identifier: String
     var truncation: Text.TruncationMode = .middle
     @Environment(SettingsStore.self) private var settings
+    @Environment(\.lineInset) private var inset
 
     var body: some View {
         let theme = settings.theme
@@ -32,6 +33,7 @@ struct KeyValueLine: View {
         }
         .font(Font(theme.font(.body)))
         .lineLimit(1)
+        .padding(.horizontal, inset)
         .frame(height: CGFloat(theme.metrics.h28))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(identifier)

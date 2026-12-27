@@ -19,6 +19,7 @@ public final class TrayHostingView: NSHostingView<AnyView> {
                 self?.enterIfReady()
             })
             .modifier(MotionSetting())
+            .focusRings()
             .environment(model.settings)
             .environment(state))
     }

@@ -10,7 +10,7 @@
 //! it while the row was present, and nobody reads that record, which stays for the rest of the run
 //! (a few bytes per row); drop it when the caller says it stopped waiting if drags become numerous.
 
-use super::list::{COLUMNS, SORT, SortKey, arrange, group, in_scope, summary};
+use super::list::{COLUMNS, SORT, SortKey, arrange, group, passes, summary};
 use super::row::{Conflict, speed};
 use super::{
     Attempt, ConflictPolicy, Edit, Fate, File, List, Listing, Row, TransferBatch, TransferConflict, TransferDirection, TransferEnd, TransferFilter,
@@ -22,7 +22,6 @@ use crate::format;
 use crate::hosts::{ColumnDef, natural};
 use crate::i18n::{Arg, Text};
 use crate::settings::SortState;
-use crate::text::TextQuery;
 use jiff::Timestamp;
 use rokan_core::zone;
 use std::cmp::Ordering;
@@ -276,15 +275,8 @@ impl State {
             ),
         };
 
-        let filter = &self.filter;
-        let query = TextQuery::new(filter.query.trim());
-        let others = |row: &TransferRow| {
-            filter.direction.is_none_or(|direction| direction == row.direction)
-                && filter.connection.as_ref().is_none_or(|connection| *connection == row.connection)
-                && [&row.name, &row.host, &row.from, &row.to].iter().any(|s| query.matches(s))
-        };
-        let page = arrange(&all, page, lang, |group, row| in_scope(filter.scope, group, row.state) && others(row));
-        let panel = arrange(&all, panel, lang, |_, _| true);
+        let page = arrange(&all, page, lang, passes(&self.filter));
+        let panel = arrange(&all, panel, lang, |_| true);
 
         TransfersSnapshot {
             revision: self.revision,
@@ -301,7 +293,7 @@ impl State {
             uploads: way(TransferDirection::Upload).count() as u32,
             downloads: way(TransferDirection::Download).count() as u32,
             hosts,
-            filter: filter.clone(),
+            filter: self.filter.clone(),
             percent: (total > 0).then(|| (moved * 100 / total).min(100) as u32),
             download_speed: speed(download),
             upload_speed: speed(upload),

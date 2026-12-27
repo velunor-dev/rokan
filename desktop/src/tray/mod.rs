@@ -99,6 +99,8 @@ impl Panel {
         }
         if popup {
             focus.focus(w, cx);
+            let navigating = ui::pause(w, cx);
+            cx.on_release(move |_, _| ui::resume(navigating)).detach();
             cx.observe_window_activation(w, |_, w, _| {
                 if !w.is_window_active() {
                     w.remove_window()
@@ -201,11 +203,12 @@ impl Render for Panel {
         } else {
             body = body.child(self.contents(store.core().tray().state(), cx));
         }
+        body = body.child(ui::presses());
         #[cfg(windows)]
         if let Some(placement) = self.anchor.and_then(crate::os::tray::placement) {
             let (width, height) = placement.limit(m.h40 * 7., m.h40 * 20.);
             return div()
-                .child(body.w(px(width)).max_h(px(height)).flex_none())
+                .child(body.w(px(width)).max_h(px(height)).flex_none().rounded_none().border_0().shadow_none())
                 .on_children_prepainted(move |bounds, w, cx| {
                     let size = bounds[0].size;
                     let target = placement.bounds(size.width.into(), size.height.into());

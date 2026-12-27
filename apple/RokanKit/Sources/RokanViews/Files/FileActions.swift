@@ -102,7 +102,7 @@ import RokanKit
     }
 
     func upload(at place: FilesPlace, local: [String], into row: String?) async {
-        if let message = await transfers.upload(at: place, local: local, into: row).message {
+        if let message = await transfers.upload(at: place, local: local, into: row).message, shows(place) {
             status.finish(status.start(), error: message)
         }
     }
@@ -110,7 +110,7 @@ import RokanKit
     func promise(at place: FilesPlace, row: String, to path: String) async -> (any Error)? {
         switch await transfers.download(at: place, row: row, toPath: path) {
         case .failure(let refusal):
-            status.finish(status.start(), error: refusal.message)
+            if shows(place) { status.finish(status.start(), error: refusal.message) }
             return Self.failure(refusal.message)
         case .success(let id):
             switch await transfers.end(of: id) {
@@ -120,6 +120,8 @@ import RokanKit
             }
         }
     }
+
+    private func shows(_ place: FilesPlace) -> Bool { store.session == place.session }
 
     private static func failure(_ reason: String) -> CocoaError {
         CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: reason])
@@ -133,12 +135,13 @@ import RokanKit
         case .success(true): status.finish(pick, error: nil)
         case .success(false):
             switch await transfers.edit(at: place, row: row) {
-            case .failure(let refusal): status.fail(refusal.message)
+            case .failure(let refusal):
+                if shows(place) { status.fail(refusal.message) }
             case .success(let path):
                 guard app.lockGeneration == lock else { return }
                 if await editor.open(path, with: settings.snapshot.editorApp) {
                     status.finish(pick, error: nil)
-                } else {
+                } else if shows(place) {
                     status.fail(L("ui-files-editor-failed"))
                 }
             }

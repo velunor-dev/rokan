@@ -726,7 +726,7 @@ private func cpu(_ at: UInt64, _ permille: UInt16) -> MonitorPoint {
         #expect(dialog.warning?.contains("2") == true)
         #expect(dialog.warning == question.warning)
         #expect(dialog.message == question.message)
-        #expect(stores.monitor.agent(connection: host)?.text.contains("0.1.0") == true)
+        #expect(stores.monitor.agent(connection: host)?.state == .running)
     }
 
     @Test func agentActionsStayAtTheBottomDuringRecovery() async throws {

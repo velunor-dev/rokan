@@ -18,10 +18,9 @@
 //! A failed send is a fault of its endpoint. A failure while waiting is one of
 //! all that wait, because they share the sockets.
 use crate::{
-    Reply,
+    Reply, Sockets,
     budget::{self, Budget, Key},
     trace::{Answer, Shot},
-    unix::Sockets,
 };
 use rokan_collect::route::{RouteFault, RouteMethod};
 use std::{
@@ -558,7 +557,7 @@ mod tests {
         let closed = spare.local_addr().unwrap().port();
         drop(spare);
         let mut methods = vec![RouteMethod::Tcp { port: open }, RouteMethod::Tcp { port: closed }];
-        if cfg!(target_os = "macos") {
+        if cfg!(not(target_os = "linux")) {
             methods.push(RouteMethod::Icmp);
         }
         let mut pinger = Pinger::new();

@@ -11,7 +11,6 @@ import SwiftUI
 extension EnvironmentValues {
     @Entry var popupPhase = TransitionPhase.identity
     @Entry var menuPointer = true
-    @Entry var quietFocus = false
 }
 
 @MainActor enum MenuPointer {
@@ -19,8 +18,6 @@ extension EnvironmentValues {
         guard let event = NSApp.currentEvent else { return false }
         return ![.keyDown, .keyUp].contains(event.type)
     }
-
-    static var keyed: Bool { NSApp.currentEvent.map { [.keyDown, .keyUp].contains($0.type) } ?? false }
 
     static func fill(pointer: Bool) -> ThemeColorName { pointer ? .hoverRow : .selectionNav }
 }

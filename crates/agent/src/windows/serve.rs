@@ -5,7 +5,11 @@
 //!
 //! The thread that samples is the only one that writes the history, so it can end the process between two samples. The
 //! stop event ends every transfer and the wait for the next sample. `agent.stop` is answered before that. A request
-//! that follows ends its connection with an empty frame, also when it is not available.
+//! that follows ends its connection with an empty frame, also when it is not available. The route is the only one there
+//! is. It ends too when the client leaves, or sends no heartbeat for a minute.
+//!
+//! Delays are measured by a thread that ends with the process (latency.rs). An agent whose measurement does not start
+//! answers everything else.
 //!
 //! The lock file is open without sharing for as long as the agent runs.
 
@@ -15,10 +19,12 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::Instant;
 
 use rokan_collect::desktop::DesktopRequest;
 use rokan_collect::manage::{ManageError, ManageReply, ManageRequest, Scope};
-use rokan_collect::{Head, Request, Unknown, decode_signal_request, encode_info, encode_listing, encode_reading, encode_signalled};
+use rokan_collect::route::RouteRequest;
+use rokan_collect::{Request, Unknown, decode_signal_request, encode_info, encode_listing, encode_reading, encode_signalled};
 use rokan_host::Limited;
 use rokan_winsec::Sid;
 use serde::Serialize;
@@ -28,14 +34,17 @@ use super::desktop::Desktop;
 use super::pipe::{Event, Listener, Stream};
 use super::service::Failure;
 use super::{LIMITS, Layout, install, release, services};
-use crate::wire::{ACCEPT_PAUSE, CONNECTIONS, Place, answer, disks, history, next_request, reject, send, status};
-use crate::{Ring, Sampler, log, next_beat, now, source};
+use crate::latency::{self, Latency};
+use crate::wire::{ACCEPT_PAUSE, CONNECTIONS, Place, ROUTES, answer, disks, history, next_request, reject, send, status};
+use crate::{Ring, Sampler, log, next_beat, now, remaining, route, source};
 
 struct Server {
     layout: Layout,
     ring: Arc<Ring>,
     disks: Arc<Limited<Vec<u8>>>,
     desktop: Desktop,
+    latency: Option<Arc<Latency>>,
+    routes: Arc<Mutex<usize>>,
     connections: Arc<Mutex<usize>>,
     accepted: AtomicU64,
     stop: Arc<Event>,
@@ -54,11 +63,16 @@ pub(super) fn run(layout: &Layout, stop: &Arc<Event>, ready: impl FnOnce()) -> R
     let mut sampler = Sampler::new(PathBuf::new(), ring.clone());
     sampler.record(start);
     let listener = Listener::bind(&layout.pipe(), stop).map_err(Failure::Pipe)?;
+    let latency = latency::start(&layout.data)
+        .inspect_err(|error| log(format_args!("rokan-agent: latency startup: {error}")))
+        .ok();
     let server = Arc::new(Server {
         layout: layout.clone(),
         ring,
         disks: Limited::new(source::disks),
         desktop: Desktop::open(layout, stop),
+        latency,
+        routes: Arc::default(),
         connections: Arc::default(),
         accepted: AtomicU64::new(0),
         stop: stop.clone(),
@@ -128,7 +142,7 @@ impl Server {
                 },
             };
             let keep = match request {
-                Ok(request) => self.reply(request, caller, &mut stream, line),
+                Ok(request) => self.reply(request, caller, &mut stream, &mut pending, line),
                 Err(Unknown) => send(&mut stream, &[b"error unsupported\n"], LIMITS.reply),
             };
             if !keep {
@@ -137,7 +151,7 @@ impl Server {
         }
     }
 
-    fn reply(&self, request: Request, caller: &Sid, stream: &mut Stream, line: u64) -> bool {
+    fn reply(&self, request: Request, caller: &Sid, stream: &mut Stream, pending: &mut Vec<u8>, line: u64) -> bool {
         let result = match request {
             Request::Status => Ok(status(&self.ring)),
             Request::Reading => Ok(encode_reading(&rokan_host::reading()).into_bytes()),
@@ -158,7 +172,7 @@ impl Server {
                 .and_then(decode_signal_request)
                 .map(|(target, signal)| encode_signalled(rokan_host::signal(&target, signal)).into_bytes())
                 .ok_or("invalid"),
-            Request::Manage(name, body) => return manage(name, &body, stream),
+            Request::Manage(name, body) => return self.manage(ManageRequest::decode(name, &body), stream, pending),
             Request::Stop => {
                 if send(stream, &[b"ok 0\n"], LIMITS.line) {
                     self.stop.set();
@@ -199,26 +213,68 @@ impl Server {
             }
         }
     }
+
+    fn manage(&self, request: Result<ManageRequest, ManageError>, stream: &mut Stream, pending: &mut Vec<u8>) -> bool {
+        let follow = request.as_ref().is_ok_and(ManageRequest::follows);
+        let _place = if follow {
+            let Some(place) = Place::take(&self.routes, ROUTES) else {
+                answer(stream, Err("busy"), LIMITS.reply);
+                return false;
+            };
+            Some(place)
+        } else {
+            None
+        };
+        let mut broken = false;
+        let reply = request.and_then(|request| match request {
+            ManageRequest::ServiceList { scope: Scope::System } => ManageReply::Data {
+                data: services::list()?,
+                truncated: false,
+            }
+            .encode(),
+            request @ (ManageRequest::LatencyList { .. } | ManageRequest::LatencyHistory { .. } | ManageRequest::LatencySet { .. }) => {
+                latency::dispatch(self.latency.as_ref(), request)
+            }
+            ManageRequest::RouteTest { route } => self.route(&route, stream, pending, &mut broken),
+            _ => Err(ManageError::UNAVAILABLE),
+        });
+        if broken {
+            return false;
+        }
+        let Ok(body) = reply.or_else(|error| ManageReply::<()>::Error(error).encode()) else {
+            return false;
+        };
+        let sent = (follow && body.is_empty()) || answer(stream, Ok(body), LIMITS.reply);
+        if follow && sent {
+            answer(stream, Ok(Vec::new()), LIMITS.reply);
+        }
+        sent && !follow
+    }
+
+    fn route(&self, request: &RouteRequest, stream: &mut Stream, pending: &mut Vec<u8>, broken: &mut bool) -> Result<Vec<u8>, ManageError> {
+        let mut heartbeat = Instant::now() + LIMITS.heartbeat;
+        route::run(request, |report| {
+            if self.stop.is_set() {
+                return Err(ManageError::UNAVAILABLE);
+            }
+            let left = remaining(heartbeat).ok_or(ManageError::Timeout)?;
+            if !pending.is_empty() || stream.waiting() {
+                match next_request(stream, pending, &LIMITS, Some(heartbeat)) {
+                    Some(Ok(Request::Manage("manage.heartbeat", body))) if body.is_empty() => heartbeat = Instant::now() + LIMITS.heartbeat,
+                    _ => return Err(ManageError::Invalid),
+                }
+            }
+            match report {
+                Some(report) if !answer(stream, Ok(report.to_vec()), left) => {
+                    *broken = true;
+                    Err(ManageError::UNAVAILABLE)
+                }
+                _ => Ok(()),
+            }
+        })
+    }
 }
 
 fn json(reply: impl Serialize) -> Vec<u8> {
     serde_json::to_vec(&reply).expect("replies always encode")
-}
-
-fn manage(name: &str, body: &[u8], stream: &mut Stream) -> bool {
-    let request = ManageRequest::decode(name, body);
-    let follow = request.as_ref().is_ok_and(ManageRequest::follows);
-    let reply = request.and_then(|request| match request {
-        ManageRequest::ServiceList { scope: Scope::System } => ManageReply::Data {
-            data: services::list()?,
-            truncated: false,
-        }
-        .encode(),
-        _ => Err(ManageError::UNAVAILABLE),
-    });
-    let Ok(body) = reply.or_else(|error| ManageReply::<()>::Error(error).encode()) else {
-        return false;
-    };
-    let end: &[u8] = if follow { b"ok 0\n" } else { b"" };
-    send(stream, &[Head::Ok(body.len()).line().as_bytes(), &body, end], LIMITS.reply) && !follow
 }

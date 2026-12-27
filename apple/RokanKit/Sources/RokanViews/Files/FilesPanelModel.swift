@@ -229,6 +229,19 @@ enum FilesBody: Equatable {
         status.run(pending: on) { try await store.setFollow(on).get() }
     }
 
+    @discardableResult func toggleFollow(silent: Bool, store: FilesStore, status: PickStatus, confirmer: any Confirmer) -> Task<Void, Never> {
+        let on = store.snapshot.follow
+        guard silent, let session = store.session else { return setFollow(!on, store: store, status: status) }
+        return status.run {
+            let prompt = try store.followPrompt(session: session).get()
+            let question = Confirmation(
+                title: prompt.text.title, message: prompt.text.message, action: prompt.text.action, cancel: L("ui-cancel"),
+                identifier: "files-follow-enable"
+            )
+            if await confirmer.confirm(question) { try await store.enableFollow(prompt.connection).get() }
+        }
+    }
+
     func setShowHidden(_ on: Bool, store: FilesStore, status: PickStatus) async {
         await run(status) { await store.setShowHidden(on).message }
     }

@@ -1,29 +1,51 @@
 //! Mirrors RokanViews/Overview/HostInspector.swift. The system section starts closed.
 use super::*;
 use rokan_app::{
-    hosts::{HostAction, HostStatus, host_action_icon},
+    hosts::{HostAction, HostRow, HostStatus, host_action_icon},
     layout::{DetailSection, LayoutEdit, detail_sections},
     monitor::host_details,
+    tunnels::TopologyDetail,
 };
+use std::rc::Rc;
 
-pub(super) struct Inspector(pub Entity<Store>);
+#[derive(Clone, PartialEq)]
+enum Subject {
+    Batch(Rc<[String]>),
+    Link(TopologyDetail),
+    Host(HostRow),
+}
+pub(super) struct Inspector {
+    store: Entity<Store>,
+    last: Option<Subject>,
+}
+impl Inspector {
+    pub(super) fn new(store: Entity<Store>) -> Self {
+        Self { store, last: None }
+    }
+}
 impl Render for Inspector {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let s = self.0.read(cx);
-        if s.overview.read(cx).batch.active() {
-            return batch::selection(self.0.clone(), cx);
-        }
-        if let Some(link) = s.core().tunnels().topology_detail() {
-            return crate::topology::inspector::link(&self.0, &link, cx);
-        }
-        crate::monitor::store::mount(&self.0, false, w, cx);
-        let s = self.0.read(cx);
-        let desktop = s.hosts().selected.as_ref().map(|row| row.id.clone());
-        let desktop = desktop.filter(|id| s.core().desktops().has(id.clone()));
+        let s = self.store.read(cx);
+        let now = if s.overview.read(cx).batch.active() {
+            Some(Subject::Batch(batch::targets(s, cx)))
+        } else {
+            let link = s.core().tunnels().topology_detail().map(Subject::Link);
+            link.or_else(|| s.hosts().selected.clone().map(Subject::Host))
+        };
+        crate::dock::keep(&mut self.last, now.as_ref());
+        let row = match &self.last {
+            Some(Subject::Batch(targets)) => return batch::selection(self.store.clone(), targets.clone(), cx),
+            Some(Subject::Link(link)) => return crate::topology::inspector::link(&self.store, link, cx),
+            Some(Subject::Host(row)) => row,
+            None => return div(),
+        };
+        crate::monitor::store::mount(&self.store, Some(row), w, cx);
+        let s = self.store.read(cx);
+        let desktop = Some(row.id.clone()).filter(|id| s.core().desktops().has(id.clone()));
         if let Some(host) = &desktop {
-            desktop_detail::follow(host, &self.0, w, cx)
+            desktop_detail::follow(host, &self.store, w, cx)
         }
-        let s = self.0.read(cx);
+        let s = self.store.read(cx);
         let defaults: Vec<_> = desktop
             .iter()
             .map(|_| "desktop")
@@ -42,10 +64,9 @@ impl Render for Inspector {
             .iter()
             .map(|section| ui::motion::expansion(gpui_kit::SharedString::from(section.id.clone()), !section.collapsed, motion, w, cx))
             .collect();
-        let s = self.0.read(cx);
+        let s = self.store.read(cx);
         let theme = s.theme();
         let m = &theme.metrics;
-        let Some(row) = &s.hosts().selected else { return div() };
         let connected = matches!(row.status, HostStatus::Connected { .. });
         let id = row.id.clone();
         let fav = s.overview.clone();
@@ -69,7 +90,7 @@ impl Render for Inspector {
             w.dispatch_action(Box::new(crate::shortcuts::OpenBench { connection: bench.clone() }), cx)
         });
         benchmark.id = Some("host-detail-bench".into());
-        let (root, from) = (self.0.clone(), row.id.clone());
+        let (root, from) = (self.store.clone(), row.id.clone());
         let mut between = ui::MenuItem::new(t("ui-host-action-forward-to"), host_action_icon(HostAction::ForwardToHost), move |w, cx| {
             crate::tunnels::open_between(&root, from.clone(), None, w, cx)
         });

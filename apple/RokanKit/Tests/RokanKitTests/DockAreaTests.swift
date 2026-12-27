@@ -52,8 +52,25 @@ private struct OwnHeader: View {
     }
 }
 
+@MainActor @Observable private final class Selection {
+    var on = false
+}
+
+private struct Detail: View {
+    let selection: Selection
+
+    var body: some View {
+        if selection.on {
+            VStack(spacing: 0) {
+                Color(nsColor: .red)
+                Color(nsColor: .blue)
+            }
+        }
+    }
+}
+
 @MainActor private struct Scene: HostedScene {
-    static let page = "terminal"
+    nonisolated static let page = "terminal"
     static let centerMin = CGSize(width: 360, height: 200)
 
     let fixture: Fixture
@@ -122,8 +139,8 @@ private struct OwnHeader: View {
         return model
     }
 
-    func record(_ recorder: Recorder, page: String = Scene.page, reduceMotion: Bool = false) {
-        let model = Self.model(["a", "b", "c"], page: page, settings: settings, window: window)
+    func record(_ recorder: Recorder, panels: [String] = ["a", "b", "c"], page: String = Scene.page, reduceMotion: Bool = false) {
+        let model = Self.model(panels, page: page, settings: settings, window: window)
         hosting.rootView = AnyView(
             DockArea(model: model, centerMin: Self.centerMin) { Marker(id: "marker-centre", recorder: recorder) }
                 .transformEnvironment(\._accessibilityReduceMotion) { $0 = reduceMotion }
@@ -477,6 +494,81 @@ private let snap: CGFloat = 0.3
         try await s.until { s.marker("a") == nil && s.marker("centre") != nil }
         try await Task.sleep(for: .milliseconds(100))
         #expect(centre.frames.allSatisfy { $0.minX == 0 || abs($0.minX - s.leading) < snap }, "\(centre.frames)")
+    }
+
+    @Test(arguments: [(Scene.page, false), ("overview", false), ("overview", true)])
+    func aSelectionSlidesTheDetailInAndOut(page: String, reduceMotion: Bool) async throws {
+        let s = try await Scene.make(panels: ["a", "b"])
+        defer { s.close() }
+        let centre = Recorder()
+        s.record(centre, panels: ["a", "b"], page: page, reduceMotion: reduceMotion)
+        try await s.until { centre.sizes.count > 0 && s.window.liveDocks[page] == [.leading, .bottom] }
+        try await Task.sleep(for: .milliseconds(100))
+        for shown in [true, false] {
+            (centre.sizes, centre.frames, centre.pace) = ([], [], Pace())
+            s.record(centre, panels: shown ? ["a", "b", "c"] : ["a", "b"], page: page, reduceMotion: reduceMotion)
+            var beside = false
+            try await s.until {
+                if let panel = s.frame("c"), panel.minX > s.size.width - s.trailing + 1, panel.minX < s.size.width - 1 { beside = true }
+                return shown ? s.splitter("trailing") != nil : s.marker("c") == nil
+            }
+            try await Task.sleep(for: .milliseconds(100))
+            #expect(beside != reduceMotion || centre.pace.stalled, "shown: \(shown)")
+            if page == Scene.page { #expect(centre.sizes.count == 1, "\(centre.sizes)") }
+        }
+        (centre.sizes, centre.frames) = ([], [])
+        s.record(centre, panels: ["a", "b", "c"], page: "forwards", reduceMotion: reduceMotion)
+        try await s.until { s.splitter("trailing") != nil }
+        #expect(centre.frames.allSatisfy { abs($0.width - (s.size.width - s.leading - s.trailing)) < 2 }, "\(centre.frames)")
+    }
+
+    @Test func aNarrowSideKeepsTheTitleOfItsSelectedTab() async throws {
+        func widths(_ size: UInt32) async throws -> [CGFloat] {
+            let s = try await Scene.make(stored: { $0.trailing.size = size })
+            defer { s.close() }
+            let titles = ["monitor": "Monitoring", "system": "Operating system", "commands": "Quick commands"]
+            let panels = titles.sorted { $0.key > $1.key }.map { id, title in
+                Panel(id: id, title: title, icon: .selection, dock: .trailing) { AnyView(Marker(id: "marker-\(id)")) }
+            }
+            let model = DockModel(page: Scene.page, panels: panels, settings: s.settings, window: s.window)
+            s.hosting.rootView = AnyView(DockArea(model: model, centerMin: Scene.centerMin) { Marker(id: "marker-centre") }
+                .environment(s.settings).environment(s.window))
+            try await s.until { panels.allSatisfy { AX.find("dock-tab-\($0.id)", in: s.frame) != nil } }
+            let active = try #require(model.active(in: .trailing)?.id)
+            let other = try #require(panels.first { $0.id != active }?.id)
+            return [active, other].map { AX.frame("dock-tab-\($0)", in: s.frame)?.width ?? 0 }
+        }
+        let (wide, narrow) = (try await widths(600), try await widths(260))
+        #expect(narrow[0] > wide[0] && narrow[1] < wide[1] / 2, "\(wide) \(narrow)")
+    }
+
+    @Test func aDetailLeavesWithWhatItShowed() async throws {
+        let s = try await Scene.make(panels: ["a"])
+        defer { s.close() }
+        let selection = Selection()
+        func show() {
+            var panels = [Panel(id: "a", title: "a", icon: .selection, dock: .leading) { AnyView(Marker(id: "marker-a")) }]
+            if selection.on { panels.append(Panel(id: "c", title: "c", icon: .selection, dock: .trailing, header: true) { AnyView(Detail(selection: selection)) }) }
+            let model = DockModel(page: "overview", panels: panels, settings: s.settings, window: s.window)
+            s.hosting.rootView = AnyView(DockArea(model: model, centerMin: Scene.centerMin) { Marker(id: "marker-centre") }
+                .environment(s.settings).environment(s.window).environment(\._accessibilityReduceMotion, false))
+        }
+        show()
+        try await s.until { s.marker("a") != nil }
+        selection.on = true
+        show()
+        try await s.until { s.splitter("trailing") != nil }
+        CATransaction.flush()
+        try await Task.sleep(for: .milliseconds(100))
+        selection.on = false
+        show()
+        s.hosting.layoutSubtreeIfNeeded()
+        let picture = try #require(s.views.lazy.compactMap { $0.layer?.contents }.first { CFGetTypeID($0 as CFTypeRef) == CGImage.typeID }) as! CGImage
+        let bitmap = NSBitmapImageRep(cgImage: picture)
+        func color(_ part: CGFloat) -> NSColor? { bitmap.colorAt(x: bitmap.pixelsWide / 2, y: Int(CGFloat(bitmap.pixelsHigh) * part))?.usingColorSpace(.sRGB) }
+        let (top, bottom) = (try #require(color(0.25)), try #require(color(0.75)))
+        #expect(top.redComponent > 0.8 && top.blueComponent < 0.4, "\(top)")
+        #expect(bottom.blueComponent > 0.8 && bottom.redComponent < 0.4, "\(bottom)")
     }
 
     @Test func aLeavingPanelGivesUpTheKeyboard() async throws {

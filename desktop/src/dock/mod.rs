@@ -10,8 +10,14 @@
 //! reached. The center goes only when a maximized bottom dock has reached its size, and stays away while a side slides
 //! beside it. `Store::sliding` keeps the grid of the terminals until then, so they are resized once.
 //!
+//! The trailing dock slides too when its detail comes or goes with a selection, but not with a section of the page. By the
+//! time such a detail leaves, its selection is gone: `left` names the panel, and its view draws what it kept (`keep`).
+//!
 //! A page fades in with its center and its trailing dock, and the center rises to its place unless it is a terminal; the
 //! leading and the bottom dock are there at once, and so is the whole first page of the window (`Store::entered`).
+//!
+//! The sidebars start with the same field in the same place (`ui::sidebar`), and `SidebarTop` lets that row move the panel.
+//! The top bar already closes the leading dock, so the controls are beside the field in the other docks only.
 //!
 //! Each dock has a focus of its own (`frames`) around its panel and its splitter, and around the rail or the bar that is
 //! there while it is closed. It takes over from a control inside that goes away, see shell.rs.
@@ -20,6 +26,7 @@
 //! stop after its panel. GPUI paints in the order of the tab stops, so the page covers what the leading one draws over it:
 //! its line ends with the separator.
 mod header;
+pub(crate) use header::SidebarTop;
 mod model;
 pub mod panels;
 use crate::{
@@ -39,11 +46,17 @@ use rokan_app::{
     theme::Metrics,
 };
 const RAIL_WIDTH: f32 = 52.;
+const SIDEBARS: [&str; 5] = ["hosts", "transfers-filter", "forwards-filter", "container-hosts", "manage-hosts"];
 #[derive(Clone, Copy, PartialEq)]
 enum Slide {
     Rest,
     Asked,
     Running,
+}
+pub(crate) fn keep<T: Clone + PartialEq>(last: &mut Option<T>, now: Option<&T>) {
+    if now.is_some() && last.as_ref() != now {
+        *last = now.cloned()
+    }
 }
 pub struct PanelDef {
     pub id: &'static str,
@@ -90,6 +103,8 @@ pub struct DockArea {
     shown: [bool; 3],
     preview: Option<(Dock, f32)>,
     slide: Slide,
+    left: Option<String>,
+    section: usize,
     extents: [f32; 3],
     targets: [f32; 3],
     opened: [f32; 3],
@@ -150,6 +165,8 @@ impl DockArea {
             shown: [false; 3],
             preview: None,
             slide: Slide::Rest,
+            left: None,
+            section: 0,
             extents: [0.; 3],
             targets: [0.; 3],
             opened: [0.; 3],
@@ -169,6 +186,12 @@ impl DockArea {
     }
     fn refresh(&mut self, settings: bool, cx: &mut Context<Self>) {
         let s = self.store.read(cx);
+        let section = match self.page {
+            "manage" => s.features.manage.read(cx).section() as usize,
+            "ai" => s.features.ai.read(cx).state.section as usize,
+            _ => 0,
+        };
+        let selection = std::mem::replace(&mut self.section, section) == section && !settings;
         if !settings
             && self
                 .panels
@@ -182,7 +205,11 @@ impl DockArea {
         self.slots = Self::slots(&self.panels, s, cx);
         let layout = arrange(s.core().settings().layout(self.page.into()), self.slots.clone());
         if layout != self.layout {
-            self.layout = layout;
+            let old = std::mem::replace(&mut self.layout, layout);
+            if selection && old.trailing.panels.is_empty() != self.layout.trailing.panels.is_empty() {
+                self.slide = Slide::Running
+            }
+            self.left = old.trailing.active.or(self.left.take());
             if self.slide == Slide::Asked {
                 self.slide = Slide::Running
             }
@@ -191,6 +218,11 @@ impl DockArea {
             }
             cx.notify()
         }
+    }
+    fn active(&self, d: Dock) -> Option<&PanelDef> {
+        let left = self.left.as_ref().filter(|_| d == Trailing);
+        let id = state(&self.layout, d).active.as_ref().or(left)?;
+        self.panels.iter().find(|p| p.id == id)
     }
     fn home(&self, panel: &str) -> Option<Dock> {
         DOCKS.into_iter().find(|&d| state(&self.layout, d).panels.iter().any(|id| id == panel))
@@ -215,7 +247,7 @@ impl DockArea {
             cx.notify();
         }
     }
-    fn edit(&mut self, edit: LayoutEdit, cx: &mut Context<Self>) {
+    pub(crate) fn edit(&mut self, edit: LayoutEdit, cx: &mut Context<Self>) {
         let settings = self.store.read(cx).core().settings();
         let write = settings.edit_layout(self.page.into(), self.slots.clone(), edit);
         self.revision += 1;
@@ -283,8 +315,11 @@ impl DockArea {
         fit
     }
     pub(crate) fn center_width(&self, w: &Window, cx: &App) -> f32 {
+        self.width_without_side(w, cx) - self.fit(w, cx).size(Trailing)
+    }
+    pub(crate) fn width_without_side(&self, w: &Window, cx: &App) -> f32 {
         let fit = self.fit(w, cx);
-        fit.width - if self.rail(fit).is_some() { RAIL_WIDTH } else { fit.size(Leading) } - fit.size(Trailing)
+        fit.width - if self.rail(fit).is_some() { RAIL_WIDTH } else { fit.size(Leading) }
     }
     fn uncovered(&self, fit: Fit) -> bool {
         !fit.maximized || self.slide != Slide::Rest && self.extents[Bottom as usize] != fit.height
@@ -461,7 +496,7 @@ impl DockArea {
                     .into_any_element(),
             );
         }
-        let active = self.panels.iter().find(|p| Some(p.id) == st.active.as_deref())?;
+        let active = self.active(d)?;
         if size == 0. {
             let store = self.store.read(cx);
             if d != Bottom || !st.collapsed {
@@ -508,7 +543,7 @@ impl DockArea {
         }
         let max = d == Bottom && fit.maximized;
         let line = px(t.metrics.separator);
-        let own = (st.panels.len() == 1 && active.own_header)
+        let own = (st.panels.len() <= 1 && active.own_header)
             || (active.id == "batch-results" && st.panels.iter().all(|id| matches!(id.as_str(), "overview-bottom" | "batch-results")));
         let pane = div()
             .id(("dock", d as usize))
@@ -556,17 +591,15 @@ impl DockArea {
                     e.child(active.view.clone())
                 }
             }))
-            .when(own && !matches!(active.id, "hosts" | "ai-sidebar"), |e| {
+            .when(own && active.id != "ai-sidebar" && !SIDEBARS.contains(&active.id), |e| {
                 e.child(
                     div()
                         .child(self.controls[d as usize].clone())
                         .absolute()
                         .right(px(t.metrics.spacing[0]))
                         .top(px(match active.id {
-                            "host-detail" | "ai-detail" | "forwards-filter" | "transfers-filter" => t.metrics.spacing[1],
-                            "manage-hosts" | "manage-detail" | "container-hosts" | "container-detail" | "forward-detail" => {
-                                (t.metrics.h44 - t.metrics.h32) / 2.
-                            }
+                            "host-detail" | "ai-detail" => t.metrics.spacing[1],
+                            "manage-detail" | "container-detail" | "forward-detail" => (t.metrics.h44 - t.metrics.h32) / 2.,
                             "transfer-detail" => (t.metrics.h40 - t.metrics.h32) / 2.,
                             _ => 0.,
                         })),
@@ -951,6 +984,176 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn the_sidebars_of_all_pages_start_with_the_same_field(cx: &mut TestAppContext) {
+        use gpui_kit::test::TestWindowExt as _;
+        let (store, shell, cx) = open(cx, SCENARIO);
+        let field = |page, cx: &mut VisualTestContext| {
+            shell.update_in(cx, |s, w, cx| s.show(Some(page), w, cx));
+            crate::shot::finish_frames(cx);
+            let (fill, width) = store.read_with(cx, |s, _| {
+                let t = s.theme();
+                (t.color(crate::theme::ThemeColorName::Field), px(t.metrics.sidebar_width))
+            });
+            cx.update(|w, _| {
+                let quads = w.painted_scene().quads.iter();
+                let fields = quads.filter(|q| q.background.as_solid() == Some(fill) && q.bounds.right() < width.scale(w.scale_factor()));
+                let top = fields.min_by(|a, b| a.bounds.top().partial_cmp(&b.bounds.top()).unwrap());
+                top.map(|q| (q.bounds, q.corner_radii, q.border_widths, q.border_color))
+            })
+        };
+        let overview = field(AppPage::Overview, cx);
+        assert!(overview.is_some());
+        for page in [AppPage::Terminal, AppPage::Transfers, AppPage::Forwards, AppPage::Containers, AppPage::Manage] {
+            assert_eq!(field(page, cx), overview, "{page:?}");
+            cx.update(|w, _| assert!(w.try_find(("dock-menu", Leading as usize)).is_none(), "{page:?}: the top bar closes it"));
+        }
+        shutdown(&store, cx);
+    }
+
+    #[gpui_kit::test]
+    fn the_first_row_of_a_sidebar_moves_it(cx: &mut TestAppContext) {
+        use gpui_kit::test::{TestQueryExt as _, TestWindowExt as _};
+        let (store, shell, cx) = open(cx, SCENARIO);
+        for page in [AppPage::Transfers, AppPage::Forwards, AppPage::Containers, AppPage::Manage] {
+            shell.update_in(cx, |s, w, cx| s.show(Some(page), w, cx));
+            crate::shot::finish_frames(cx);
+            let dock = shell.read_with(cx, |s, _| s.dock().unwrap().clone());
+            let sidebar = |s: &DockArea| s.panels.iter().map(|p| p.id).find(|id| SIDEBARS.contains(id)).unwrap();
+            let home = |s: &DockArea, _: &App| s.home(sidebar(s));
+            let row = |cx: &mut VisualTestContext| cx.debug_bounds("sidebar-top").unwrap();
+            let drag = |from, to: Dock, cx: &mut VisualTestContext| {
+                let far = cx.update(|w, _| w.viewport_size().width) - px(20.);
+                let at = point(if to == Leading { px(20.) } else { far }, px(400.));
+                cx.simulate_mouse_down(from, MouseButton::Left, Default::default());
+                cx.simulate_mouse_move(at, MouseButton::Left, Default::default());
+                draw(cx);
+                let lifted = cx.update(|_, cx| cx.has_active_drag());
+                cx.simulate_mouse_move(at, MouseButton::Left, Default::default());
+                cx.simulate_mouse_up(at, MouseButton::Left, Default::default());
+                lifted
+            };
+            let middle = row(cx).origin + point(px(100.), px(24.));
+            assert!(!drag(middle, Trailing, cx), "{page:?}: the field keeps its own drag");
+            crate::shot::press("escape", cx);
+            crate::ui::right_press(middle, cx);
+            crate::shot::finish_frames(cx);
+            let item = cx.update(|w, _| w.find_by_label(&rokan_app::i18n::t("ui-dock-move-trailing")).bounds().center());
+            cx.simulate_click(item, Default::default());
+            for (from, to) in [(Trailing, Leading), (Leading, Trailing), (Trailing, Leading)] {
+                wait_until(cx, |cx| dock.read_with(cx, home) == Some(from));
+                crate::shot::finish_frames(cx);
+                let row = row(cx);
+                let controls = cx.update(|w, _| w.try_find(("dock-menu", from as usize)).map(|e| e.bounds()));
+                let beside = controls.is_some_and(|c| row.contains(&c.center()) && c.left() > row.center().x);
+                let alone = dock.read_with(cx, |s, _| state(&s.layout, from).panels.len()) == 1;
+                assert_eq!(beside, from == Trailing && alone, "{page:?} {from:?}: {controls:?}");
+                assert!(drag(point(row.center().x, row.bottom() - px(4.)), to, cx), "{page:?} {from:?}");
+            }
+            wait_until(cx, |cx| dock.read_with(cx, home) == Some(Leading));
+        }
+        shutdown(&store, cx);
+    }
+
+    #[gpui_kit::test]
+    fn a_detail_slides_with_the_selection_and_keeps_what_it_showed(cx: &mut TestAppContext) {
+        use gpui_kit::{
+            base::{ReduceMotionPreference::*, set_reduce_motion_preference},
+            test::TestWindowExt as _,
+        };
+        let (store, shell, cx) = open(cx, SCENARIO);
+        cx.update(|w, _| w.activate_window());
+        crate::shot::finish_frames(cx);
+        let hosts = store.read_with(cx, |s, _| s.core().hosts());
+        let ids: Vec<_> = hosts.command_targets().into_iter().map(|h| h.id).collect();
+        let select = |row: Option<usize>, cx: &mut VisualTestContext| {
+            let id = row.map(|i| ids[i].clone());
+            hosts.select_host(id.clone());
+            wait_until(cx, |cx| store.read_with(cx, |s, _| s.hosts().selected.as_ref().map(|h| h.id.clone()) == id));
+            draw(cx);
+        };
+        let run = |cx: &mut VisualTestContext| -> Vec<f32> { std::iter::once(edges(cx)[2]).chain((0..20).map(|_| frame(cx)[2])).collect() };
+        let shows = |cx: &mut VisualTestContext| cx.update(|w, _| w.try_find("detail-more").is_some());
+        let wide = edges(cx)[2];
+        select(Some(0), cx);
+        let seen = run(cx);
+        let narrow = *seen.last().unwrap();
+        let slides = |seen: &[f32]| (5..=13).contains(&seen.iter().filter(|v| **v != narrow && **v != wide).count());
+        assert!(narrow < wide - 100. && slides(&seen) && seen.is_sorted_by(|a, b| a >= b), "{seen:?}");
+        select(Some(1), cx);
+        assert_eq!(run(cx), [narrow; 21], "another host does not play it again");
+        select(None, cx);
+        assert!(shows(cx), "its content stays until it is gone");
+        let seen = run(cx);
+        assert!(*seen.last().unwrap() == wide && slides(&seen) && seen.is_sorted(), "{seen:?}");
+        assert!(!shows(cx));
+        cx.update(|_, cx| set_reduce_motion_preference(Reduce, cx));
+        for (row, there) in [(Some(0), narrow), (None, wide)] {
+            select(row, cx);
+            assert_eq!(run(cx), [there; 21], "reduced motion");
+        }
+        cx.update(|_, cx| set_reduce_motion_preference(Allow, cx));
+        shell.update_in(cx, |s, w, cx| s.show(Some(AppPage::Transfers), w, cx));
+        draw(cx);
+        select(Some(0), cx);
+        shell.update_in(cx, |s, w, cx| s.show(Some(AppPage::Overview), w, cx));
+        draw(cx);
+        assert_eq!(run(cx), [narrow; 21], "a page comes with its detail");
+        shutdown(&store, cx);
+    }
+
+    #[gpui_kit::test]
+    fn a_transfer_slides_its_detail_in_and_out(cx: &mut TestAppContext) {
+        let (store, shell, cx) = crate::shell::tests::live(cx);
+        cx.update(|w, _| w.activate_window());
+        shell.update_in(cx, |s, w, cx| s.show(Some(AppPage::Transfers), w, cx));
+        let (model, owner) = store.read_with(cx, |s, _| (s.core().transfers(), s.features.transfers.clone()));
+        wait_until(cx, |cx| owner.read_with(cx, |s, _| s.header.first_running.is_some()));
+        crate::shot::finish_frames(cx);
+        let id = owner.read_with(cx, |s, _| s.header.first_running.as_ref().unwrap().id.clone());
+        let wide = edges(cx)[2];
+        for shown in [true, false] {
+            model.select(shown.then(|| id.clone()));
+            wait_until(cx, |cx| owner.read_with(cx, |s, _| s.header.selected.is_some() == shown));
+            draw(cx);
+            let seen: Vec<f32> = std::iter::once(edges(cx)[2]).chain((0..20).map(|_| frame(cx)[2])).collect();
+            let last = *seen.last().unwrap();
+            assert!(if shown { last < wide - 100. } else { last == wide }, "{seen:?}");
+            assert!(seen.iter().filter(|v| **v != seen[0] && **v != last).count() >= 4, "{seen:?}");
+        }
+        shutdown(&store, cx);
+    }
+
+    #[gpui_kit::test]
+    fn a_narrow_header_keeps_the_title_of_the_selected_tab(cx: &mut TestAppContext) {
+        use gpui_kit::test::TestWindowExt as _;
+        let (store, dock, cx) = terminal(cx);
+        cx.simulate_resize(size(px(1900.), px(900.)));
+        dock.update(cx, |s, cx| s.activate("monitor", cx));
+        wait_until(cx, |cx| dock.read_with(cx, |s, _| s.layout.trailing.active.as_deref() == Some("monitor")));
+        let widths = |size: u32, cx: &mut VisualTestContext| {
+            dock.update(cx, |s, cx| {
+                s.edit(
+                    LayoutEdit::Size {
+                        dock: Trailing,
+                        size: Some(size),
+                    },
+                    cx,
+                )
+            });
+            wait_until(cx, |cx| dock.read_with(cx, |s, _| s.layout.trailing.size == Some(size)));
+            crate::shot::finish_frames(cx);
+            ["monitor", "system"].map(|id| cx.update(|w, _| f32::from(w.find(id).bounds().size.width)))
+        };
+        let [full, other] = widths(400, cx);
+        let [selected, icon] = widths(300, cx);
+        assert!(
+            icon < other && selected > full,
+            "an icon joins the title of the selected tab: {full} {other} {selected} {icon}"
+        );
+        shutdown(&store, cx);
+    }
+
+    #[gpui_kit::test]
     fn a_dock_does_not_slide_for_the_window_or_a_page(cx: &mut TestAppContext) {
         let (store, dock, cx) = terminal(cx);
         let shell = cx.update(|w, cx| crate::sheet::root(w, cx).unwrap());
@@ -1073,6 +1276,8 @@ mod tests {
                 quads.iter().any(|q| q.background.as_solid() == Some(accent) && q.bounds == handle)
             })
         };
+        cx.update(|w, cx| w.focus_next(cx));
+        draw(cx);
         cx.simulate_keystrokes("tab");
         for _ in 0..200 {
             if on(cx) {
@@ -1299,7 +1504,7 @@ mod tests {
             draw(cx);
             cx.update(|w, _| {
                 let scale = w.scale_factor();
-                let long = |q: &&gpui_kit::Quad| q.bounds.size.width.max(q.bounds.size.height).as_f32() > 50. * scale;
+                let long = |q: &&gpui_kit::Quad| q.bounds.size.width.max(q.bounds.size.height).as_f32() > 100. * scale;
                 let quads = &w.painted_scene().quads;
                 let found: Vec<_> = quads.iter().filter(|q| q.background.as_solid() == Some(accent)).filter(long).collect();
                 assert!(found.len() <= 1, "{found:?}");

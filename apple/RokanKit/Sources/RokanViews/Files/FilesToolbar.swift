@@ -43,12 +43,16 @@ struct FilesToolbar: View {
             .onDisappear { window.files.pathVisible = false }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: spacing) {
-                    follow
+                    follow(titled: true)
                     ForEach(Action.allCases, id: \.self) { button($0) }
                     more(overflow: [])
                 }
                 HStack(spacing: spacing) {
-                    follow
+                    follow(titled: true)
+                    more(overflow: Action.allCases)
+                }
+                HStack(spacing: spacing) {
+                    follow(titled: false)
                     more(overflow: Action.allCases)
                 }
             }
@@ -216,26 +220,29 @@ struct FilesToolbar: View {
         }
     }
 
-    private var follow: some View {
+    private func follow(titled: Bool) -> some View {
         let model = window.files
         let status = window.filesStatus
         let files = files
-        let on = status.value(files.snapshot.follow)
-        let unreported = followUnreported(on: on, session: files.session != nil, cwd: sessions.focusedSession?.cwd != nil)
-        let hint = unreported ? L("ui-files-follow-unreported") : L("ui-tip-files-follow")
-        return Button {
-            model.setFollow(!on, store: files, status: status)
-        } label: {
-            HStack(spacing: settings.theme.spacing(0)) {
-                Image(icon: .arrowRight).glyph(CGFloat(settings.theme.metrics.iconSmall)).accessibilityHidden(true)
-                Text(L("ui-files-follow")).lineLimit(1)
+        let silent = files.session != nil && files.snapshot.status != .offline && sessions.focusedSession?.cwd == nil
+        let on = status.value(files.snapshot.follow) && !silent
+        let hint = L(silent ? "ui-files-follow-unreported" : titled ? "ui-tip-files-follow" : "ui-files-follow")
+        let turn = { _ = model.toggleFollow(silent: silent, store: files, status: status, confirmer: confirmer) }
+        return HStack(spacing: settings.theme.spacing(0)) {
+            if titled {
+                Text(L("ui-files-follow"))
+                    .font(Font(settings.theme.font(.body)))
+                    .foregroundStyle(settings.theme.color(.textSecondary))
+                    .lineLimit(1)
+                    .onTapGesture(perform: turn)
+                    .accessibilityHidden(true)
             }
+            Toggle(L("ui-files-follow"), isOn: Binding(get: { on }, set: { _ in turn() }))
+                .toggleStyle(RokanToggle())
+                .accessibilityIdentifier("files-follow")
         }
-        .buttonStyle(RokanButtonStyle(kind: .secondary, size: .compact, on: on))
         .fixedSize()
         .rokanTooltip(hint)
-        .accessibilityAddTraits(on ? .isSelected : [])
-        .accessibilityIdentifier("files-follow")
     }
 
     private func spec(_ action: Action) -> (icon: Icon, labelID: String, identifier: String, enabled: Bool) {

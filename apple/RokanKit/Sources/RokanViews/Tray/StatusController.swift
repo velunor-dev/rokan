@@ -1,3 +1,4 @@
+// The Rokan icon steps aside only while a pinned host really has an icon, so the menu bar always keeps a way in.
 // A click can precede the bridge's lock notification. Re-read Rust at the point of disclosure
 // and at dispatch. The panel is hosted on its own, so it applies the Reduce Motion setting itself (MotionSetting). A completed start may outlive Stop and a later start of the same forward.
 import Observation
@@ -10,6 +11,7 @@ import SwiftUI
     private let model: AppModel
     private let tray: TrayStore
     private let forwards: ForwardsStore
+    private let pins: PinsStore
     private let actions: TrayActions
     private var starts: [String: UUID] = [:]
 
@@ -21,27 +23,36 @@ import SwiftUI
         self.model = model
         self.tray = stores.tray
         self.forwards = stores.forwards
+        self.pins = stores.pins
         self.actions = actions
         host.clicked = { [weak self] in self?.toggle() }
-        model.onLock { [weak self] in self?.dismiss() }
-        observeIcon()
+        model.onLock { [weak self] in
+            self?.dismiss()
+            self?.refresh()
+        }
+        observe()
     }
 
     public func dismiss() { host.dismiss() }
 
-    private func observeIcon() {
-        let (icon, label) = withObservationTracking {
-            let icon = tray.snapshot.icon
-            let label = switch icon {
-            case .normal: L("ui-tray-label")
-            case .attention: L("ui-tray-label-attention")
-            case .locked: L("ui-tray-label-locked")
-            }
-            return (icon, label)
+    private func observe() {
+        withObservationTracking {
+            _ = model.lock.locked
+            refresh()
         } onChange: { [weak self] in
-            Task { @MainActor in self?.observeIcon() }
+            Task { @MainActor in self?.observe() }
+        }
+    }
+
+    private func refresh() {
+        let icon = tray.snapshot.icon
+        let label = switch icon {
+        case .normal: L("ui-tray-label")
+        case .attention: L("ui-tray-label-attention")
+        case .locked: L("ui-tray-label-locked")
         }
         host.show(image: TrayIconImage.image(for: icon), label: label, title: nil, toolTip: nil, length: NSStatusItem.squareLength)
+        host.isVisible = !pins.snapshot.hideDefault || pins.snapshot.shown(locked: model.lockedNow).isEmpty
     }
 
     private func toggle() {

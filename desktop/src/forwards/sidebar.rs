@@ -103,13 +103,6 @@ impl Render for Filter {
                 list = list.child(row(n + 4, h.name.clone(), dot.into_any_element(), h.count, host == Some(n)))
             }
         }
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .p(px(m.spacing[1]))
-            .gap(px(m.spacing[2]))
-            .child(div().mr(px(m.h32)).child(ui::text_input(input, theme).build()))
-            .child(list)
+        ui::sidebar(ui::sidebar_filter(input, theme).build(), theme).child(list)
     }
 }

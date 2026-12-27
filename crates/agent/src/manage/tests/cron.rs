@@ -353,10 +353,11 @@ fn timer_list_and_actions() {
         "systemctl",
         r#"echo "$*" >> "$PATH/args"
 case "$*" in
-*list-unit-files*) echo 'daily.timer enabled enabled'; echo 'off.timer disabled disabled' ;;
-*list-timers*) echo 'Fri 2024-01-05 04:00:00 UTC 1h left - - refresh.timer refresh.service' ;;
+*list-unit-files*) echo 'daily.timer enabled enabled'; echo 'off.timer disabled disabled'; echo 'chrony-dnssrv@.timer disabled enabled' ;;
+*list-timers*) echo 'Fri 2024-01-05 04:00:00 UTC 1h left - - refresh.timer refresh.service'; echo '- - - - gone.timer gone.service' ;;
+*show*@.timer*) echo 'Unit name chrony-dnssrv@.timer is neither a valid invocation ID nor unit name.' >&2; exit 1 ;;
 *show*backup.service*) printf 'Id=backup.service\nResult=exit-code\n' ;;
-*show*) printf 'Id=daily.timer\nUnit=backup.service\nTimersCalendar={ OnCalendar=daily ; next_elapse=tomorrow }\nNextElapseUSecRealtime=tomorrow\nResult=success\n\nId=off.timer\nUnit=off.service\n\nId=refresh.timer\nActiveState=active\nTriggers=refresh.service\nTimersMonotonic={ OnBootSec=1h ; next_elapse=1h }\n' ;;
+*show*) printf 'Id=daily.timer\nUnit=backup.service\nTimersCalendar={ OnCalendar=daily ; next_elapse=tomorrow }\nNextElapseUSecRealtime=tomorrow\nResult=success\n\nId=off.timer\nUnit=off.service\n\nId=refresh.timer\nActiveState=active\nTriggers=refresh.service\nTimersMonotonic={ OnBootSec=1h ; next_elapse=1h }\n\nId=gone.timer\nLoadState=not-found\nActiveState=inactive\n' ;;
 esac"#,
     );
     let ManageReply::Data { data, truncated: false } = ManageReply::<CronList>::decode(&ask(&f, ManageRequest::CronList)).unwrap() else {
@@ -367,6 +368,7 @@ esac"#,
     assert_eq!(data.groups[2].source, CronSource::File("job".into()));
     assert_eq!(data.timers.len(), 2);
     let timers = &data.timers[0].timers;
+    assert_eq!(timers.len(), 3, "gone.timer is not installed");
     assert_eq!(timers[0].service, "backup.service");
     assert_eq!(timers[0].expression, "daily");
     assert_eq!(timers[0].next.as_deref(), Some("tomorrow"));

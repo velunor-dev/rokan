@@ -887,7 +887,7 @@ impl Graph {
 
     fn fades(&self, spots: impl Iterator<Item = Spot>, w: &mut Window, cx: &mut App) -> Vec<f32> {
         let motion = self.store.read(cx).theme().motion;
-        let keyboard = w.last_input_was_keyboard();
+        let keyboard = ui::keyboard_focus();
         let focused = match self.at {
             TopologyItem::Host { index } if keyboard && self.focus.row().is_focused(w) => Some(Spot::Host(index as usize)),
             _ if keyboard && self.tray_focus.row().is_focused(w) => Some(Spot::Idle(self.idle_at)),

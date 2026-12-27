@@ -65,7 +65,7 @@ pub use view::{
     NoticeView, Pane, SessionDot, SessionStatus, SessionTarget, SessionView, SessionsSnapshot, SyncChoice, TabView, bell_age, connection_banner, keep_banner,
     link_policy,
 };
-use view::{folder, homes, keep_notice, lead, shown, sync_choices};
+use view::{folder, homes, keep_notice, lead, local_title, shown, sync_choices};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
@@ -319,14 +319,22 @@ impl Sessions {
                         .session(tab.focused)
                         .map(|s| match s.target {
                             Target::Ssh(_) => s.tab_title.clone().unwrap_or_else(|| name(s)),
-                            Target::Local => title(s),
+                            Target::Local => s.title.as_ref().map_or_else(
+                                || name(s),
+                                |title| {
+                                    let user = crate::backend::real::local_user().unwrap_or_default();
+                                    format!("{local} · {}", local_title(title, &user, &rokan_core::cloud::device_name(), &home))
+                                },
+                            ),
                         })
                         .unwrap_or_default();
                     let panes = || leaves.iter().filter_map(|id| view(id));
                     let lead = lead(panes(), &focused);
                     let status_text = lead.and_then(|s| s.status_text.clone());
-                    let inner = view(&focused).map(|s| s.title.clone()).filter(|inner| *inner != title);
-                    let help = [Some(title.clone()), inner, status_text.clone()];
+                    let focus = view(&focused);
+                    let inner = focus.map(|s| s.title.clone()).filter(|inner| *inner != title);
+                    let own = focus.is_none_or(|s| s.target != SessionTarget::Local || inner.is_none());
+                    let help = [own.then(|| title.clone()), inner, status_text.clone()];
                     TabView {
                         id: tab.id.to_string(),
                         dot: lead.filter(|s| s.target != SessionTarget::Local || status_text.is_some()).map(|s| s.dot),
@@ -1231,6 +1239,7 @@ impl State {
                         connection,
                         connected: matches!(s.status, Status::Connected),
                         epoch: s.epoch,
+                        line: s.line,
                         cwd: s.cwd.clone().filter(|_| !s.replaying),
                         shell: s.link.as_ref().and_then(|link| link.shell()),
                     },

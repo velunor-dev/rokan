@@ -14,7 +14,7 @@ use crate::{
 };
 use futures::executor::block_on;
 use gpui_kit::{
-    Bounds, Image, ImageFormat, Modifiers, Pixels, RenderImage, TestAppContext, VisualTestContext, WindowVisibility, size,
+    Bounds, Image, ImageFormat, Modifiers, Pixels, RenderImage, TestAppContext, VisualTestContext, WindowVisibility, point, size,
     test::{TestQueryExt as _, TestWindowExt as _},
 };
 use rokan_app::{
@@ -96,9 +96,66 @@ fn kept(images: &[Arc<RenderImage>], cx: &mut VisualTestContext) -> usize {
 #[test]
 fn columns_follow_the_width() {
     for (width, count) in [(896., 3), (684., 2), (1392., 5), (300., 1), (120., 1)] {
-        assert_eq!(columns(width, 1.), count, "{width}");
-        assert_eq!(columns(width * 1.5, 1.5), count, "{width} at 150%");
+        assert_eq!(columns(width, width, 320., 1.).0, count, "{width}");
+        assert_eq!(columns(width * 1.5, width * 1.5, 480., 1.5).0, count, "{width} at 150%");
     }
+    for (full, counts) in [(1200., [4, 3]), (900., [3, 2]), (1392., [5, 3]), (720., [2, 1])] {
+        let [alone, beside] = [full, full - 320.].map(|room| columns(room, full, 320., 1.));
+        assert_eq!(
+            ([alone.0, beside.0], alone.1),
+            (counts, beside.1),
+            "the inspector takes columns, not width: {full}"
+        );
+    }
+    assert_eq!(columns(200., 1200., 320., 1.), (1, 168.));
+}
+
+#[gpui_kit::test]
+fn choosing_a_card_moves_none_and_a_click_beside_them_chooses_none(cx: &mut TestAppContext) {
+    let (s, cx) = Stage::new(cx, Scene::Mixed);
+    cx.simulate_resize(size(px(1440.), px(1400.)));
+    finish_frames(cx);
+    let cards = |cx: &mut VisualTestContext| [0, 1].map(|i| bounds(format!("desktop-card-{i}"), cx).unwrap());
+    let before = cards(cx);
+    for blank in ["hosts-blank", "desktop-cards"] {
+        tap("desktop-card-1".into(), cx);
+        assert!(s.chosen().is_some());
+        assert_eq!(cards(cx), before);
+        let area = bounds(blank.into(), cx).unwrap();
+        cx.simulate_click(area.bottom_left() + point(px(4.), px(-4.)), Modifiers::none());
+        finish_frames(cx);
+        assert_eq!(s.chosen(), None, "{blank}");
+    }
+    shutdown(&s.root, cx)
+}
+
+#[gpui_kit::test]
+fn a_double_click_opens_the_card_that_was_clicked_first(cx: &mut TestAppContext) {
+    let (s, cx) = Stage::new(cx, Scene::Mixed);
+    let position = bounds("desktop-card-0".into(), cx).unwrap().center();
+    tap("desktop-card-0".into(), cx);
+    let clicked = bounds("desktop-card-1".into(), cx).unwrap().center();
+    cx.simulate_click(clicked, Modifiers::none());
+    let first = s.core.hosts().state().selected.unwrap().id;
+    let (button, modifiers) = (gpui_kit::MouseButton::Left, Modifiers::none());
+    cx.simulate_event(gpui_kit::MouseDownEvent {
+        position,
+        modifiers,
+        button,
+        click_count: 2,
+        first_mouse: false,
+    });
+    cx.simulate_event(gpui_kit::MouseUpEvent {
+        position,
+        modifiers,
+        button,
+        click_count: 2,
+    });
+    settles(cx, |_| s.core.state().page == AppPage::Terminal);
+    let sessions = s.core.sessions().state();
+    let opened = sessions.sessions.iter().find(|v| Some(&v.id) == sessions.focused.as_ref()).unwrap();
+    assert!(matches!(&opened.target, rokan_app::sessions::SessionTarget::Ssh { connection, .. } if *connection == first));
+    shutdown(&s.root, cx)
 }
 
 #[test]

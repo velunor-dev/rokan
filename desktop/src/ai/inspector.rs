@@ -1,10 +1,10 @@
 //! Mirrors AiInspector in RokanViews/Ai/AiPage.swift.
 use super::*;
-struct Inspector(Entity<Store>);
+struct Inspector(Entity<Store>, Option<KeyRow>, Option<PlatformSecretRow>);
 pub(super) fn view(store: Entity<Store>, cx: &mut App) -> AnyView {
     cx.new(|cx| {
         observe(&store, cx);
-        Inspector(store)
+        Inspector(store, None, None)
     })
     .into()
 }
@@ -26,13 +26,15 @@ impl Render for Inspector {
             });
         }
         if secrets {
-            return secrets::inspector(&self.0, groups, cx);
+            crate::dock::keep(&mut self.2, self.0.read(cx).features.ai.read(cx).state.selected_secret.as_ref());
+            return self.2.as_ref().map_or_else(div, |row| secrets::inspector(row, &self.0, groups, cx));
         }
         let s = self.0.read(cx);
         let theme = s.theme();
         let m = &theme.metrics;
         let ai = s.features.ai.read(cx);
-        let Some(r) = &ai.state.selected else { return div() };
+        crate::dock::keep(&mut self.1, ai.state.selected.as_ref());
+        let Some(r) = &self.1 else { return div() };
         let names = keys::Names::new(s);
         let members = names.members(&r.scope);
         let store = self.0.clone();
@@ -61,7 +63,7 @@ impl Render for Inspector {
             });
         let [details, tier, scope] = groups;
         let validity = keys::validity(r);
-        let values = div().px(px(m.spacing[2])).child(
+        let values = div().child(
             div().debug_selector(|| "ai-details-body".into()).children(
                 [
                     ("ui-key-created", date(r.created_at)),
@@ -129,10 +131,11 @@ impl Render for Inspector {
         column(theme).child(top).child(
             ui::scroll("ai-inspector", div().debug_selector(|| "ai-inspector".into()), ui::ScrollAxis::Vertical)
                 .edge_fade(Panel, theme)
+                .bg(theme.color(Panel))
                 .flex_1()
-                .child(details.render(t("ui-ai-details"), None, None, values, theme))
-                .child(tier.render(t("ui-ai-tier"), None, None, permissions, theme).mt(px(m.spacing[1])))
-                .child(scope.render(t("ui-ai-scope"), None, None, list, theme).mt(px(m.spacing[1]))),
+                .child(details.render(t("ui-ai-details"), None, values, theme))
+                .child(tier.flush().render(t("ui-ai-tier"), None, permissions, theme))
+                .child(scope.flush().render(t("ui-ai-scope"), None, list, theme)),
         )
     }
 }

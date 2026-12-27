@@ -14,7 +14,7 @@ use std::thread::{self, sleep};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rokan_agent::{Ring, STEP};
-use rokan_collect::{Head, Memory, Point, Status, Summary, decode_filesystems, decode_history, decode_status};
+use rokan_collect::{AGENT_VERSION, Head, Memory, Point, Status, Summary, decode_filesystems, decode_history, decode_status};
 use tempfile::TempDir;
 
 const WAIT: Duration = Duration::from_secs(10);
@@ -191,7 +191,7 @@ mod access {
         let printed = decode_status(&stdout).unwrap();
         assert_eq!(
             stdout,
-            format!("protocol 1\nversion 0.1.0\nnow {}\nepoch {}\nstep 10\n", printed.now, status.epoch)
+            format!("protocol 1\nversion {AGENT_VERSION}\nnow {}\nepoch {}\nstep 10\n", printed.now, status.epoch)
         );
     }
 
@@ -264,7 +264,7 @@ fn status_reading_disks_and_history_answer() {
     let (head, body) = ask(&mut stream, b"agent.status 0\n");
     assert_eq!(head, Head::Ok(body.len()));
     let status = decode_status(&body).unwrap();
-    assert_eq!((status.protocol, status.step, status.version.as_str()), (1, 10, "0.1.0"));
+    assert_eq!((status.protocol, status.step, status.version.as_str()), (1, 10, AGENT_VERSION));
     assert!(before <= status.now && status.now <= now());
 
     let (_, body) = ask(&mut stream, b"monitor.reading 0\n");
@@ -422,7 +422,7 @@ fn a_wrong_usage_exits_with_2() {
 fn version_prints_the_version() {
     let (code, stdout, _) = spawn(&[Path::new("version")]).finish();
     assert!(code.success());
-    assert_eq!(stdout, "0.1.0\n");
+    assert_eq!(stdout, format!("{AGENT_VERSION}\n"));
 }
 
 #[test]

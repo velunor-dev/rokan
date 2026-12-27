@@ -39,7 +39,7 @@ fn row(forward: &TopologyForward, theme: &Theme) -> impl IntoElement + use<> {
         .flex_col()
         .justify_center()
         .min_h(px(m.h28))
-        .px(px(m.spacing[3]))
+        .px(px(m.spacing[2]))
         .when(state.is_some(), |e| e.py(px(m.spacing[0])))
         .child(
             div()
@@ -114,7 +114,7 @@ pub(crate) fn link(root: &Entity<Store>, detail: &TopologyDetail, cx: &App) -> D
         .children(detail.route.clone().map(|entry| route_button(entry, theme)));
     let groups = ["topology-forwards", "topology-back"].into_iter().zip(&detail.groups).map(|(id, group)| {
         let rows = div().children(group.rows.iter().map(|forward| row(forward, theme)));
-        ui::detail_section(root, id, group.title.clone(), Some(group.rows.len().to_string()), rows).strong()
+        ui::detail_section(root, id, group.title.clone(), Some(group.rows.len().to_string()), rows).flush()
     });
     div().size_full().child(
         ui::scroll("topology-detail", div().size_full(), ui::ScrollAxis::Vertical)
@@ -125,10 +125,6 @@ pub(crate) fn link(root: &Entity<Store>, detail: &TopologyDetail, cx: &App) -> D
             .child(div().bg(theme.color(Background)).child(header).child(actions))
             .children(detail.banner.as_ref().map(|view| banner(view, &page)))
             .children(groups)
-            .children(
-                sections(&detail.sections, &["forward-tunnel"], root, theme)
-                    .into_iter()
-                    .map(ui::DetailSection::strong),
-            ),
+            .children(sections(&detail.sections, &["forward-tunnel"], root, theme)),
     )
 }

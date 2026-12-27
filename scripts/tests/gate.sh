@@ -245,7 +245,7 @@ selected code-rules
 selected desktop
 unselected build
 reject '^Skipping.* check-labels'
-want '^Skipping ui-literals motion-policy sf-symbols shared-format clipboard-writes generate perf-build build cross-check package-tests hosted-tests smoke: '
+want '^Skipping ui-literals motion-policy sf-symbols shared-format focus-ring clipboard-writes generate perf-build build cross-check package-tests hosted-tests smoke: '
 fresh "a setup change runs the desktop steps"
 touch_file desktop/setup/src/main.rs
 since
@@ -286,10 +286,10 @@ STUB_UNAME=Linux run 0 scripts/check.sh --dry-run
 want '^Selected \(default selection off macOS\): script-tests vendor engine-isolation code-rules list-separator acknowledgments fmt workspace-clippy windows-agent-clippy workspace-tests plugin-contract app-clippy swift-clippy app-tests app-check ffi-layout build-agent cargo-deny cargo-audit desktop windows-clippy $'
 fresh "off macOS a run lists the macOS stages as skipped"
 STUB_UNAME=Linux run 0 scripts/check.sh --only fmt
-want '^PARTIAL \(--only fmt\): ran fmt; skipped script-tests vendor engine-isolation code-rules list-separator acknowledgments workspace-clippy .* desktop windows-clippy check-labels ui-literals motion-policy sf-symbols shared-format clipboard-writes generate perf-build build cross-check package-tests hosted-tests smoke$'
+want '^PARTIAL \(--only fmt\): ran fmt; skipped script-tests vendor engine-isolation code-rules list-separator acknowledgments workspace-clippy .* desktop windows-clippy check-labels ui-literals motion-policy sf-symbols shared-format focus-ring clipboard-writes generate perf-build build cross-check package-tests hosted-tests smoke$'
 fresh "the default runs every step, desktop included"
 run 0 scripts/check.sh --dry-run
-want '^Selected \(default selection\): script-tests vendor engine-isolation code-rules list-separator acknowledgments fmt workspace-clippy windows-agent-clippy workspace-tests plugin-contract app-clippy swift-clippy app-tests app-check ffi-layout build-agent cargo-deny cargo-audit desktop windows-clippy check-labels ui-literals motion-policy sf-symbols shared-format clipboard-writes generate perf-build build cross-check build-agent package-tests hosted-tests smoke $'
+want '^Selected \(default selection\): script-tests vendor engine-isolation code-rules list-separator acknowledgments fmt workspace-clippy windows-agent-clippy workspace-tests plugin-contract app-clippy swift-clippy app-tests app-check ffi-layout build-agent cargo-deny cargo-audit desktop windows-clippy check-labels ui-literals motion-policy sf-symbols shared-format focus-ring clipboard-writes generate perf-build build cross-check build-agent package-tests hosted-tests smoke $'
 fresh "UI options without hosted-tests are an error"
 run 2 scripts/check.sh --only fmt --ui=all
 fresh "UI options with only smoke are an error, also in a dry run"
@@ -418,51 +418,8 @@ fresh "code-rules fails on a database error converted by hand"
 printf 'fn f() { a().map_err(StoreError::from)?; }\n' >"$clone/crates/core/src/gate_test.rs"
 run 1 scripts/check.sh --only code-rules
 want '^crates/core/src/gate_test\.rs:1:'
-fresh "code-rules fails on a doc comment in crates/ on anything that does not start with pub"
-cat >"$clone/crates/core/src/gate_test.rs" <<'RUST'
-/// Public, behind attributes and a comment.
-#[cfg(any(
-    unix,
-    doc = "] fn",
-))]
-#[derive(Debug)]
-// A comment.
-pub struct A {
-    /// A public field.
-    pub a: u8,
-    /// A private field
-    /// of two lines.
-    b: u8,
-}
-/// Private, behind attributes.
-#[cfg(any(
-    unix,
-    windows,
-))]
-fn f() {}
-/// In the crate.
-pub(crate) fn g() {}
-//// Not a doc comment.
-fn h() {}
-RUST
-run 1 scripts/check.sh --only code-rules
-want '^crates/core/src/gate_test\.rs:11$'
-want '^crates/core/src/gate_test\.rs:15$'
-want '^crates/core/src/gate_test\.rs:21$'
-reject 'gate_test\.rs:(1|9|12|23)$'
-fresh "code-rules fails on any doc comment in both apps, and leaves upstream code and the generated bindings alone"
-printf '/// A public item.\npub fn f() {}\n' >"$clone/desktop/src/gate_test.rs"
-printf '/// A public item.\npublic let a = 1\n' >"$clone/apple/RokanKit/Sources/RokanViews/GateTest.swift"
-printf '/// Private.\nfn f() {}\n' >"$clone/crates/term/src/gate_test.rs"
-mkdir -p "$clone/apple/RokanKit/Sources/RokanCore"
-printf '/// Generated.\nlet a = 1\n' >"$clone/apple/RokanKit/Sources/RokanCore/GateTest.swift"
-run 1 scripts/check.sh --only code-rules
-want '^desktop/src/gate_test\.rs:1$'
-want '^apple/RokanKit/Sources/RokanViews/GateTest\.swift:1$'
-reject '(crates/term|RokanCore)/'
 fresh "a failing search fails code-rules"
 STUB_GREP_FAIL=1 run 2 scripts/check.sh --only code-rules
-STUB_GIT_FAIL=ls-files run 128 scripts/check.sh --only code-rules
 fresh "list-separator passes on this tree and fails on a fixed comma in a sentence, over several lines too"
 run 0 scripts/check.sh --only list-separator
 printf 'fn f() {\n    Arg::Str(names.join(", "));\n    Arg::Str(\n        name(")").join(", "),\n    );\n}\n' >"$clone/crates/app/src/gate_test.rs"

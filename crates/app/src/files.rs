@@ -64,13 +64,13 @@ use crate::hosts::{ColumnDef, Hosts, SearchResult, natural};
 use crate::i18n::{self, Arg, Text};
 use crate::icons::Icon;
 use crate::recents::Recents;
-use crate::sessions::Sessions;
+use crate::sessions::{ConfirmText, Sessions};
 use crate::settings::{self, SortState};
 use crate::sort::Columns;
 use crate::text::TextQuery;
 use crate::transfers::Transfers;
 use jiff::tz::TimeZone;
-use rokan_core::ssh::{Entry, FileError, Kind, Route, SftpError, Shell, shown_path, windows_path, windows_target, windows_writable};
+use rokan_core::ssh::{Entry, FileError, Kind, Line, Route, SftpError, Shell, shown_path, windows_path, windows_target, windows_writable};
 use rokan_core::zone;
 use std::collections::HashMap;
 use std::future::pending;
@@ -231,6 +231,7 @@ pub(crate) struct Remote {
     pub connection: Uuid,
     pub connected: bool,
     pub epoch: u64,
+    pub line: Option<Line>,
     pub cwd: Option<String>,
     pub shell: Option<Shell>,
 }
@@ -246,6 +247,13 @@ pub(crate) struct Source {
     pub name: String,
     pub folder: bool,
     pub size: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
+pub struct FollowPrompt {
+    pub connection: String,
+    pub text: ConfirmText,
 }
 
 #[cfg_attr(feature = "uniffi", derive(uniffi::Object))]
@@ -678,6 +686,37 @@ impl Files {
         self.inner.core.notify(ModelId::Files);
         self.inner.spawn(trips);
         settings::wait(written).await
+    }
+
+    /// What to ask before the host's terminals report their directory. The error says why that would not help.
+    pub fn follow_prompt(&self, session: String) -> Result<FollowPrompt, AppError> {
+        let found = parse(&session).and_then(|id| {
+            let state = self.inner.lock();
+            state.remote.get(&id).map(|remote| (remote.connection, remote.line))
+        });
+        let windows = found.is_some_and(|(id, line)| line.is_some_and(|line| self.inner.core.backend.line_windows(id, line)));
+        let integrated = |id| self.inner.hosts.profile(id, |profile| profile.options.shell_integration);
+        let refused = |key| Err(AppError::Failed { message: i18n::t(key) });
+        match found {
+            _ if windows => refused("ui-files-follow-windows"),
+            Some((id, _)) if integrated(id) == Some(false) => Ok(FollowPrompt {
+                connection: id.to_string(),
+                text: ConfirmText {
+                    title: i18n::t("ui-files-follow-enable-title"),
+                    message: i18n::t("ui-files-follow-enable-note"),
+                    action: i18n::t("ui-monitor-enable"),
+                },
+            }),
+            _ => refused("ui-files-follow-silent"),
+        }
+    }
+
+    pub async fn enable_follow(&self, connection: String) -> Result<(), AppError> {
+        self.inner.hosts.enable_shell_integration(connection).await?;
+        if self.inner.core.settings.files_follow() {
+            return Ok(());
+        }
+        self.set_follow(true).await
     }
 
     pub fn set_filter(&self, session: String, text: String) {
@@ -2205,11 +2244,6 @@ pub fn file_subject(names: Vec<String>) -> String {
     } else {
         i18n::label_count("ui-files-delete-count".into(), names.len() as u32)
     }
-}
-
-#[cfg_attr(feature = "uniffi", uniffi::export)]
-pub fn follow_unreported(on: bool, session: bool, cwd: bool) -> bool {
-    on && session && !cwd
 }
 
 /// A path on a Windows host as Windows writes it.

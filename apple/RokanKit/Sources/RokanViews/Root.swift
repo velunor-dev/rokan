@@ -1,6 +1,6 @@
 // Main window screen selection. Unmount the shell entirely during lock and pending restore. Present RestoreFlow
 // above the screen switch because it can start before the shell exists. Apply MotionSetting to the whole hierarchy
-// including sheets, and separately to independently hosted panels.
+// including sheets, and separately to independently hosted panels. The same goes for focusRings.
 import func RokanCore.effectiveMotion
 import RokanKit
 import SwiftUI

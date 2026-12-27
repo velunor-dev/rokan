@@ -34,7 +34,7 @@ use super::undo::{Pass, opening, passage};
 use super::view::remark;
 use super::{
     HostForwardAction, HostForwardBanner, HostForwardButton, HostForwardDetail, HostForwardFact, HostForwardKey, HostForwardLabels, HostForwardLine,
-    HostForwardRow, HostForwardSection, HostForwardsView, IncomingForward, Inner, Purpose, Stage, State, TunnelDot, TunnelTarget,
+    HostForwardRow, HostForwardSection, HostForwardsView, IncomingForward, Inner, Purpose, Stage, State, TunnelDot, TunnelTarget, ready,
 };
 use crate::format;
 use crate::hosts::Hosts;
@@ -42,7 +42,7 @@ use crate::i18n::{Arg, Text};
 use crate::latency::{LatencyTone, LatencyValue, delay_text};
 use crate::manage::ForwardPage;
 use crate::monitor;
-use crate::route::{Reason, RouteEntry, ready};
+use crate::route::{Reason, RouteEntry};
 use rokan_core::collect::manage::{Forward, RuleProtocol};
 use rokan_core::collect::tunnel::{
     LinkState, ListenFault, PeerStatus, Protocol, PublicKey, RULE_CONNECTIONS, RuleFault, RuleStatus, Side, Traffic, Transport, Tunnel, TunnelKind, TunnelPeer,

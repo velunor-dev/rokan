@@ -466,6 +466,7 @@ pub(super) fn inspector(store: &Entity<ManageStore>, w: &mut Window, cx: &mut Ap
     let refused = refused(m, row);
     let mut body = ui::scroll("service-inspector", div().size_full(), ui::ScrollAxis::Vertical)
         .edge_fade(Panel, theme)
+        .bg(theme.color(Panel))
         .text_size(px(dim.body))
         .text_color(theme.color(Text));
     if row.active == "active" {
@@ -496,9 +497,7 @@ pub(super) fn inspector(store: &Entity<ManageStore>, w: &mut Window, cx: &mut Ap
         };
         ui::key_value_line_with_truncation(key, t(key), if value.is_empty() { "—".into() } else { value }, true, mode, theme)
     };
-    let mut fields = div()
-        .px(px(dim.spacing[3]))
-        .child(line("ui-manage-status", format!("{} · {} ({})", service_status(row), row.active, row.sub)));
+    let mut fields = div().child(line("ui-manage-status", format!("{} · {} ({})", service_status(row), row.active, row.sub)));
     if let Some(d) = &pane.detail {
         let process = [d.main_pid.map(|n| n.to_string()), Some(d.command.clone())]
             .into_iter()
@@ -548,7 +547,6 @@ pub(super) fn inspector(store: &Entity<ManageStore>, w: &mut Window, cx: &mut Ap
         .on_click(move |_, _, cx| owner.update(cx, |m, cx| show_logs(m, &row, cx)))
         .build(theme);
     let logs = div()
-        .px(px(dim.spacing[3]))
         .when_some(pane.detail.as_ref().and_then(|d| d.recent_error.as_ref()), |e, err| {
             e.child(ui::alert_text(
                 "services-load-error",
@@ -568,11 +566,11 @@ pub(super) fn inspector(store: &Entity<ManageStore>, w: &mut Window, cx: &mut Ap
                 .child(div().truncate().child(message.clone()))
         }));
     Some(
-        body.child(status.render(t("ui-manage-status"), None, None, fields, theme))
+        body.child(status.render(t("ui-manage-status"), None, fields, theme))
             .child(
                 recent
                     .with_action(view)
-                    .render(t("ui-manage-recent"), Some(m.services.recent.len().to_string()), None, logs, theme),
+                    .render(t("ui-manage-recent"), Some(m.services.recent.len().to_string()), logs, theme),
             )
             .into_any_element(),
     )

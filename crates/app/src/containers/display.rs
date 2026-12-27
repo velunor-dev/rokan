@@ -429,7 +429,7 @@ mod tests {
     #[test]
     fn restart_policies_and_health_checks_read_as_sentences() {
         for (policy, long, short) in [
-            ("unless-stopped", "除非手动停止，否则自动重新启动", "除非手动停止（unless-stopped）"),
+            ("unless-stopped", "除手动停止外均重新启动", "除非手动停止（unless-stopped）"),
             ("always", "总是重新启动", "总是重新启动"),
             ("no", "不自动重新启动", "不自动重新启动"),
             ("custom", "custom", "custom"),

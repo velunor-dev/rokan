@@ -2,7 +2,6 @@
 mod agent;
 mod cells;
 mod display;
-pub(crate) use display::usage;
 pub(crate) mod grid;
 pub(crate) mod panel;
 pub mod settings;
@@ -26,6 +25,7 @@ pub use agent::install_agent;
 pub(crate) use agent::{confirm as confirm_uninstall, controls as agent_controls, install_controls};
 pub(crate) use cells::ink as level_ink;
 pub use cells::{cell, cell_tooltip, inspector_resources, latency, sidebar_usage};
+pub(crate) use display::usage;
 use gpui_kit::{AnyElement, App, Context, Div, Entity, Window, div, prelude::*, px};
 pub use panel::panel;
 use rokan_app::{

@@ -54,20 +54,22 @@ struct SearchBar: View {
     let search: TerminalSearch
     let view: TerminalView
     @Environment(SettingsStore.self) private var settings
+    @State private var focused = false
 
     var body: some View {
         let theme = settings.theme
+        let ringed = focused && FocusVisible.shared.shown
         HStack(spacing: theme.spacing(2)) {
             HStack(spacing: theme.spacing(1)) {
                 Image(icon: .magnifyingGlass).glyph(CGFloat(theme.metrics.iconSmall)).accessibilityHidden(true)
-                SearchField(search: search, view: view, request: search.requests, placeholder: L("ui-search-placeholder"), font: theme.font(.body))
+                SearchField(search: search, view: view, request: search.requests, placeholder: L("ui-search-placeholder"), font: theme.font(.body), focused: $focused)
             }
             .padding(.horizontal, theme.spacing(2))
             .frame(maxWidth: CGFloat(theme.metrics.h32) * 8, minHeight: CGFloat(theme.metrics.h28))
             .background(theme.color(.field), in: RoundedRectangle(cornerRadius: CGFloat(theme.metrics.radius)))
             .overlay {
                 RoundedRectangle(cornerRadius: CGFloat(theme.metrics.radius))
-                    .strokeBorder(theme.color(search.problem == nil ? .chartBlue : .statusAlert), lineWidth: CGFloat(theme.metrics.separator))
+                    .strokeBorder(theme.color(search.problem != nil ? .statusAlert : ringed ? .statusInfo : .border), lineWidth: CGFloat(theme.metrics.separator))
             }
             if let problem = search.problem {
                 ErrorText(text: L(problem))
@@ -98,6 +100,7 @@ private struct SearchField: NSViewRepresentable {
     let request: Int
     let placeholder: String
     let font: NSFont
+    @Binding var focused: Bool
 
     func makeCoordinator() -> Coordinator {
         Coordinator(search: search, view: view)
@@ -112,6 +115,7 @@ private struct SearchField: NSViewRepresentable {
         field.cell?.isScrollable = true
         field.delegate = context.coordinator
         field.setAccessibilityIdentifier("search-field")
+        field.editing = { focused = $0 }
         return field
     }
 

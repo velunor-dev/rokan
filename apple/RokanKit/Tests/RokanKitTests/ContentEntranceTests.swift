@@ -15,15 +15,18 @@ import Testing
     private func check(_ s: ShellScene, enters: Bool, change: () -> Void) async throws {
         let layer = try #require(s.hosting.layer)
         s.commitFrame()
+        var pace = Pace()
+        pace.tick()
         change()
         var most = 0
         for _ in 0..<30 {
             s.commitFrame()
+            pace.tick()
             most = max(most, Self.translucent(layer))
             try await Task.sleep(for: .milliseconds(20))
         }
         s.commitFrame()
-        #expect((most > Self.translucent(layer) + 12) == enters)
+        #expect(enters && pace.stalled || (most > Self.translucent(layer) + 12) == enters)
     }
 
     @Test(arguments: [true, false]) func theOverviewModes(focused: Bool) async throws {

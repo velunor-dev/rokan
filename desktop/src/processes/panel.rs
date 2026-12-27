@@ -48,7 +48,7 @@ impl Panel {
 }
 impl Render for Panel {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let owner = monitor::store::claim(&self.root, true, false, w, cx);
+        let owner = monitor::store::claim(&self.root, None, false, w, cx);
         let s = self.root.read(cx);
         let mon = s.features.monitor.read(cx);
         let conn = monitor::store::target(s, mon);

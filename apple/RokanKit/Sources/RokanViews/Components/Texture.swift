@@ -4,7 +4,8 @@
 // shadow layer has zero opacity and draws nothing. RaisedLayer is the selected relief for AppKit layers in
 // flipped views: its highlight sits at the layer's top edge, between the corners.
 // A floating panel casts its shadow from its shape alone: a shadow on the panel's content falls into the panel from every
-// row that a scroll view inside it draws in a layer of its own.
+// row that a scroll view inside it draws in a layer of its own. A panel that fills its own window leaves the shadow to
+// the window: one drawn inside is cut off at the window's square corners.
 // Disabled buttons retain the native plain style's dimming. Only enabled controls use press feedback.
 // The editor sheet takes focus from its parent. Its visible resize follows Reduce Motion
 // independently of the parent's key status. Hidden windows still skip the transition.
@@ -116,8 +117,8 @@ extension View {
         modifier(Raised(relief: relief, radius: radius))
     }
 
-    func floating(radius: CGFloat? = nil) -> some View {
-        modifier(Floating(radius: radius))
+    func floating(radius: CGFloat? = nil, shadow: Bool = true) -> some View {
+        modifier(Floating(radius: radius, shadow: shadow))
     }
 
     func elevated(_ elevation: Elevation, theme: Theme) -> some View {
@@ -127,13 +128,13 @@ extension View {
             .shadow(color: ink.opacity(ambient.opacity), radius: CGFloat(ambient.blur) * unit, y: CGFloat(ambient.y) * unit)
     }
 
-    func focusRing(_ visible: Bool, theme: Theme, radius: CGFloat) -> some View {
-        overlay { FocusRing(visible: visible, theme: theme, radius: radius) }
+    func focusRing(_ focused: Bool, theme: Theme, radius: CGFloat) -> some View {
+        overlay { FocusRing(focused: focused, theme: theme, radius: radius) }
     }
 }
 
 private struct FocusRing: View {
-    let visible: Bool
+    let focused: Bool
     let theme: Theme
     let radius: CGFloat
     #if canImport(RokanMock)
@@ -141,6 +142,7 @@ private struct FocusRing: View {
     #endif
 
     var body: some View {
+        let visible = focused && FocusVisible.shared.shown
         #if canImport(RokanMock)
         let show = forcedState.map { $0 == .focused } ?? visible
         #else
@@ -221,6 +223,7 @@ final class RaisedLayer: CALayer {
 
 private struct Floating: ViewModifier {
     let radius: CGFloat?
+    let shadow: Bool
     @Environment(SettingsStore.self) private var settings
 
     func body(content: Content) -> some View {
@@ -231,7 +234,11 @@ private struct Floating: ViewModifier {
         content
             .overlay(shape.strokeBorder(theme.edge(floating), lineWidth: line))
             .background(shape.fill(theme.color(.panelRaised)))
-            .background(shape.stroke(theme.color(.terminal).opacity(0.85), lineWidth: line))
-            .background(shape.fill(theme.color(.panelRaised)).elevated(floating, theme: theme))
+            .background {
+                if shadow {
+                    shape.stroke(theme.color(.terminal).opacity(0.85), lineWidth: line)
+                        .background(shape.fill(theme.color(.panelRaised)).elevated(floating, theme: theme))
+                }
+            }
     }
 }

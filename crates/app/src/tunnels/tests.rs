@@ -1433,7 +1433,10 @@ async fn windows_never_polls_docker_certs_or_tunnels() {
     let calls = net.mock.calls().split_off(before);
     let asked = |host: Uuid| {
         let of = format!(" {host} ");
-        calls.iter().filter(|call| call.contains(&of)).count()
+        calls
+            .iter()
+            .filter(|call| call.contains(&of) && !call.starts_with(method::LATENCY_CALL))
+            .count()
     };
     assert!(asked(net.web) > 0 && asked(net.db) == 0, "{calls:?}");
     let containers = |host: Uuid| net.app.monitor().host(host.to_string()).unwrap().containers.len();

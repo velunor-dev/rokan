@@ -773,6 +773,7 @@ mod probe {
             ) -> BoxFuture<'_, BResult<ConnectionProfile>>;
             fn set_favorite(&self, ids: Vec<Uuid>, favorite: bool) -> BoxFuture<'_, BResult<()>>;
             fn set_tags(&self, id: Uuid, tags: Vec<String>) -> BoxFuture<'_, BResult<()>>;
+            fn enable_shell_integration(&self, id: Uuid) -> BoxFuture<'_, BResult<()>>;
             fn move_connections(&self, ids: Vec<Uuid>, group: Option<Uuid>) -> BoxFuture<'_, BResult<()>>;
             fn delete_connection(&self, id: Uuid) -> BoxFuture<'_, BResult<()>>;
             fn has_password(&self, id: Uuid) -> BoxFuture<'_, BResult<bool>>;

@@ -254,7 +254,7 @@ fn rail_replaces_collapsed_sidebar(cx: &mut TestAppContext) {
             assert_eq!(picker.size.width, px(36.));
             assert_eq!(cx.debug_bounds("manage-host-dot").unwrap().size.width, px(12.));
         } else {
-            assert_eq!(picker.right(), cx.debug_bounds("manage-services").unwrap().right() - px(36.));
+            assert_eq!(picker.right(), cx.debug_bounds("manage-services").unwrap().right());
             let name = cx.debug_bounds("manage-host-name").unwrap();
             assert!(!name.is_empty() && name.intersect(&picker) == name && name.right() < picker.right());
         }
@@ -517,9 +517,7 @@ fn management_shell_shots(cx: &mut TestAppContext, page: ShotPage) {
     };
     assert!(cx.debug_bounds(selector).is_some(), "{page:?} {selector}");
     if matches!(page, ManageUnselected | ManageMac) {
-        let picker = cx.debug_bounds("manage-host").unwrap();
-        let button = cx.update(|w, _| w.find(("dock-menu", Dock::Leading as usize)).bounds());
-        assert_eq!(picker.right() + px(16.), button.left());
+        assert!(cx.update(|w, _| w.try_find(("dock-menu", Dock::Leading as usize)).is_none()));
     }
     s.store.read_with(cx, |m, _| match page {
         ManageEmpty | ManageUnselected => assert!(m.snapshot.connection.is_empty()),

@@ -127,6 +127,7 @@ import Testing
                 context: nil,
                 characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code
             )!
+            FocusVisible.shared.note(event)
             table.keyDown(with: event)
         }
 
@@ -195,12 +196,14 @@ import Testing
             (NSDownArrowFunctionKey, 125, "recent"),
             (NSUpArrowFunctionKey, 126, "favorites"),
         ]
+        table.layer?.speed = 0 // Other tests can hold the main thread until the slide is over.
         for (key, code, name) in moves {
             s.key(String(UnicodeScalar(key)!), code: code)
             let id = "sidebar-scope-\(name)"
             try await s.until { s.cell(id)?.isAccessibilitySelected() == true }
             try s.checkSelection(id, sliding: !reduced)
         }
+        table.layer?.speed = 1
         table.scrollRowToVisible(table.numberOfRows - 1)
         try await s.until { !table.visibleRect.intersects(table.rect(ofRow: 1)) }
         #expect(table.selectionLayer.animationKeys() == nil)
@@ -430,6 +433,9 @@ import Testing
         #expect(!s.window.expandedGroups.contains(production))
         s.key("\r", code: 36)
         #expect(s.hosts.snapshot.scope == .group(id: production))
+        let staging = try #require(s.cell("sidebar-group-\(Fixture.Showcase.staging)"))
+        s.click(staging, x: staging.bounds.midX)
+        #expect(coordinator.focus?.key == .group(Fixture.Showcase.staging), "the keys act on the row that was clicked last")
         for _ in 0..<coordinator.stops.count where coordinator.focus != nil { s.key("\t", code: 48) }
         #expect(coordinator.focus == nil)
         #expect(coordinator.focusRect == nil)

@@ -282,7 +282,7 @@ pub(super) fn list(area: ui::Scroll, notes: Option<Div>, end: Div, store: &Entit
 }
 
 pub(super) fn inspector_header(store: &Entity<ManageStore>, theme: &Theme, cx: &App) -> Option<common::InspectorHeader> {
-    let detail = store.read(cx).firewall.forwards.detail.as_ref()?;
+    let detail = store.read(cx).firewall.detail()?;
     let title = div()
         .debug_selector(|| "forward-title".into())
         .flex()
@@ -313,8 +313,7 @@ pub(crate) fn sections(view: &[HostForwardSection], ids: &[&'static str], root: 
             };
             ui::key_value_line(format!("{id}-{i}"), fact.label.clone(), value, fact.code, theme).text_color(theme.color(ui::chart::tone(fact.value.tone, Text)))
         });
-        let body = div().px(px(theme.metrics.spacing[3])).children(lines);
-        ui::detail_section(root, id, section.title.clone(), section.note.clone(), body)
+        ui::detail_section(root, id, section.title.clone(), section.note.clone(), div().children(lines))
     };
     ids.iter().zip(view).map(section).collect()
 }
@@ -322,7 +321,7 @@ pub(crate) fn sections(view: &[HostForwardSection], ids: &[&'static str], root: 
 pub(super) fn inspector(store: &Entity<ManageStore>, root: &Entity<Store>, cx: &App) -> Option<AnyElement> {
     let theme = root.read(cx).theme();
     let m = &theme.metrics;
-    let detail = store.read(cx).firewall.forwards.detail.as_ref()?;
+    let detail = store.read(cx).firewall.detail()?;
     let page = Page::new(store, theme, cx);
     let actions = ui::panel_header(theme)
         .h(px(m.h44))
@@ -336,6 +335,7 @@ pub(super) fn inspector(store: &Entity<ManageStore>, root: &Entity<Store>, cx: &
     Some(
         ui::scroll("forward-inspector", div().size_full(), ui::ScrollAxis::Vertical)
             .edge_fade(Panel, theme)
+            .bg(theme.color(Panel))
             .text_size(px(m.body))
             .text_color(theme.color(Text))
             .child(actions)

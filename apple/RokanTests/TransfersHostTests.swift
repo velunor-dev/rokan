@@ -165,6 +165,7 @@ import Testing
         let clicked = try await s.start("notes.txt", at: 10)
         let other = try await s.start("deploy.sh", at: 20)
         AX.press(try await s.element("nav-transfers"))
+        AX.press(try await s.element("popover-transfers-view-all"))
         try await s.until { s.fixture.model.page == .transfers && s.table("transfers-table") != nil }
         let table = try #require(s.table("transfers-table"))
         s.transfers.selection = other

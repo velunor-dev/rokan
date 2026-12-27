@@ -65,6 +65,10 @@ pub fn valid_unit(unit: &str, suffix: &str) -> bool {
         && unit.bytes().all(|b| b.is_ascii_alphanumeric() || b":_.@-".contains(&b))
 }
 
+pub fn template(unit: &str) -> bool {
+    unit.rsplit_once('.').is_some_and(|(name, _)| name.ends_with('@'))
+}
+
 pub fn journal_script(unit: &str, lines: u32) -> Result<String, UnitError> {
     if !valid_unit(unit, ".service") {
         return Err(UnitError);
@@ -152,5 +156,11 @@ systemd 219
             journal_script("app_2@node:3-a.service", 50).unwrap(),
             "journalctl -u 'app_2@node:3-a.service' -n '50' --no-pager -o short-iso"
         );
+    }
+
+    #[test]
+    fn templates_have_no_instance() {
+        assert!(template("getty@.service") && template("chrony-dnssrv@.timer"));
+        assert!(!template("getty@tty1.service") && !template("a@b.timer") && !template("cron.service"));
     }
 }

@@ -96,14 +96,13 @@ impl RenderOnce for Splitter {
             use gpui_kit::test::TestSupportExt as _;
             handle.test_support()
         };
-        handle
+        focus_style(handle, |s| s.bg(self.accent))
             .focusable()
             .tab_stop(true)
             .aria_label(self.label.clone())
             .role(gpui_kit::Role::Splitter)
             .when(self.axis == Axis::Horizontal, |e| e.cursor_col_resize())
             .when(self.axis == Axis::Vertical, |e| e.cursor_row_resize())
-            .focus_visible(|s| s.bg(self.accent))
             .on_key_down(move |ev, w, cx| {
                 let delta = match (self.axis, ev.keystroke.key.as_str()) {
                     (Axis::Horizontal, "left") | (Axis::Vertical, "up") => -self.step,

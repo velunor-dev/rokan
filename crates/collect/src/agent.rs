@@ -37,7 +37,7 @@ use crate::{Listing, Process, Signalled};
 
 const PROCESS_LIMIT: usize = 16_384;
 pub const SIGNAL_LIMIT: usize = 160;
-pub const AGENT_VERSION: &str = "0.1.0";
+pub const AGENT_VERSION: &str = "0.1.1";
 pub const PROTOCOL: u32 = 1;
 pub const REQUEST_LIMIT: usize = 64;
 pub const BODY_LIMIT: usize = 1_048_576;
@@ -906,7 +906,10 @@ mod tests {
             epoch: 7,
             step: 10,
         };
-        assert_eq!(encode_status(&status).as_bytes(), b"protocol 1\nversion 0.1.0\nnow 42\nepoch 7\nstep 10\n");
+        assert_eq!(
+            encode_status(&status),
+            format!("protocol 1\nversion {AGENT_VERSION}\nnow 42\nepoch 7\nstep 10\n")
+        );
     }
 
     #[test]

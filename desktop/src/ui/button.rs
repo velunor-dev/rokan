@@ -189,7 +189,9 @@ impl Button {
                 _ => normal,
             }
         };
-        let ink = if self.kind == Text && matches!(self.state, ButtonState::Hover | ButtonState::Pressed) {
+        let ink = if on {
+            t.color(StatusInfo)
+        } else if self.kind == Text && matches!(self.state, ButtonState::Hover | ButtonState::Pressed) {
             t.color(TextEmphasis)
         } else {
             fg
@@ -214,7 +216,7 @@ impl Button {
             .when(!text && self.kind != Accent && self.state != ButtonState::Pressed, |e| {
                 raised(e, t, primary, on)
             })
-            .hover(|s| s.text_color(if self.kind == Text { t.color(TextEmphasis) } else { fg }))
+            .hover(|s| s.text_color(if self.kind == Text && !on { t.color(TextEmphasis) } else { ink }))
             .active(|s| if feedback { s.shadow(vec![]) } else { s.bg(pressed).shadow(vec![]) })
             .when(disabled, |e| e.opacity(t.metrics.disabled_opacity))
             .when_some(self.blocked.clone(), |e, reason| {

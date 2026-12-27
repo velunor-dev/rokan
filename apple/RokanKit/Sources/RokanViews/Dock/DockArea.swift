@@ -11,11 +11,22 @@
 // The content of a bottom or side panel fades in when its tab changes. It keeps no entrance of its own on a new page,
 // where the page already animates. A panel can hold a terminal, so it never moves.
 //
+// The catalogue has a detail panel only while something is selected. The side slides in and out for that too: when the
+// panel leaves, the last model that had it lays it out until the slide ends.
+//
 // A lone panel with its own header receives dock controls and move actions through the environment. SwiftUI
 // can reuse its accessibility container for the dock, replacing the panel identifier.
 import RokanCore
 import RokanKit
 import SwiftUI
+
+extension EnvironmentValues {
+    @Entry var centerWithoutSide: CGFloat = 0
+}
+
+@MainActor private final class LastDetail {
+    var model: DockModel?
+}
 
 public struct DockArea<Center: View>: View {
     private let model: DockModel
@@ -27,6 +38,7 @@ public struct DockArea<Center: View>: View {
     @State private var slides: [Dock: PanelSlide] = [:]
     @State private var dragged: [String: [Dock: CGFloat]] = [:]
     @State private var tabFrames: [String: CGRect] = [:]
+    @State private var detail = LastDetail()
     @FocusState private var focus: String?
 
     private let footer: AnyView?
@@ -51,15 +63,20 @@ public struct DockArea<Center: View>: View {
         let auto = giveWay.subtracting(shown)
         let live = Set([Dock.leading, .bottom, .trailing].filter { !model.panels(in: $0).isEmpty })
         let maximized = model.maximized(auto: auto)
-        let place = PanelPlace(page: model.page, area: area, centerMin: centerMin, live: live, dragging: dragged[model.page]?.isEmpty == false)
+        let place = PanelPlace(page: model.page, area: area, centerMin: centerMin, dragging: dragged[model.page]?.isEmpty == false)
         let target = { (dock: Dock) in
             let stage: PanelStage = !live.contains(dock) || model.collapsed(dock, auto: auto) ? .closed
                 : dock == .bottom && maximized ? .maximized : .open
             return PanelSlide.Target(stage: stage, place: place)
         }
-        let span = { (dock: Dock) in (slides[dock] ?? PanelSlide()).span(target(dock)) }
+        if live.contains(.trailing) { detail.model = model }
+        let side = detail.model.flatMap { $0.page == model.page ? $0 : nil } ?? model
+        let span = { (dock: Dock) in
+            live.contains(dock) || dock == .trailing ? (slides[dock] ?? PanelSlide()).span(target(dock)) : .closed ... .closed
+        }
         let extent = { (dock: Dock, stage: PanelStage) in
-            live.contains(dock) ? self.extent(dock, model, stage: stage, area: area) : 0
+            dock == .trailing ? self.extent(dock, side, stage: stage, area: area)
+                : live.contains(dock) ? self.extent(dock, model, stage: stage, area: area) : 0
         }
         let settled = Set([Dock.leading, .bottom, .trailing].filter { span($0) == .open ... .open && target($0).stage == .open })
         let bottom = span(.bottom)
@@ -83,7 +100,8 @@ public struct DockArea<Center: View>: View {
             }
             VStack(spacing: 0) {
                 if bottom.lowerBound != .maximized {
-                    center.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    center.environment(\.centerWithoutSide, area.width - extent(.leading, target(.leading).stage))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .modifier(PageEntrance(terminal: terminal))
                         .id(model.page)
                         .frame(height: height)
@@ -108,8 +126,11 @@ public struct DockArea<Center: View>: View {
             .frame(width: width)
             .frame(minWidth: width == nil ? nil : 0, maxWidth: .infinity, alignment: .leading)
             .clipped()
-            SlidingPanel(dock: .trailing, target: target(.trailing), slide: slide(.trailing), extent: { extent(.trailing, $0) }) { stage in
-                dock(.trailing, model, stage: stage, auto: auto, area: area, maximized: false)
+            SlidingPanel(
+                dock: .trailing, target: target(.trailing), emptied: !live.contains(.trailing), slide: slide(.trailing),
+                extent: { extent(.trailing, $0) }
+            ) { stage in
+                dock(.trailing, side, stage: stage, auto: auto, area: area, maximized: false)
                     .modifier(PageEntrance(terminal: terminal))
                     .id(model.page)
             }

@@ -212,6 +212,14 @@ pub struct TextInput<'a> {
     reveal: Option<(ElementId, bool)>,
     focused: bool,
     escape: Option<Listener<Escape>>,
+    holds_press: bool,
+}
+pub fn sidebar_filter<'a>(input: &'a Entity<InputState>, theme: &'a Theme) -> TextInput<'a> {
+    TextInput {
+        icon: Some(Glyph::MagnifyingGlass),
+        holds_press: true,
+        ..text_input(input, theme)
+    }
 }
 pub fn text_input<'a>(input: &'a Entity<InputState>, theme: &'a Theme) -> TextInput<'a> {
     TextInput {
@@ -226,6 +234,7 @@ pub fn text_input<'a>(input: &'a Entity<InputState>, theme: &'a Theme) -> TextIn
         reveal: None,
         focused: false,
         escape: None,
+        holds_press: false,
     }
 }
 impl TextInput<'_> {
@@ -281,6 +290,7 @@ impl TextInput<'_> {
             input: self.input.clone(),
             focus_line,
             escape: self.escape.clone(),
+            holds_press: self.holds_press,
             dots: self.large_mask.then_some(px(t.metrics.h24)),
             reveal: self.reveal.clone().map(|(id, disabled)| {
                 ["ui-ai-secret-show", "ui-ai-secret-hide"].map(|title| {
@@ -374,12 +384,12 @@ impl TextInput<'_> {
 }
 
 pub(crate) fn input_surface(t: &Theme, invalid: bool, focused: bool) -> gpui_kit::Div {
+    input_look(div().flex().items_center().gap(px(t.metrics.spacing[1])).w_full(), t, invalid, focused)
+}
+
+pub(crate) fn input_look<E: Styled>(field: E, t: &Theme, invalid: bool, focused: bool) -> E {
     let m = &t.metrics;
-    div()
-        .flex()
-        .items_center()
-        .gap(px(m.spacing[1]))
-        .w_full()
+    field
         .h(px(m.h32))
         .px(px(m.spacing[1]))
         .rounded(px(m.radius))
@@ -407,6 +417,7 @@ struct FieldView {
     input: Entity<InputState>,
     focus_line: Option<f32>,
     escape: Option<Listener<Escape>>,
+    holds_press: bool,
     dots: Option<gpui_kit::Pixels>,
     reveal: Option<[ButtonFace; 2]>,
     style: InputEditorStyle,
@@ -466,7 +477,7 @@ impl RenderOnce for FieldView {
         self.field
             .when_some(self.dots.filter(|_| masked), dots)
             .id(("field", self.input.entity_id()))
-            .when_some(self.focus_line, |e, line| e.focus(|s| s.border_color(accent).border(px(line))))
+            .when_some(self.focus_line, |e, line| focus::focus_style(e, |s| s.border_color(accent).border(px(line))))
             .map(|e| composition_keys(e, &self.input))
             .when_some(self.escape, |e, escape| e.capture_action(move |a: &Escape, w, cx| escape(a, w, cx)))
             .when_some(copies, |e, (state, input)| {
@@ -474,7 +485,16 @@ impl RenderOnce for FieldView {
                 e.capture_action(move |_: &Copy, w, cx| copy_revealed(&state, &input, false, w, cx))
                     .capture_action(move |_: &Cut, w, cx| copy_revealed(&cut_state, &cut_input, true, w, cx))
             })
-            .child(div().flex_1().min_w_0().child(base::Input::new(&self.input)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    // A drag that starts in the text selects it, and does not move the panel around it.
+                    .when(self.holds_press, |e| {
+                        e.on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    })
+                    .child(base::Input::new(&self.input)),
+            )
             .children(reveal.map(|(_, button)| div().flex_none().capture_any_mouse_down(|_, w, _| w.prevent_default()).child(button)))
             .children(first_input(
                 focus.clone(),

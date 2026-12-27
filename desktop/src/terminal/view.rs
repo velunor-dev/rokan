@@ -576,7 +576,7 @@ impl TerminalView {
             let mut cache = rows.borrow_mut();
             let header = frame.header();
             let grid = (header.cols, header.rows);
-            if self.stale || grid != self.grid {
+            if self.stale || grid != self.grid || header.background != self.background {
                 cache.clear();
             }
             let all = cache.is_empty();
@@ -1542,7 +1542,12 @@ mod tests {
     fn default_background_change_rebuilds_rows(cx: &mut TestAppContext) {
         let mut open = open(cx, false);
         let old = open.view(|view| view.background);
-        open.feed(&format!("\x1b[48;2;{};{};{}mab\x1b[0m", old >> 16 & 0xff, old >> 8 & 0xff, old & 0xff));
+        open.feed(&format!(
+            "\x1b[38;2;1;2;3;48;2;{};{};{}mab\x1b[K\x1b[0m",
+            old >> 16 & 0xff,
+            old >> 8 & 0xff,
+            old & 0xff
+        ));
         draw(open.cx);
         assert!(open.view(|view| view.rows.borrow()[0].model.backgrounds.is_empty()));
         open.feed("\x1b]11;rgb:ff/00/00\x07");
@@ -1556,7 +1561,8 @@ mod tests {
                 .map(|span| (span.col, span.cells, span.color))
                 .collect::<Vec<_>>()
         };
-        assert_eq!(open.view(spans), [(0, 2, old)]);
+        let cols = open.view(|view| view.grid.0);
+        assert_eq!(open.view(spans), [(0, cols, old)]);
         open.core.shutdown();
     }
 

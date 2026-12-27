@@ -79,6 +79,7 @@ struct ContainerInspector: View {
                 }
                 .overlayScrollers(fade: .panel)
             }
+            .background(theme.color(.panel))
         }
     }
 
@@ -96,17 +97,13 @@ struct ContainerInspector: View {
 
     private func line(_ title: String, _ value: String, mono: Bool = true) -> some View {
         KeyValueLine(title: title, value: value.isEmpty ? MonitorDisplay.dash : value, mono: mono, identifier: "container-detail-\(title)")
-            .padding(.horizontal, theme.spacing(2))
     }
 
     private func resource(_ label: String, _ value: String, fraction: Double?) -> some View {
-        line(label, value).background(alignment: .leading) {
-            if let fraction {
-                GeometryReader { proxy in
-                    theme.color(.selectionRow).frame(width: proxy.size.width * fraction)
-                }
-            }
-        }
+        LiveMonitor.usage(
+            theme, label, .init(text: value.isEmpty ? MonitorDisplay.dash : value, level: .normal, fraction: fraction),
+            identifier: "container-detail-\(label)"
+        )
     }
 
     private func update(_ item: ContainerRow) -> some View {
@@ -123,6 +120,7 @@ struct ContainerInspector: View {
             update(item)
         }
         .buttonStyle(RokanButtonStyle(kind: .secondary, size: .compact))
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(theme.spacing(2))
         DetailGroup(title: L("ui-container-resources"), meta: item.memoryLimit.isEmpty ? nil : L("ui-container-limit") + " " + item.memoryLimit) {
             resource("CPU", item.cpu, fraction: item.cpuShare)

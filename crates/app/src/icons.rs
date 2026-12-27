@@ -7,7 +7,7 @@ macro_rules! icons {
         }
 
         impl Icon {
-            pub const ALL: [Icon; 107] = [$(Icon::$name,)*];
+            pub const ALL: [Icon; 108] = [$(Icon::$name,)*];
 
             pub fn file(self) -> &'static str {
                 match self {
@@ -101,6 +101,7 @@ icons! {
     Power = "power",
     PushPin = "push-pin",
     PushPinSlash = "push-pin-slash",
+    Sparkle = "sparkle",
     Spinner = "spinner",
     Puzzle = "puzzle-piece",
     Question = "question",
@@ -165,8 +166,8 @@ mod tests {
             .filter(|name| name.ends_with(".svg"))
             .collect();
         let listed: BTreeSet<_> = Icon::ALL.iter().map(|icon| format!("{}.svg", icon.file())).collect();
-        assert_eq!(files.len(), 107);
-        assert_eq!(listed.len(), 107);
+        assert_eq!(files.len(), 108);
+        assert_eq!(listed.len(), 108);
         assert!(listed.contains("puzzle-piece.svg"));
         assert_eq!(files, listed);
     }

@@ -55,6 +55,17 @@ import Testing
         #expect(grid.card.height - plain.card.height == 32 * scale)
     }
 
+    @Test func theInspectorTakesColumnsNotWidth() async throws {
+        let theme = try await Fixture.make(Fixture.populated).model.settings.theme
+        let (scale, inspector) = (CGFloat(theme.metrics.scale), CGFloat(theme.metrics.detailWidth))
+        for (full, columns) in [(1200, [4, 3]), (900, [3, 2]), (1392, [5, 3]), (720, [2, 1])] {
+            let full = CGFloat(full) * scale
+            let grids = [full, full - inspector].map { DesktopGrid(width: $0, full: full, count: 7, metrics: true, theme: theme) }
+            #expect(grids.map(\.columns) == columns && grids[0].card == grids[1].card, "\(full)")
+        }
+        #expect(DesktopGrid(width: 200 * scale, full: 1200 * scale, count: 7, metrics: true, theme: theme).card.width <= 200 * scale)
+    }
+
     @Test func theTableKeepsItsShare() async throws {
         let theme = try await Fixture.make(Fixture.populated).model.settings.theme
         let grid = DesktopGrid(width: 900 * CGFloat(theme.metrics.scale), count: 20, metrics: true, theme: theme)
@@ -130,7 +141,7 @@ import Testing
         #expect(!ids.contains(scene.hosts.selected?.id ?? ""))
         for _ in 0..<20 where !ids.contains(scene.hosts.selected?.id ?? "") {
             scene.s.frame.selectNextKeyView(nil)
-            for _ in 0..<5 { scene.s.commitFrame(); try await Task.sleep(for: .milliseconds(10)) }
+            for _ in 0..<5 { try scene.s.note(NSTabCharacter, kVK_Tab, in: scene.s.frame); scene.s.commitFrame(); try await Task.sleep(for: .milliseconds(10)) }
         }
         #expect(scene.hosts.selected?.id == ids[0])
         try scene.s.key(NSRightArrowFunctionKey, kVK_RightArrow)
@@ -167,6 +178,47 @@ import Testing
         #expect(scene.hosts.selected?.id == card.id)
         table.selectRowIndexes([row], byExtendingSelection: false)
         #expect(scene.hosts.selected?.id == first)
+    }
+
+    @Test func aClickBesideTheCardsChoosesNone() async throws {
+        let scene = try await Scene.make(.mixed)
+        defer { scene.s.close() }
+        let rows = try #require(scene.s.window.hostTable.table?.delegate as? HostTable.Coordinator)
+        let card = try #require(scene.hosts.desktops().first)
+        let place = scene.s.frame.convertFromScreen(AX.frame(try #require(scene.s.element("desktops"))))
+        for click in [{ try scene.s.click(at: NSPoint(x: place.minX + 4, y: place.minY + 4)) }, rows.clickedBesideRows] {
+            scene.s.actions.select(desktop: card)
+            try await scene.s.until { scene.hosts.selected?.id == card.id }
+            try click()
+            try await scene.s.until { scene.hosts.selected == nil }
+        }
+    }
+
+    @Test func aDoubleClickOpensTheCardClickedFirst() async throws {
+        let scene = try await Scene.make(.mixed)
+        defer { scene.s.close() }
+        let ids = scene.hosts.desktops().map(\.id)
+        try scene.s.click("desktop-\(ids[1])")
+        #expect(scene.hosts.selected?.id == ids[1], "a click is handled while it is the current event")
+        let place = AX.frame(try #require(scene.s.element("desktop-\(ids[0])")))
+        let point = scene.s.frame.convertPoint(fromScreen: NSPoint(x: place.midX, y: place.midY))
+        let current = try #require(class_getInstanceMethod(NSApplication.self, #selector(getter: NSApplication.currentEvent)))
+        let original = method_getImplementation(current)
+        defer { method_setImplementation(current, original) }
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try scene.s.event(type, at: point, clicks: 2)
+            let answer: @convention(block) (AnyObject) -> NSEvent? = { _ in event }
+            method_setImplementation(current, imp_implementationWithBlock(answer))
+            scene.s.frame.sendEvent(event)
+        }
+        method_setImplementation(current, original)
+        try await scene.s.until { scene.s.fixture.model.page == .terminal }
+        let sessions = scene.s.stores.sessions.snapshot
+        guard case .ssh(let connection, _) = sessions.sessions.first(where: { $0.id == sessions.focused })?.target else {
+            Issue.record("no session of a host")
+            return
+        }
+        #expect(connection == ids[1])
     }
 
     @Test(arguments: ["cards", "batch"]) func theOtherHostsKeepTheSelection(way: String) async throws {

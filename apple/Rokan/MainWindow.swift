@@ -36,7 +36,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.autorecalculatesKeyViewLoop = true
         state.watchMotion(of: window)
-        let hosting = NSHostingView(rootView: content.environment(model.settings).environment(state))
+        let hosting = NSHostingView(rootView: content.focusRings().environment(model.settings).environment(state))
         hosting.sizingOptions = []
         hosting.safeAreaRegions = []
         hosting.autoresizingMask = [.width, .height]

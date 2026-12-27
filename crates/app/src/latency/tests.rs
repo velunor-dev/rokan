@@ -1452,14 +1452,19 @@ fn id(app: &App, name: &str) -> String {
 }
 
 #[tokio::test(start_paused = true)]
-async fn bench_route_and_latency_are_unsupported_on_windows() {
+async fn windows_has_latency_and_route_but_no_bench_and_no_tunnels() {
     let net = net().await;
-    net.mock.set_windows(net.db, true);
-    net.connect(1, &[net.web, net.db]).await;
+    for host in [net.db, net.old] {
+        net.mock.set_windows(host, true);
+        net.latency.claim(host.to_string());
+    }
+    net.connect(1, &[net.web, net.db, net.old]).await;
     let monitor = net.app.monitor();
     assert_eq!(monitor.management(net.db).unwrap().1, Some(crate::manage::ManageStatus::Available));
-    assert!(crate::route::ready(&monitor, net.web).is_ok());
-    assert_eq!(crate::route::ready(&monitor, net.db).err(), Some(crate::route::Reason::Unsupported));
+    assert!(crate::route::ready(&monitor, net.db).is_ok());
+    assert!(crate::tunnels::ready(&monitor, net.web).is_ok());
+    assert_eq!(crate::tunnels::ready(&monitor, net.db).err(), Some(crate::route::Reason::Unsupported));
     assert_eq!(net.app.bench().availability(net.db.to_string()), crate::bench::BenchAvailability::Unsupported);
-    assert_eq!((net.agent_calls(net.db), net.panel(net.db).missing.is_some()), (0, true));
+    assert_eq!((net.requests(net.db).len(), net.panel(net.db).missing.is_none()), (1, true));
+    assert_eq!(net.panel(net.old).missing.unwrap().action, Some(RouteAction::UpdateAgent));
 }

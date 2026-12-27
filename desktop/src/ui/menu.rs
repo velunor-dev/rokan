@@ -645,7 +645,7 @@ impl RenderOnce for ActionMenu {
                 };
                 let live = move |row: &Entity<Option<usize>>, cx: &App| (*row.read(cx)).filter(|i| actions.get(*i).is_some_and(Option::is_some));
                 list.selected = live(&cursor.row, cx);
-                if !w.last_input_was_keyboard() {
+                if !keyboard_input(w) {
                     list.highlight = list.pointer;
                 }
                 let actions = list.actions.clone();

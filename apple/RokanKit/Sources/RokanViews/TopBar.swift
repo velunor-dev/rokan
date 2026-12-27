@@ -21,15 +21,10 @@ struct TopBar: View {
     @State private var activations = 0
     @ControlMotion private var motion
 
-    static func pages(tabs: Int, transfers: UInt32, forwards: UInt32) -> [Choice<AppPage>] {
+    static func pages(tabs: Int, forwards: UInt32) -> [Choice<AppPage>] {
         [
             Choice(value: .overview, title: L("ui-nav-overview"), identifier: "nav-overview"),
             Choice(value: .terminal, title: L("ui-nav-terminal"), identifier: "nav-terminal", detail: tabs > 0 ? "\(tabs)" : nil),
-            Choice(
-                value: .transfers, title: L("ui-nav-transfers"), identifier: "nav-transfers",
-                detail: transfers > 0 ? "\(transfers)" : nil,
-                spoken: transfers > 0 ? labelCount(id: "ui-transfers-running-count", n: transfers) : nil
-            ),
             Choice(value: .containers, title: L("ui-nav-containers"), identifier: "nav-containers"),
             Choice(value: .manage, title: L("ui-nav-manage"), identifier: "nav-manage"),
             Choice(
@@ -37,7 +32,6 @@ struct TopBar: View {
                 detail: forwards > 0 ? "\(forwards)" : nil,
                 spoken: forwards > 0 ? labelCount(id: "ui-forwards-running-count", n: forwards) : nil
             ),
-            Choice(value: .ai, title: L("ui-nav-ai"), identifier: "nav-ai"),
         ]
     }
 
@@ -128,9 +122,8 @@ struct TopBar: View {
         @Bindable var window = window
         let theme = settings.theme
         let metrics = theme.metrics
-        let choices = Self.pages(
-            tabs: sessions.snapshot.tabs.count, transfers: transfers.snapshot.running, forwards: forwards.snapshot.running
-        )
+        let choices = Self.pages(tabs: sessions.snapshot.tabs.count, forwards: forwards.snapshot.running)
+        let popover = CGSize(width: CGFloat(metrics.sheetWidth) * 0.6, height: CGFloat(metrics.bottomHeight) * 1.5)
         let _ = activations
         let update = updates?.button(hidden: settings.snapshot.updateHidden)
         TopBarLayout(
@@ -174,6 +167,27 @@ struct TopBar: View {
                 theme.color(.separator)
                     .frame(width: CGFloat(metrics.separator), height: CGFloat(metrics.icon))
                     .padding(.horizontal, CGFloat(metrics.radius))
+                let running = transfers.snapshot.running
+                IconButton(
+                    symbol: .arrowsDownUp, label: L("ui-nav-transfers"), action: { window.transfersList.toggle() },
+                    identifier: "nav-transfers", selected: window.transfersList || model.page == .transfers
+                )
+                .accessibilityValue(running > 0 ? labelCount(id: "ui-transfers-running-count", n: running) : "")
+                .overlay(alignment: .topTrailing) {
+                    if running > 0 { NavBadge(count: "\(running)", selected: model.page == .transfers) }
+                }
+                .rokanPopover(isPresented: $window.transfersList) {
+                    TransfersColumn { id in
+                        window.transfersList = false
+                        if let id { transfers.reveal(id) }
+                        model.navigate(to: .transfers)
+                    }
+                    .frame(width: popover.width, height: popover.height)
+                }
+                IconButton(
+                    symbol: .sparkle, label: L("ui-nav-ai"), help: L("ui-ai-open"), action: { model.navigate(to: .ai) },
+                    identifier: "nav-ai", selected: model.page == .ai
+                )
                 let unread = activity.snapshot.unreadAlerts
                 IconButton(
                     symbol: .bell, label: L("ui-notifications"), badge: unread > 0, animateIcon: true,
@@ -182,7 +196,7 @@ struct TopBar: View {
                 .accessibilityValue(unread > 0 ? labelCount(id: "ui-notifications-unread", n: unread) : "")
                 .rokanPopover(isPresented: $window.notifications) {
                     ActivityPanel { window.notifications }
-                        .frame(width: CGFloat(metrics.sheetWidth) * 0.6, height: CGFloat(metrics.bottomHeight) * 1.5)
+                        .frame(width: popover.width, height: popover.height)
                 }
                 IconButton(
                     symbol: .gear, label: L("ui-nav-settings"), animateIcon: true, action: { registry.perform(.settings) },

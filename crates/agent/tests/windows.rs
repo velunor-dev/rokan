@@ -45,8 +45,11 @@ use rokan_collect::desktop::{
     Action, Area, Button, Change, Clip, DesktopRequest, DesktopSettings, DesktopUse, Direction, Elements, Field, Method, Outcome, PictureReply, Rect, Row,
     TEXT_LIMIT, Target, UseReply, Window, WindowState,
 };
+use rokan_collect::latency::{LatencyHistory, LatencyLayer, LatencyState, LatencyTarget};
 use rokan_collect::manage::{ManageError, ManageReply, ManageRequest, Scope, Service};
-use rokan_collect::{Head, Request, Status, Upgrade, decode_filesystems, decode_history, decode_info, decode_listing, decode_reading, decode_status};
+use rokan_collect::route::{RouteFault, RouteMethod, RouteReport, RouteRequest, RouteUpdate};
+use rokan_collect::{Gpu, Head, Request, Status, Upgrade, decode_filesystems, decode_history, decode_info, decode_listing, decode_reading, decode_status};
+use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
 use windows_sys::Win32::Foundation::{ERROR_SERVICE_DOES_NOT_EXIST, HWND, INVALID_HANDLE_VALUE, LPARAM, LRESULT, POINT, RECT, WAIT_TIMEOUT, WPARAM};
 use windows_sys::Win32::Security::{
@@ -343,6 +346,35 @@ impl Client {
         String::from_utf8(self.ask(&request).unwrap()).unwrap()
     }
 
+    fn manage<T: DeserializeOwned>(&mut self, request: ManageRequest) -> T {
+        self.0.write_all(&line(&request)).unwrap();
+        self.data()
+    }
+
+    fn data<T: DeserializeOwned>(&mut self) -> T {
+        let body = self.reply().unwrap();
+        match ManageReply::decode(&body) {
+            Ok(ManageReply::Data { data, .. }) => data,
+            _ => panic!("{}", String::from_utf8_lossy(&body)),
+        }
+    }
+
+    fn measure_loopback(&mut self) -> LatencyState {
+        let target = LatencyTarget {
+            id: 0,
+            address: "127.0.0.1".into(),
+            host: None,
+            label: None,
+            method: RouteMethod::Icmp,
+            alert_loss: None,
+            alert_delay: None,
+        };
+        self.manage(ManageRequest::LatencySet {
+            revision: 0,
+            targets: vec![target],
+        })
+    }
+
     fn operate(&mut self, action: Action) -> Result<(Option<Method>, Outcome), String> {
         let request = DesktopRequest::Use(DesktopUse {
             owner: "test".into(),
@@ -389,6 +421,11 @@ impl Client {
             Err(error) => error.kind() == ErrorKind::BrokenPipe,
         }
     }
+}
+
+fn line(request: &ManageRequest) -> Vec<u8> {
+    let request = request.encode().unwrap();
+    [request.line().into_bytes(), request.body().to_vec()].concat()
 }
 
 fn read_head(stream: &mut impl Read) -> Head {
@@ -440,6 +477,85 @@ fn history_survives_a_restart() {
 }
 
 #[test]
+fn latency_is_measured_and_survives_a_restart() {
+    let mut agent = Foreground::start();
+    let mut client = Client::open();
+    let set = client.measure_loopback();
+    let state = |client: &mut Client| client.manage::<LatencyState>(ManageRequest::LatencyList { after: 0 });
+    until("no answer from this computer", || state(&mut client).rows[0].last);
+    let points = |client: &mut Client| {
+        let layer = LatencyLayer::Fine;
+        client.manage::<LatencyHistory>(ManageRequest::LatencyHistory { id: 1, layer, after: 0 }).points
+    };
+    let before = within(Duration::from_secs(75), "no minute was written", || {
+        Some(points(&mut client)).filter(|points| !points.is_empty())
+    });
+    assert!(before[0].received > 0);
+    client.ask(&Request::Stop).unwrap();
+    let start = Instant::now();
+    agent.again();
+    assert!(start.elapsed() < Duration::from_secs(2), "{:?}", start.elapsed());
+    let mut client = Client::open();
+    let after = state(&mut client);
+    assert_eq!((after.revision, &after.rows[0].target), (set.revision, &set.rows[0].target));
+    assert_eq!(points(&mut client)[0], before[0]);
+}
+
+#[test]
+fn a_route_is_reported_until_the_client_leaves() {
+    let _agent = Foreground::start();
+    let route = |target: &str| ManageRequest::RouteTest {
+        route: RouteRequest {
+            target: target.into(),
+            method: RouteMethod::Icmp,
+            family: None,
+        },
+    };
+    let mut refused = Client::open();
+    assert_eq!(refused.manage::<RouteUpdate>(route("224.0.0.1")), RouteUpdate::Failed(RouteFault::Address));
+    assert_eq!(refused.reply(), Ok(Vec::new()));
+    assert!(refused.at_end());
+
+    let mut client = Client::open();
+    let answered = |update| matches!(update, RouteUpdate::Report(RouteReport { hops, .. }) if hops.iter().any(|hop| hop.received > 0));
+    let mut update = client.manage::<RouteUpdate>(route("127.0.0.1"));
+    for _ in 0..3 {
+        client.0.write_all(&line(&ManageRequest::Heartbeat)).unwrap();
+        update = client.data();
+    }
+    until("this computer does not answer", || {
+        let done = answered(update.clone());
+        update = client.data();
+        done.then_some(())
+    });
+    client.0.write_all(b"agent.status 0\n").unwrap();
+    let mut last = Vec::new();
+    until("the route goes on", || {
+        let body = client.reply().unwrap();
+        if body.is_empty() {
+            return Some(());
+        }
+        last = body;
+        None
+    });
+    assert_eq!(last, ManageReply::<()>::Error(ManageError::Invalid).encode().unwrap());
+    assert!(client.at_end());
+}
+
+#[test]
+fn the_service_sees_the_graphics_cards_of_this_machine() {
+    let _installed = Installed::new();
+    let mut client = Client::open();
+    let names = |cards: Vec<Gpu>| cards.into_iter().map(|card| card.name).collect::<Vec<_>>();
+    let cards = names(rokan_host::info().gpus);
+    assert_eq!(names(decode_info(&client.text(Request::Info)).unwrap().gpus), cards);
+    sleep(Duration::from_secs(1));
+    let read = decode_reading(&client.text(Request::Reading)).unwrap().gpu.unwrap_or_default();
+    assert!(read.iter().all(|card| card.busy.is_some()), "{read:?}");
+    assert_eq!(names(read), cards);
+}
+
+#[test]
 fn the_thirteenth_connection_is_busy() {
     let _agent = Foreground::start();
     let mut clients: Vec<Client> = (0..12).map(|_| Client::open()).collect();
@@ -463,10 +579,7 @@ fn processes_and_services_list_this_machine() {
     let mut client = Client::open();
     let listing = decode_listing(&client.text(Request::Processes)).unwrap();
     assert!(listing.processes.iter().any(|process| process.pid == std::process::id()));
-    let body = client.ask(&ManageRequest::ServiceList { scope: Scope::System }.encode().unwrap()).unwrap();
-    let ManageReply::Data { data, truncated: false } = ManageReply::<Vec<Service>>::decode(&body).unwrap() else {
-        panic!("{}", String::from_utf8_lossy(&body));
-    };
+    let data: Vec<Service> = client.manage(ManageRequest::ServiceList { scope: Scope::System });
     let log = data.iter().find(|service| service.unit.eq_ignore_ascii_case("EventLog")).unwrap();
     assert_eq!(
         (log.active.as_str(), log.sub.as_str(), log.unit_file_state.as_str()),
@@ -562,9 +675,13 @@ fn folders_admit_only_administrators() {
     let _installed = Installed::new();
     assert_eq!(permissions(PROGRAMS), WINDOWS_PROGRAM_SDDL.replace("D:PAI", "D:P"));
     assert_eq!(permissions(DATA), WINDOWS_DATA_SDDL.replace("D:PAI", "D:P"));
-    let history = permissions(&format!(r"{DATA}\history"));
-    assert_eq!(history.matches("(A;").count(), 2, "{history}");
-    assert!(history.contains(";;;SY)") && history.contains(";;;BA)"), "{history}");
+    Client::open().measure_loopback();
+    assert_eq!(permissions(&format!(r"{DATA}\latency")), WINDOWS_DATA_SDDL.replace("D:PAI", "D:P"));
+    for file in ["history", r"latency\settings", r"latency\1.fine"] {
+        let file = permissions(&format!(r"{DATA}\{file}"));
+        assert_eq!(file.matches("(A;").count(), 2, "{file}");
+        assert!(file.contains(";;;SY)") && file.contains(";;;BA)"), "{file}");
+    }
 }
 
 #[test]

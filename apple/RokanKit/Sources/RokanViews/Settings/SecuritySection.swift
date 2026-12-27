@@ -347,8 +347,7 @@ private struct PasswordSheet: View {
             HStack(spacing: theme.spacing(sheet == .remove ? 5 : 2)) {
                 Spacer()
                 Button(L("ui-cancel")) { model.cancel() }
-                    .buttonStyle(RokanButtonStyle(kind: .secondary))
-                    .focusRing(sheet == .remove, theme: theme, radius: CGFloat(theme.metrics.radius))
+                    .buttonStyle(RokanButtonStyle(kind: sheet == .remove ? .primary : .secondary))
                     .keyboardShortcut(sheet == .remove ? .defaultAction : nil)
                     .accessibilityIdentifier("security-sheet-cancel")
                     .disabled(model.pending)

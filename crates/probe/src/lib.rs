@@ -1,11 +1,9 @@
 mod budget;
 #[cfg(any(unix, test))]
 mod packet;
-#[cfg(unix)]
 mod pinger;
 mod trace;
 mod verdict;
-#[cfg(unix)]
 pub use pinger::{Endpoint, Outcome, Pinger, ping};
 use rokan_collect::route::*;
 use std::{
@@ -66,13 +64,13 @@ fn usable(addresses: Vec<IpAddr>, family: Option<IpFamily>) -> Result<IpAddr, Ro
 #[cfg(unix)]
 mod unix;
 #[cfg(unix)]
-use unix::Transport;
+use unix::{Sockets, Transport};
 #[cfg(windows)]
 mod windows;
 use std::time::{Duration, Instant};
 use trace::{Answer, Shot, Trace};
 #[cfg(windows)]
-use windows::Transport;
+use windows::{Sockets, Transport};
 
 type Reply = (u16, IpAddr, Answer, Instant);
 

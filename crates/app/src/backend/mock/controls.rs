@@ -45,6 +45,9 @@ impl App {
     }
 
     pub fn mock_reconnected(&self, session: String) -> bool {
+        if let Some(terminal) = self.sessions().terminal(&session) {
+            terminal.reset_parser();
+        }
         self.mock_session_event(&session, SessionEvent::Reconnected)
     }
 

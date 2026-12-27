@@ -7,6 +7,10 @@ import RokanCore
 import RokanKit
 import SwiftUI
 
+extension PinsSnapshot {
+    func shown(locked: Bool) -> [PinRow] { locked && hideWhenLocked ? [] : rows }
+}
+
 @MainActor public struct PinnedActions {
     let raise: (AppPage?) -> Void
     let focus: (String) -> Void
@@ -84,7 +88,7 @@ import SwiftUI
     private func refresh() {
         let snapshot = stores.pins.snapshot
         let locked = model.lockedNow
-        let rows = locked && snapshot.hideWhenLocked ? [] : snapshot.rows
+        let rows = snapshot.shown(locked: locked)
         if rows.map(\.connection) != items.map(\.connection) {
             for item in items { item.host.remove() }
             items = rows.reversed().map { makeItem(connection: $0.connection) }.reversed()

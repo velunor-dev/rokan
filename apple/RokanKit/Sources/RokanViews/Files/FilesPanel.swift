@@ -51,7 +51,10 @@ struct FilesPanel: View {
             await files.open(session: session)
         }
         .onChange(of: files.place, initial: true) { window.files.sync(store: files) }
-        .onChange(of: files.session) { _, session in window.files.leave(session: session, sessions: sessions) }
+        .onChange(of: files.session) { _, session in
+            _ = window.filesStatus.start()
+            window.files.leave(session: session, sessions: sessions)
+        }
         .onChange(of: window.files.revealStep(store: files, sessions: sessions), initial: true) { _, step in
             guard let step, let work = window.files.reveal(step, store: files, status: window.filesStatus) else { return }
             Task { await work() }

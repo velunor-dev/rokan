@@ -19,7 +19,7 @@ import SwiftUI
     private let reveal: (@MainActor () -> Void)?
     private let onClose: @MainActor () -> Void
     private let content: @MainActor (CGFloat) -> AnyView
-    var makeSheet: @MainActor (AnyView) -> NSWindow = { NSWindow(contentViewController: NSHostingController(rootView: $0)) }
+    var makeSheet: @MainActor (AnyView) -> NSWindow = { NSWindow(contentViewController: NSHostingController(rootView: $0.focusRings())) }
     private(set) var sheet: NSWindow?
     private(set) var parent: NSWindow?
     var held = false {

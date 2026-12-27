@@ -11,6 +11,9 @@
 //! decoded is not tried again (`tried`).
 //! Pictures are held in memory only: keep them out of files, logs and descriptions.
 //!
+//! A card is as wide as the smaller of the two widths that fill the page without and with the inspector, so that choosing
+//! one resizes none.
+//!
 //! The grid is one tab stop. The current card is the selected one, or the one the arrows would start from. Only its
 //! buttons are tab stops, and they are there even while they do not show. The picture would cover the edge of its card,
 //! so the edge is a layer above it.
@@ -59,9 +62,21 @@ pub(super) fn reads(column: &str) -> bool {
     [OS, LATENCY].contains(&column) || measured(vec![column.into()])
 }
 
-pub(super) fn columns(width: f32, scale: f32) -> usize {
+pub(super) fn columns(room: f32, full: f32, inspector: f32, scale: f32) -> (usize, f32) {
     let (margin, gap) = (32. * scale, 12. * scale);
-    (((width - margin + gap) / (NARROWEST * scale + gap)) as usize).max(1)
+    let (room, full) = (room - margin, full.max(room) - margin);
+    let fill = |width: f32| {
+        let count = ((width + gap) / (NARROWEST * scale + gap)).floor().max(1.);
+        (width - (count - 1.) * gap) / count
+    };
+    let beside = full - inspector;
+    let width = if beside < NARROWEST * scale {
+        fill(full)
+    } else {
+        fill(full).min(fill(beside))
+    }
+    .min(room);
+    ((((room + gap) / (width + gap) + 0.001) as usize).max(1), width)
 }
 
 pub(super) fn in_view(top: f32, room: f32, row: f32, gap: f32) -> Range<usize> {
@@ -103,6 +118,7 @@ pub(super) struct Cards {
     pub(super) shown: Vec<String>,
     visible: bool,
     pub(super) room: Size<Pixels>,
+    width: f32,
     pub(super) below: f32,
     pub(super) columns: usize,
     row: f32,
@@ -146,6 +162,7 @@ impl Cards {
             shown: vec![],
             visible: w.visibility().is_visible(),
             room: Size::default(),
+            width: 0.,
             below: 0.,
             columns: 1,
             row: 0.,
@@ -364,7 +381,7 @@ impl Cards {
     fn line(&mut self, view: &Entity<Self>, row: usize, chosen: &[String], selected: Option<usize>, w: &mut Window, cx: &mut App) -> Div {
         let hosts = row * self.columns..((row + 1) * self.columns).min(self.rows.len());
         let motion = self.store.read(cx).theme().motion;
-        let (current, keyboard) = (self.current(selected), w.last_input_was_keyboard());
+        let (current, keyboard) = (self.current(selected), ui::keyboard_focus());
         let fades: Vec<_> = hosts
             .clone()
             .map(|i| {
@@ -374,7 +391,6 @@ impl Cards {
             })
             .collect();
         let m = &self.store.read(cx).theme().metrics;
-        let blanks = self.columns - hosts.len();
         div()
             .flex()
             .w_full()
@@ -394,7 +410,6 @@ impl Cards {
                 }
                 .card(w, cx)
             }))
-            .children((0..blanks).map(|_| div().flex_1().min_w_0()))
     }
 
     fn name(&self, index: usize) -> ElementId {
@@ -443,7 +458,7 @@ impl Face<'_> {
     }
 
     fn faint(&self) -> gpui_kit::Hsla {
-        self.theme.color(if self.selected { TextSelected } else { TextTertiary })
+        self.theme.color(TextTertiary)
     }
 
     fn on_click(
@@ -462,9 +477,9 @@ impl Face<'_> {
         let usage = self.cards.store.read(cx).features.monitor.read(cx).usage.get(&self.row.id);
         let DesktopUsage { metrics, spoken: value } = desktop_usage(usage.cloned(), self.row.status.clone(), self.chosen.to_vec());
         let system = usage.filter(|_| self.has(OS)).map_or("", |u| &*u.os_short_text);
-        let edge = if self.selected { Edge::Chosen } else { Edge::Plain };
-        let focused = self.current && w.last_input_was_keyboard() && self.cards.focus.row().is_focused(w);
-        let line = if focused { ui::focus_line(theme) } else { outline(edge, theme) };
+        let edge = if self.selected { Edge::Tone(theme.color(TextTertiary)) } else { Edge::Plain };
+        let focused = self.current.then(|| ui::focus_line(self.cards.focus.row(), w, theme)).flatten();
+        let line = focused.unwrap_or_else(|| outline(edge, theme));
         let index = self.index;
         let card = div()
             .id(self.cards.name(index))
@@ -473,8 +488,8 @@ impl Face<'_> {
             .aria_label(spoken([&*self.row.name, &self.row.status_text, system, &self.row.group]))
             .aria_value(value)
             .relative()
-            .flex_1()
-            .min_w_0()
+            .flex_none()
+            .w(px(self.cards.width))
             .h_full()
             .flex()
             .flex_col()
@@ -523,9 +538,14 @@ impl Face<'_> {
                 if matches!(e, ClickEvent::Keyboard(_)) {
                     return;
                 }
-                s.select(index, cx);
+                // The inspector that the first click opens can put another card under the second.
                 if e.click_count() > 1 {
-                    s.perform(HostAction::OpenTerminal, index, w, cx)
+                    let chosen = s.store.read(cx).core().hosts().state().selected;
+                    if let Some(index) = chosen.and_then(|host| s.rows.iter().position(|row| row.id == host.id)) {
+                        s.perform(HostAction::OpenTerminal, index, w, cx)
+                    }
+                } else {
+                    s.select(index, cx)
                 }
             }))
             .child(self.screen())
@@ -741,7 +761,7 @@ impl Face<'_> {
                 Some(metrics) if metrics.is_empty() => e,
                 Some(metrics) => {
                     let gap = m.spacing[2];
-                    let room = self.cards.width(m) - 2. * m.spacing[2];
+                    let room = self.cards.width - 2. * m.spacing[2];
                     let fits = ((room + gap) / (METRIC * m.scale + gap)) as usize;
                     let stale = usage.is_some_and(|u| u.stale);
                     e.child(foot(div().flex().gap(px(gap))).children(metrics.into_iter().take(fits.max(1)).map(|metric| self.metric(metric, stale))))
@@ -786,18 +806,15 @@ impl Face<'_> {
 }
 
 impl Cards {
-    fn width(&self, m: &rokan_app::theme::Metrics) -> f32 {
-        let gaps = 2. * m.spacing[3] + (self.columns - 1) as f32 * m.spacing[2];
-        (f32::from(self.room.width) - gaps) / self.columns as f32
-    }
-
-    fn fit(&mut self, chosen: &[String], cx: &App) -> f32 {
+    fn fit(&mut self, chosen: &[String], w: &Window, cx: &App) -> f32 {
         let m = &self.store.read(cx).theme().metrics;
         let measured = measured(chosen.to_vec());
-        self.columns = columns(self.room.width.into(), m.scale);
+        let room = self.room.width.into();
+        let full = self.dock.as_ref().map_or(room, |dock| dock.read(cx).width_without_side(w, cx));
+        (self.columns, self.width) = columns(room, full, m.detail_width, m.scale);
         let lines = m.spacing[1] + m.h20 + m.accent_line + m.spacing[3] + m.spacing[2];
         let foot = if measured { m.spacing[1] + m.h24 } else { 0. };
-        self.row = (self.width(m) * 9. / 16. + m.separator + lines + foot).round();
+        self.row = (self.width * 9. / 16. + m.separator + lines + foot).round();
         let rows = self.rows.len().div_ceil(self.columns) as f32;
         m.spacing[0] + m.spacing[3] + rows * self.row + (rows - 1.).max(0.) * m.spacing[2]
     }
@@ -857,7 +874,7 @@ impl Render for Cards {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let chosen: Vec<_> = columns::merged(self.store.read(cx)).into_iter().filter(|c| c.visible).map(|c| c.id).collect();
         let selected = self.selected(cx);
-        let content = self.fit(&chosen, cx);
+        let content = self.fit(&chosen, w, cx);
         let open = !self.store.read(cx).hosts().desktops_collapsed;
         let motion = self.store.read(cx).theme().motion;
         let fold = ui::motion::expansion("desktops-fold", open, motion, w, cx);
@@ -888,6 +905,13 @@ impl Render for Cards {
         )
         .on_key_down(cx.listener(Self::key))
         .on_action(cx.listener(Self::copy))
+        .on_click({
+            let table = self.table.clone();
+            move |_, _, cx| {
+                cx.stop_propagation();
+                drop(table.update(cx, |table, cx| table.choose_none(cx)))
+            }
+        })
         .child(ui::viewport("desktops", list, self.scroll.clone(), ui::ScrollAxis::Vertical));
         div()
             .debug_selector(|| "desktop-cards".into())

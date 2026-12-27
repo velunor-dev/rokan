@@ -1,6 +1,6 @@
 //! Sampling agent for Linux, macOS and Windows, and the client that talks to it. Each system has its own startup, admission
-//! and management: unix.rs with serve.rs, or windows/. What they share is here, in wire.rs (requests and replies) and
-//! in ring.rs (history).
+//! and management: unix.rs with serve.rs, or windows/. What they share is here, in wire.rs (requests and replies),
+//! in ring.rs (history), latency.rs and route.rs.
 //!
 //! Open history and sample at the same timestamp before accepting requests. A point that cannot be written is
 //! logged and never ends the agent, not even the first: a full copy-on-write filesystem refuses it. Retry the earliest pending clock
@@ -21,11 +21,13 @@ mod bench;
 mod desk;
 #[cfg(unix)]
 pub mod exec;
+mod latency;
 #[cfg(unix)]
 mod manage;
 #[cfg(target_os = "linux")]
 mod pages;
 mod ring;
+mod route;
 #[cfg(unix)]
 mod serve;
 #[cfg(unix)]

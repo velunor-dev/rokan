@@ -109,18 +109,17 @@ extension ForwardKindView {
 struct ForwardsSidebar: View {
     @Environment(ForwardsStore.self) private var forwards
     @Environment(SettingsStore.self) private var settings
-
-    @Environment(\.dockControls) private var dockControls
     private var model: ForwardsSidebarModel { ForwardsSidebarModel(forwards: forwards) }
 
     var body: some View {
         let theme = settings.theme
-        VStack(spacing: 0) {
-            PanelHeader(height: CGFloat(theme.metrics.h44)) {
-                TextInput("ui-forwards-filter", text: Binding(get: { forwards.snapshot.filter.query }, set: model.search),
-                          identifier: "forwards-filter", placeholder: L("ui-forwards-filter"), showsLabel: false)
-                dockControls
-            }.dockMoves()
+        VStack(spacing: theme.spacing(3)) {
+            SidebarTop {
+                CommandField(
+                    text: forwards.snapshot.filter.query, placeholder: L("ui-forwards-filter"), identifier: "forwards-filter", icon: .magnifyingGlass,
+                    change: model.search
+                )
+            }
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     row(model.all)
@@ -130,7 +129,7 @@ struct ForwardsSidebar: View {
             }
             .scrollIndicators(.automatic)
             .background(SidebarKeyLoop())
-            .padding(theme.spacing(1))
+            .padding([.horizontal, .bottom], theme.spacing(1))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }

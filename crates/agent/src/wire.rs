@@ -10,12 +10,14 @@ use std::io::{self, ErrorKind, Read, Write};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use rokan_collect::manage::ManageError;
 use rokan_collect::{Head, PROTOCOL, REPLY_LIMIT, REQUEST_LIMIT, Request, Status, Unknown, encode_history, encode_status};
 use rokan_host::{Late, Limited};
 
 use crate::{Limits, Ring, STEP, Stream, VERSION, log, now, remaining};
 
 pub(crate) const CONNECTIONS: usize = 12;
+pub(crate) const ROUTES: usize = 4;
 pub(crate) const ACCEPT_PAUSE: Duration = Duration::from_secs(1);
 pub(crate) static REJECTION_BYTES: Mutex<usize> = Mutex::new(0);
 
@@ -183,4 +185,11 @@ pub(crate) fn history(ring: &Ring, after: u64) -> Result<Vec<u8>, &'static str> 
 
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub(crate) fn file_error(error: io::Error) -> ManageError {
+    match error.kind() {
+        ErrorKind::NotFound => ManageError::NotFound,
+        _ => ManageError::Failed { message: error.to_string() },
+    }
 }

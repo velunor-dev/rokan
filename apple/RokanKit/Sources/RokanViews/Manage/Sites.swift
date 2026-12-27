@@ -252,7 +252,6 @@ struct PackageDialog: View {
             Button(L("ui-cancel"), role: .cancel) { store.answerPackage(prompt, accept: false) }
                 .buttonStyle(RokanButtonStyle(kind: line == nil ? .primary : .secondary))
                 .keyboardShortcut(.defaultAction)
-                .focusRing(true, theme: theme, radius: CGFloat(theme.metrics.radius))
                 .accessibilityIdentifier("package-cancel")
             Button(text.action) { store.answerPackage(prompt, accept: true) }
                 .buttonStyle(RokanButtonStyle(kind: line == nil ? .secondary : .primary))
@@ -405,7 +404,7 @@ struct SiteInspector: View {
             if let result = store.siteResult, result.banPending, config.name == store.savedName {
                 PendingBan(result: result)
             }
-            PanelShell(title: L("ui-site-access"), embedded: true, expanded: $access) {} content: {
+            PanelShell(title: L("ui-site-access"), monitor: true, expanded: $access) {} content: {
                 VStack(spacing: 0) {
                     line("ui-site-limit", config.limit.map {
                         L("ui-sec-limit-summary", ["rate": String($0.rate), "burst": String($0.burst)])
@@ -419,7 +418,7 @@ struct SiteInspector: View {
                     case nil: L("ui-sec-direct")
                     }
                     line("ui-sec-origin", origin).rokanTooltip(config.origin == nil ? L("ui-tip-origin-direct") : "")
-                }.padding(.horizontal, theme.spacing(3))
+                }
             }
         }
         if let detail, detail.settings.https == nil, !detail.settings.users.isEmpty {
@@ -441,18 +440,18 @@ struct SiteInspector: View {
         if site.name == nil {
             Text(L("ui-site-manual-note")).font(Font(theme.font(.small))).foregroundStyle(theme.color(.textSecondary))
                 .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, theme.spacing(3))
+                .padding(.horizontal, theme.spacing(2)).padding(.bottom, theme.spacing(2))
         }
-        PanelShell(title: L("ui-cert-domains"), meta: String(site.domains.count), embedded: true, expanded: $domains, expansionRows: site.domains.count) {} content: {
+        PanelShell(title: L("ui-cert-domains"), meta: String(site.domains.count), monitor: true, expanded: $domains, expansionRows: site.domains.count) {} content: {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(site.domains.indices, id: \.self) { i in
                     Text(verbatim: site.domains[i]).font(Font(theme.font(.mono))).textSelection(.enabled)
                         .frame(maxWidth: .infinity, minHeight: CGFloat(theme.metrics.h24), alignment: .leading)
                         .modifier(ExpansionRow(index: i))
                 }
-            }.padding(.horizontal, theme.spacing(3))
+            }.padding(.horizontal, theme.spacing(2))
         }
-        PanelShell(title: L("ui-sites"), embedded: true, expanded: $info) {} content: {
+        PanelShell(title: L("ui-sites"), monitor: true, expanded: $info) {} content: {
             VStack(spacing: 0) {
                 if detail != nil {
                     line("ui-site-type", site.typeText)
@@ -469,10 +468,10 @@ struct SiteInspector: View {
                 if let target = site.target, detail?.settings.kind != .proxy {
                     KeyValueLine(title: siteTargetLabel(site: site), value: target, mono: true, identifier: "site-target-value")
                 }
-            }.padding(.horizontal, theme.spacing(3))
+            }
         }
         if let rows = detail?.settings.proxies, !rows.isEmpty {
-            PanelShell(title: L("ui-site-forward"), meta: String(rows.count), embedded: true, expanded: $proxies, expansionRows: rows.count) {} content: {
+            PanelShell(title: L("ui-site-forward"), meta: String(rows.count), monitor: true, expanded: $proxies, expansionRows: rows.count) {} content: {
                 ForEach(rows.indexed, id: \.element.path) { index, row in
                     HStack(spacing: theme.spacing(1)) {
                         Text(row.path).rokanTooltip(row.path, when: .truncated)
@@ -480,13 +479,13 @@ struct SiteInspector: View {
                         Text(row.target).truncationMode(.middle).rokanTooltip(row.target, when: .truncated).foregroundStyle(theme.color(.textSecondary))
                         if row.websocket { Mark(text: "WebSocket").fixedSize() }
                     }.lineLimit(1).font(Font(theme.font(.mono))).frame(height: CGFloat(theme.metrics.h32))
-                        .padding(.horizontal, theme.spacing(3))
+                        .padding(.horizontal, theme.spacing(2))
                         .modifier(ExpansionRow(index: index))
                 }
             }
         }
         if let tls = site.tls {
-            PanelShell(title: L("ui-cert-file"), embedded: true, expanded: $certificate) {} content: {
+            PanelShell(title: L("ui-cert-file"), monitor: true, expanded: $certificate) {} content: {
                 VStack(spacing: 0) {
                     if let item = store.sitePane.cert {
                         HStack(spacing: theme.spacing(2)) {
@@ -497,15 +496,15 @@ struct SiteInspector: View {
                                 .buttonStyle(.link).truncationMode(.middle).rokanTooltip(name, when: .truncated)
                                 .accessibilityLabel(L("ui-cert-file")).accessibilityValue(name)
                                 .accessibilityIdentifier("site-certificate")
-                        }.font(Font(theme.font(.body))).lineLimit(1).frame(height: CGFloat(theme.metrics.h28))
+                        }.font(Font(theme.font(.body))).lineLimit(1).padding(.horizontal, theme.spacing(2)).frame(height: CGFloat(theme.metrics.h28))
                         line("ui-cert-issuer", item.issuer)
                         line("ui-cert-expiry", certSiteExpiry(cert: item))
                     }
                     if !tls.path.isEmpty { line("ui-site-cert-path", tls.path, mono: true) }
-                }.padding(.horizontal, theme.spacing(3))
+                }
             }
         }
-        PanelShell(title: L("ui-panel-files"), embedded: true, expanded: $files) {} content: {
+        PanelShell(title: L("ui-panel-files"), monitor: true, expanded: $files) {} content: {
             VStack(spacing: 0) {
                 line("ui-site-config", site.file, mono: true)
                 if let path = site.accessLog { line("ui-site-log", path, mono: true) }
@@ -516,13 +515,13 @@ struct SiteInspector: View {
                         Spacer()
                         Button(L("ui-site-view-history")) { store.sitePrompt = .init(detail, .history) }
                             .buttonStyle(RokanButtonStyle(kind: .text, size: .compact))
-                    }.frame(height: CGFloat(theme.metrics.h28))
+                    }.padding(.horizontal, theme.spacing(2)).frame(height: CGFloat(theme.metrics.h28))
                 }
                 if site.name == nil {
                     line("ui-container-location", L("ui-site-line", ["line": String(site.line)]))
                     line("ui-site-others", site.siblings.isEmpty ? L("ui-shortcut-none") : site.siblings.joined(separator: ", "))
                 }
-            }.padding(.horizontal, theme.spacing(3))
+            }
         }
     }
 

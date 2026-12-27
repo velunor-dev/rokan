@@ -161,7 +161,7 @@ impl SettingsView {
                     .size(px(thumb))
                     .rounded_full()
                     .bg(theme.color(TextEmphasis))
-                    .when(focus.is_focused(w) && w.last_input_was_keyboard(), |d| {
+                    .when(focus.is_focused(w) && ui::keyboard_focus(), |d| {
                         d.border(px(m.accent_line)).border_color(theme.color(StatusInfo))
                     }),
             );

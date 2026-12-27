@@ -83,6 +83,7 @@ pub struct PinsSnapshot {
     pub metric_order: Vec<PinMetric>,
     pub show_names: bool,
     pub hide_when_locked: bool,
+    pub hide_default: bool,
     pub limit: u32,
 }
 
@@ -101,6 +102,7 @@ impl fmt::Debug for PinsSnapshot {
             .field("metric_order", &self.metric_order)
             .field("show_names", &self.show_names)
             .field("hide_when_locked", &self.hide_when_locked)
+            .field("hide_default", &self.hide_default)
             .field("limit", &self.limit)
             .finish()
     }
@@ -186,6 +188,7 @@ impl Pins {
                     metric_order: prefs.metric_order,
                     show_names: prefs.show_names,
                     hide_when_locked: prefs.hide_when_locked,
+                    hide_default: prefs.hide_default,
                     limit: LIMIT as u32,
                 }
             },
@@ -270,6 +273,14 @@ impl Pins {
     pub async fn set_hide_when_locked(&self, hide: bool) -> Result<(), AppError> {
         self.edit(move |p| {
             p.hide_when_locked = hide;
+            Ok(())
+        })
+        .await
+    }
+
+    pub async fn set_hide_default(&self, hide: bool) -> Result<(), AppError> {
+        self.edit(move |p| {
+            p.hide_default = hide;
             Ok(())
         })
         .await

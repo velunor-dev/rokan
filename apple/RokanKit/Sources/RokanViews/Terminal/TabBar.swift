@@ -144,15 +144,19 @@ private struct TabItem: View {
                 store.selectTab(tab: tab.id)
             } label: {
                 HStack(spacing: theme.spacing(1)) {
-                    if let dot = tab.dot {
-                        Dot(style: .session(dot))
-                    } else {
-                        Image(icon: .terminalWindow).glyph(CGFloat(theme.metrics.iconSmall)).accessibilityHidden(true)
+                    Group {
+                        if let dot = tab.dot {
+                            Dot(style: .session(dot))
+                        } else {
+                            Image(icon: .terminalWindow).glyph(CGFloat(theme.metrics.iconSmall)).accessibilityHidden(true)
+                        }
                     }
+                    .frame(width: CGFloat(theme.metrics.iconSmall))
                     Text(tab.title)
                         .foregroundStyle(theme.color(active ? .textEmphasis : .textSecondary))
-                        .lineLimit(1).truncationMode(.middle)
+                        .lineLimit(1).truncationMode(.tail)
                         .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     if tab.receiving {
                         Image(icon: .arrowLineRight).glyph(theme.spacing(3))
                             .foregroundStyle(theme.color(.statusWarn))
@@ -179,7 +183,7 @@ private struct TabItem: View {
         .font(Font(theme.font(.body)))
         .padding(.horizontal, theme.spacing(2))
         .frame(height: CGFloat(theme.metrics.h28))
-        .frame(maxWidth: 192 * CGFloat(theme.metrics.scale), alignment: .trailing)
+        .frame(maxWidth: 192 * CGFloat(theme.metrics.scale))
         .rokanContextMenu(tab.title) {
             TabBar.closeMenu(store.snapshot.tabs.map(\.id), tab: tab.id, settings: settings, close: store.closeTab)
         }

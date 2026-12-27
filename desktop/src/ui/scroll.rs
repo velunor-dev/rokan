@@ -232,7 +232,7 @@ impl Fade {
     fn ring_inside(&self, id: &ElementId, w: &mut Window, cx: &mut App) -> bool {
         let inside = w.use_keyed_state((id.clone(), "inside"), cx, |_, cx| cx.focus_handle()).read(cx).clone();
         w.set_focus_handle(&inside, cx);
-        w.last_input_was_keyboard() && inside.contains_focused(w, cx) && !self.focus.as_ref().is_some_and(|area| area.is_focused(w))
+        keyboard_focus() && inside.contains_focused(w, cx) && !self.focus.as_ref().is_some_and(|area| area.is_focused(w))
     }
 }
 
@@ -444,7 +444,10 @@ mod tests {
         assert_eq!(faded(cx), [false, false], "scrolling keeps the ring");
         cx.simulate_mouse_move(area.center(), None, Default::default());
         draw(cx);
-        assert_eq!(faded(cx), [true, true], "the pointer hides the ring");
+        assert_eq!(faded(cx), [false, false], "moving the pointer keeps the ring");
+        cx.simulate_mouse_down(area.center(), MouseButton::Left, Default::default());
+        draw(cx);
+        assert_eq!(faded(cx), [true, true], "a press hides the ring");
     }
 
     #[gpui_kit::test]

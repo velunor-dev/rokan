@@ -1,6 +1,8 @@
 //! tray-icon restores its own entries on TaskbarCreated. All handle updates stay
 //! on GPUI's message thread. The main HWND receives theme changes even when hidden.
 //! Popup coordinates and the monitor work area are both physical pixels.
+//! The popup fills its window, which has an invisible frame at three sides. The edge, the shadow and the round corners of
+//! Windows 11 are the system's: a panel with its own would show the window behind its corners.
 use crate::{
     bridge::{Models, Store},
     tray::{
@@ -22,7 +24,7 @@ use std::sync::{OnceLock, atomic::Ordering};
 use tray_icon::{MouseButton, MouseButtonState, Rect, TrayIconBuilder, TrayIconEvent};
 use windows_sys::Win32::{
     Foundation::*,
-    Graphics::Gdi::*,
+    Graphics::{Dwm::*, Gdi::*},
     UI::{
         HiDpi::*,
         Shell::{DefSubclassProc, SetWindowSubclass},
@@ -219,10 +221,22 @@ pub(crate) fn placement(rect: Rect) -> Option<Placement> {
 pub(crate) fn place(w: &Window, [left, top, width, height]: [i32; 4]) {
     let Some(hwnd) = hwnd(w) else { return };
     unsafe {
-        let mut old = std::mem::zeroed();
-        if GetWindowRect(hwnd, &mut old) == 0 || (old.left, old.top, old.right, old.bottom) != (left, top, left + width, top + height) {
-            SetWindowPos(hwnd, HWND_TOPMOST, left, top, width, height, SWP_NOACTIVATE);
+        let (mut old, mut inner, mut origin): (RECT, RECT, POINT) = std::mem::zeroed();
+        if GetWindowRect(hwnd, &mut old) == 0 || GetClientRect(hwnd, &mut inner) == 0 || ClientToScreen(hwnd, &mut origin) == 0 {
+            return;
         }
+        if [origin.x, origin.y, inner.right, inner.bottom] != [left, top, width, height] {
+            let (x, y) = (left - origin.x + old.left, top - origin.y + old.top);
+            let (wide, high) = (old.right - old.left - inner.right, old.bottom - old.top - inner.bottom);
+            SetWindowPos(hwnd, HWND_TOPMOST, x, y, width + wide, height + high, SWP_NOACTIVATE);
+        }
+    }
+}
+
+fn dress(w: &Window) {
+    let Some(hwnd) = hwnd(w) else { return };
+    for (attribute, value) in [(DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND as u32), (DWMWA_BORDER_COLOR, DWMWA_COLOR_DEFAULT)] {
+        unsafe { DwmSetWindowAttribute(hwnd, attribute as u32, (&raw const value).cast(), size_of::<u32>() as u32) };
     }
 }
 
@@ -312,6 +326,7 @@ pub(crate) fn install(main: AnyWindowHandle, store: Entity<Store>, cx: &mut App)
                             w.remove_window();
                             return;
                         }
+                        dress(w);
                         w.activate_window()
                     });
                     popup = Some((id, window))

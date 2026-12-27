@@ -168,11 +168,8 @@ impl Live<'_> {
         }
         if id == "gpu" {
             return body.child(plot.draw(56., theme, animate)).children(h.gpus.iter().map(|g| {
-                let text = if g.vram_text.is_empty() {
-                    g.busy_text.clone()
-                } else {
-                    format!("{} · {}", g.busy_text, g.vram_text)
-                };
+                let parts = [&*g.busy_text, &*g.vram_text];
+                let text = parts.into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" · ");
                 usage(&g.name, &text, g.busy, g.level, false, theme)
             }));
         }

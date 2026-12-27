@@ -158,13 +158,7 @@ impl Render for Activity {
                 .child(filter),
         );
         if let Some(p) = appear {
-            panel = panel
-                .debug_selector(|| "bell-activity".into())
-                .rounded(px(m.radius_panel))
-                .opacity(p.opacity)
-                .when(p.scale < 1., |e| {
-                    e.top(px(p.offset)).w(px(m.sheet_width * 0.6 * p.scale)).h(px(m.bottom_height * 1.5 * p.scale))
-                });
+            panel = ui::popover_panel(panel, &p, theme).debug_selector(|| "bell-activity".into());
         }
         if log.entries.is_empty() {
             return panel.child(

@@ -191,14 +191,14 @@ struct CronInspector: View {
                 Spacer()
             }.buttonStyle(RokanButtonStyle(kind: .secondary)).disabled(store.refused(job))
         }
-        PanelShell(title: L("ui-manage-schedule"), embedded: true, expanded: $schedule) {} content: {
+        PanelShell(title: L("ui-manage-schedule"), monitor: true, expanded: $schedule) {} content: {
             VStack(spacing: 0) {
                 switch job {
                 case .cron(_, let entry):
                     if !entry.summary.isEmpty { line("ui-manage-frequency", entry.summary) }
                     KeyValueLine(title: L("ui-manage-expression"), value: entry.expression, mono: true,
                                  color: entry.summary.isEmpty ? .text : .textSecondary, identifier: "ui-manage-expression")
-                    CronRuns(dates: entry.state == .paused || entry.expression == "@reboot" ? [] : entry.nextRuns)
+                    CronRuns(dates: entry.state == .paused || entry.expression == "@reboot" ? [] : entry.nextRuns).padding(.horizontal, theme.spacing(2))
                 case .timer(_, let timer):
                     line("ui-manage-expression", timer.expression)
                     line("ui-manage-next", jobNext(job: job, now: store.nowSeconds))
@@ -206,13 +206,13 @@ struct CronInspector: View {
                     line("ui-manage-last-result", timer.lastResult)
                     line("ui-manage-status", jobStatus(job: job))
                 }
-            }.padding(.horizontal, theme.spacing(3))
+            }
         }
         if case .cron(let source, let entry) = job {
-            PanelShell(title: L("ui-manage-command"), embedded: true, expanded: $command) {} content: {
-                ManageCommand(text: entry.command).padding(.horizontal, theme.spacing(3)).padding(.vertical, theme.spacing(1))
+            PanelShell(title: L("ui-manage-command"), monitor: true, expanded: $command) {} content: {
+                ManageCommand(text: entry.command).padding(.horizontal, theme.spacing(2)).padding(.vertical, theme.spacing(1))
             }
-            PanelShell(title: L("ui-manage-source"), embedded: true, expanded: $origin) {
+            PanelShell(title: L("ui-manage-source"), monitor: true, expanded: $origin) {
                 IconButton(symbol: .clockCounterClockwise, label: L("ui-manage-backups") + "…", size: .inline) {
                     store.history(source)
                 }
@@ -226,13 +226,14 @@ struct CronInspector: View {
                         Text(L("ui-manage-last-change", ["time": revertTime(stamp: lastBackup, now: store.nowSeconds)]))
                             .font(Font(theme.font(.small))).foregroundStyle(theme.color(.textTertiary))
                             .frame(maxWidth: .infinity, minHeight: CGFloat(theme.metrics.h28), alignment: .leading)
+                            .padding(.horizontal, theme.spacing(2))
                     }
-                }.padding(.horizontal, theme.spacing(3))
-                    .task(id: store.cron?.groups.first { $0.source == source }) {
-                        lastBackup = nil
-                        let time = await store.lastBackup(source)
-                        if !Task.isCancelled { lastBackup = time }
-                    }
+                }
+                .task(id: store.cron?.groups.first { $0.source == source }) {
+                    lastBackup = nil
+                    let time = await store.lastBackup(source)
+                    if !Task.isCancelled { lastBackup = time }
+                }
             }
         }
     }

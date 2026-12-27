@@ -359,7 +359,7 @@ impl Render for MonitorPanel {
         {
             self.draws += 1;
         }
-        store::mount(&self.root, true, w, cx);
+        store::mount(&self.root, None, w, cx);
         let items = self.root.read(cx).features.monitor.read(cx).items();
         self.sync_charts(&items, cx);
         let s = self.root.read(cx);

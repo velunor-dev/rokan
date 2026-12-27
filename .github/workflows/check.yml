@@ -63,7 +63,7 @@ jobs:
       matrix:
         include:
           - name: App
-            steps: check-labels,ui-literals,motion-policy,sf-symbols,shared-format,clipboard-writes,generate,build,cross-check
+            steps: check-labels,ui-literals,motion-policy,sf-symbols,shared-format,focus-ring,clipboard-writes,generate,build,cross-check
           - name: Tests and agents
             steps: acknowledgments,workspace-tests,build-agent
           - name: Desktop

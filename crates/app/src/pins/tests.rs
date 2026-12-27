@@ -106,6 +106,8 @@ async fn pin_limit_and_display_options_are_persisted_after_validation() {
     }
     p.set_show_names(false).await.unwrap();
     p.set_hide_when_locked(true).await.unwrap();
+    assert!(p.state().hide_default);
+    p.set_hide_default(false).await.unwrap();
     for bad in [vec![], vec![PinMetric::Memory, PinMetric::Memory]] {
         assert!(p.set_metrics(bad).await.is_err());
     }
@@ -113,7 +115,7 @@ async fn pin_limit_and_display_options_are_persisted_after_validation() {
     assert!(p.set_style(PinStyle::Rings).await.is_err());
     assert_eq!(p.state().style, PinStyle::Number);
     assert_eq!(p.state().metrics, [PinMetric::Disk, PinMetric::Cpu]);
-    assert!(!p.state().show_names && p.state().hide_when_locked);
+    assert!(!p.state().show_names && p.state().hide_when_locked && !p.state().hide_default);
     assert_eq!(p.state().limit, 4);
     let doc = saved(&mock);
     assert_eq!(doc["pinned_style"], "number");
@@ -121,6 +123,7 @@ async fn pin_limit_and_display_options_are_persisted_after_validation() {
     assert_eq!(doc["pinned_metric_order"], json!(["disk", "memory", "cpu"]));
     assert_eq!(doc["pinned_names"], false);
     assert_eq!(doc["pinned_hide_locked"], true);
+    assert_eq!(doc["pinned_hide_default"], false);
 }
 
 #[tokio::test]
@@ -488,7 +491,7 @@ async fn prelock_pin_debug_only_shows_ordered_states_and_display_options() {
         assert!(row_debug.contains(&format!("{:?}", row.state)));
     }
     assert!(debug.find("Live").unwrap() < debug.find("NeedsTrust").unwrap());
-    for field in ["style", "metrics", "show_names", "hide_when_locked", "limit"] {
+    for field in ["style", "metrics", "show_names", "hide_when_locked", "hide_default", "limit"] {
         assert!(debug.contains(field));
     }
 }

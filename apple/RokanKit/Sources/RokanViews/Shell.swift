@@ -100,7 +100,9 @@ public struct Shell: View {
         .dropdownHost()
         .onChange(of: model.page, initial: true) { old, page in
             displayedPage = page
-            if old != page && page != .overview { hosts.selected = nil }
+            guard old != page else { return }
+            (window.notifications, window.transfersList) = (false, false)
+            if page != .overview { hosts.selected = nil }
         }
         .sheet(item: Bindable(window.batch).request) { request in
             BatchConfirmation(request: request)

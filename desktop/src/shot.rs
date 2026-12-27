@@ -56,6 +56,7 @@ pub enum ShotPage {
     FilesPermissions,
     SearchFiles,
     Transfers,
+    TransfersPopover,
     TransferDetail,
     MonitorLocal,
     Widgets,
@@ -408,6 +409,7 @@ const PAGES: &[(&str, ShotPage, &str)] = &[
     ("files-permissions", ShotPage::FilesPermissions, "overview"),
     ("search-files", ShotPage::SearchFiles, "showcase"),
     ("transfers", ShotPage::Transfers, "overview"),
+    ("transfers-popover", ShotPage::TransfersPopover, "overview"),
     ("transfer-detail", ShotPage::TransferDetail, "overview"),
     ("monitor-local", ShotPage::MonitorLocal, "showcase"),
     ("widgets", ShotPage::Widgets, "showcase"),
@@ -778,7 +780,7 @@ pub fn prepare(page: ShotPage, shell: Entity<Shell>, window: &mut Window, cx: &m
     }
     match page {
         ShotPage::FilesPermissions | ShotPage::SearchFiles => crate::files::shot::prepare(page, shell, window, cx),
-        ShotPage::Transfers | ShotPage::TransferDetail => crate::transfers::shot::prepare(page, shell, window, cx),
+        ShotPage::Transfers | ShotPage::TransfersPopover | ShotPage::TransferDetail => crate::transfers::shot::prepare(page, shell, window, cx),
         ShotPage::MonitorLocal | ShotPage::Widgets | ShotPage::AgentStates | ShotPage::SudoPrompt | ShotPage::AgentUninstall | ShotPage::SystemConfig => {
             crate::monitor::shot::prepare(page, shell, window, cx)
         }
@@ -1172,6 +1174,7 @@ shot_tests!(prepared_shots_show_the_requested_surface:
     BatchResults(MockScenario::Showcase, AppPage::Overview, "batch-show"),
     SearchFiles(MockScenario::Showcase, AppPage::Overview, "ui-search-files"),
     Transfers(MockScenario::Overview, AppPage::Transfers, "transfer-group"),
+    TransfersPopover(MockScenario::Overview, AppPage::Overview, "transfers-popover"),
     TransferDetail(MockScenario::Overview, AppPage::Transfers, "transfer-chart"),
     Forwards(MockScenario::Showcase, AppPage::Forwards, "forward-chart"),
     Editor(MockScenario::Showcase, AppPage::Overview, "editor-password"),
@@ -1221,7 +1224,7 @@ fn prepared_shots_show_the_requested_surface(
     let begun = window.executor().now();
     let popup = matches!(
         page,
-        ShotPage::AddDevice | ShotPage::CloudRestore | ShotPage::RecoveryReminder | ShotPage::Columns
+        ShotPage::AddDevice | ShotPage::CloudRestore | ShotPage::RecoveryReminder | ShotPage::Columns | ShotPage::TransfersPopover
     );
     let m = store.read_with(window, |s, _| s.theme().motion);
     let transition = m.page.max(m.appear_opacity).max(m.appear_transform).max(m.reduced_fade);
@@ -1368,6 +1371,7 @@ fn shot_pages_match_mac() {
         ("files-permissions", "overview"),
         ("search-files", "showcase"),
         ("transfers", "overview"),
+        ("transfers-popover", "overview"),
         ("transfer-detail", "overview"),
         ("monitor-local", "showcase"),
         ("widgets", "showcase"),

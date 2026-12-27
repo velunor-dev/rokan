@@ -302,7 +302,7 @@ public struct DialogConfirmer: Confirmer {
         )
         let state = WindowState()
         state.watchMotion(of: sheet)
-        let host = NSHostingView(rootView: dialog.modifier(MotionSetting()).environment(settings).environment(state))
+        let host = NSHostingView(rootView: dialog.modifier(MotionSetting()).focusRings().environment(settings).environment(state))
         sheet.contentView = host
         sheet.setContentSize(host.fittingSize)
         let response = await ModalSheets.run(sheet) { await parent.beginSheet(sheet) }

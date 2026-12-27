@@ -53,6 +53,7 @@ extension View {
 struct PanelTab: View {
     let title: String
     var icon: Icon?
+    var titled = true
     var count: String?
     var mark: TabMark?
     var spoken: String?
@@ -77,7 +78,8 @@ struct PanelTab: View {
                 }
                 if let icon {
                     Image(icon: icon).glyph(CGFloat(theme.metrics.iconSmall)).accessibilityHidden(true)
-                } else {
+                }
+                if titled {
                     Text(title).font(Font(theme.font(.body, weight: selected ? .semibold : .regular)))
                 }
                 if let count {
@@ -284,21 +286,7 @@ struct TabChoice<Value: Hashable>: View {
             }
             .overlay(alignment: .topTrailing) {
                 if segment == nil, let count = choice.detail {
-                    let scale = CGFloat(metrics.scale)
-                    Text(verbatim: count)
-                        .font(Font(Theme.uiFont(family: theme.uiFamily, size: 10 * scale, weight: .semibold))).numeric()
-                        .foregroundStyle(theme.color(selected ? .background : .text))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                        .padding(.horizontal, 2 * scale)
-                        .frame(minWidth: 14 * scale, maxWidth: 26 * scale, minHeight: 14 * scale, maxHeight: 14 * scale)
-                        .fixedSize()
-                        .background(theme.color(selected ? .statusInfo : .hoverButton), in: Capsule())
-                        .animation(labelAnimation, value: selected)
-                        .alignmentGuide(.trailing) { _ in 11 * scale }
-                        .offset(y: -2 * scale)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
+                    NavBadge(count: count, selected: selected)
                 }
             }
             .contentShape(shape)
@@ -312,6 +300,32 @@ struct TabChoice<Value: Hashable>: View {
         .accessibilityValue(choice.spoken ?? choice.detail ?? "")
         .accessibilityIdentifier(choice.identifier)
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+struct NavBadge: View {
+    let count: String
+    let selected: Bool
+    @Environment(SettingsStore.self) private var settings
+    @Environment(\.selectionLabelAnimation) private var labelAnimation
+
+    var body: some View {
+        let theme = settings.theme
+        let scale = CGFloat(theme.metrics.scale)
+        Text(verbatim: count)
+            .font(Font(Theme.uiFont(family: theme.uiFamily, size: 10 * scale, weight: .semibold))).numeric()
+            .foregroundStyle(theme.color(selected ? .background : .text))
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            .padding(.horizontal, 2 * scale)
+            .frame(minWidth: 14 * scale, maxWidth: 26 * scale, minHeight: 14 * scale, maxHeight: 14 * scale)
+            .fixedSize()
+            .background(theme.color(selected ? .statusInfo : .hoverButton), in: Capsule())
+            .animation(labelAnimation, value: selected)
+            .alignmentGuide(.trailing) { _ in 11 * scale }
+            .offset(y: -2 * scale)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 

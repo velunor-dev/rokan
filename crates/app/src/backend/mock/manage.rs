@@ -356,6 +356,8 @@ pub(super) struct Fixture {
     user_unavailable: bool,
     #[cfg(test)]
     partial_services: Option<Scope>,
+    #[cfg(test)]
+    earlier_journal: bool,
     log: String,
     logs: Vec<LogFile>,
     pub(super) services: Vec<Service>,
@@ -418,6 +420,8 @@ impl Default for Fixture {
             user_unavailable: false,
             #[cfg(test)]
             partial_services: None,
+            #[cfg(test)]
+            earlier_journal: false,
             link: Some(SshLink {
                 user: "root".into(),
                 method: LoginMethod::Publickey,
@@ -696,6 +700,14 @@ impl Fixture {
                         && filter.since.is_none_or(|s| e.timestamp.unwrap_or_default() / 1_000_000 >= s)
                         && filter.until.is_none_or(|s| e.timestamp.unwrap_or_default() / 1_000_000 <= s)
                 });
+                #[cfg(test)]
+                if self.earlier_journal {
+                    let page = JournalPage {
+                        entries: items,
+                        cursor: Some("earlier".into()),
+                    };
+                    return ManageReply::Data { data: page, truncated: true }.encode();
+                }
                 data(JournalPage { entries: items, cursor: None })
             }
             R::LogList => data(&self.logs),
@@ -1179,6 +1191,10 @@ impl Fixture {
 impl super::MockBackend {
     pub(crate) fn partial_services(&self, host: uuid::Uuid, scope: Scope) {
         self.lock().management.get_mut(&host).unwrap().partial_services = Some(scope);
+    }
+
+    pub(crate) fn earlier_journal(&self, host: uuid::Uuid) {
+        self.lock().management.get_mut(&host).unwrap().earlier_journal = true;
     }
 
     pub(crate) fn pending_dns(&self) {

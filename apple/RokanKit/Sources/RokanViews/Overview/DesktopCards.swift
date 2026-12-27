@@ -2,13 +2,13 @@
 // are in sight without asking its lazy children, whose onAppear comes early. The core only fetches the pictures of those
 // cards. Every mounted view names its cards under an owner of its own, so one that leaves late takes none from the next.
 //
-// The cards give way to the table until it is whole or has its share of the height.
+// The cards give way to the table until it is whole or has its share of the height. Choosing one resizes none: their
+// width is the smaller of the two that fill the page without and with the inspector, which only takes columns.
 // shortcut: two scroll areas, merge them if people miss one long page
 //
 // The grid is one stop of the keyboard, and the buttons of the current card follow it. The current card is the chosen
 // one, or the first. The keyboard chooses it as it enters, so the ring, the inspector and the keys are at the same host.
-// The ring is only shown when the keyboard brought the focus here, a click shows the selection. A click between the cards
-// chooses none, then an arrow chooses the first.
+// A click beside the cards chooses none, then an arrow chooses the first.
 import RokanCore
 import RokanKit
 import SwiftUI
@@ -23,12 +23,19 @@ struct DesktopGrid: Equatable {
     let top: CGFloat
     let heading: CGFloat
 
-    init(width: CGFloat, count: Int, metrics: Bool, theme: Theme) {
+    init(width: CGFloat, full: CGFloat = 0, count: Int, metrics: Bool, theme: Theme) {
         self.count = count
         (gap, margin, top, heading) = (theme.spacing(2), theme.spacing(3), theme.spacing(0), CGFloat(theme.metrics.h32))
         let room = max(width - 2 * margin, 0)
-        columns = max(Int((room + gap) / (272 * CGFloat(theme.metrics.scale))), 1)
-        let side = ((room - CGFloat(columns - 1) * gap) / CGFloat(columns)).rounded(.down)
+        let least = 272 * CGFloat(theme.metrics.scale) - gap
+        let fill = { [gap] (width: CGFloat) in
+            let count = max(((width + gap) / (least + gap)).rounded(.down), 1)
+            return ((width - (count - 1) * gap) / count).rounded(.down)
+        }
+        let whole = max(full - 2 * margin, room)
+        let beside = whole - CGFloat(theme.metrics.detailWidth)
+        let side = min(beside < least ? fill(whole) : min(fill(whole), fill(beside)), room)
+        columns = max(Int((room + gap) / (side + gap)), 1)
         picture = (side * 9 / 16).rounded(.down)
         let lines = CGFloat(theme.metrics.h20 + theme.metrics.accentLine) + theme.spacing(3)
         card = CGSize(
@@ -69,6 +76,14 @@ enum DesktopStop: Hashable {
     var host: String? { if case .button(let host, _) = self { host } else { nil } }
 }
 
+struct Blank: View {
+    let click: () -> Void
+
+    var body: some View {
+        Color.clear.contentShape(Rectangle()).onTapGesture(perform: click).accessibilityHidden(true)
+    }
+}
+
 struct DesktopCards: View {
     private struct Shown: Equatable {
         let hosts: [String]
@@ -91,8 +106,6 @@ struct DesktopCards: View {
     @Environment(\.displayScale) private var displayScale
     @State private var owner = "overview:" + UUID().uuidString
     @State private var sight = 0..<0
-    @State private var clicked = false
-    @State private var keyed = false
     @State private var menu: String?
     @FocusState private var focus: DesktopStop?
 
@@ -147,12 +160,14 @@ struct DesktopCards: View {
         let focused = focus == .grid ? chosen : nil
         return ScrollViewReader { proxy in
             ScrollView {
-                LazyVGrid(columns: Array(repeating: GridItem(.fixed(grid.card.width), spacing: grid.gap), count: grid.columns), spacing: grid.gap) {
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(grid.card.width), spacing: grid.gap), count: grid.columns), alignment: .leading, spacing: grid.gap) {
                     ForEach(rows, id: \.id) { row in
                         card(row, current: row.id == current?.id).frame(height: grid.card.height)
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(EdgeInsets(top: grid.top, leading: grid.margin, bottom: grid.margin, trailing: grid.margin))
+                .background { Blank(click: actions.chooseNone) }
                 .onGeometryChange(for: Range<Int>.self) { [grid] in grid.rows(in: $0.bounds(of: .named(Self.space)) ?? .zero) } action: { sight = $0 }
                 .overlayScrollers()
             }
@@ -160,9 +175,7 @@ struct DesktopCards: View {
             .scrollBounceBehavior(.basedOnSize)
             .background { Color.clear.focusable(interactions: .edit).focused($focus, equals: .grid).focusEffectDisabled() }
             .onChange(of: focus) { _, focus in
-                keyed = focus != nil && !clicked && !MenuPointer.opened
-                clicked = false
-                if keyed, focus == .grid, chosen == nil, let current { move(to: current, proxy) }
+                if FocusVisible.shared.shown, focus == .grid, chosen == nil, let current { move(to: current, proxy) }
             }
             .onMoveCommand { direction in
                 guard focus == .grid, let current else { return }
@@ -190,7 +203,6 @@ struct DesktopCards: View {
     }
 
     private func move(to row: HostRow, _ proxy: ScrollViewProxy) {
-        keyed = true
         actions.select(desktop: row)
         proxy.scrollTo(row.id)
     }
@@ -202,15 +214,11 @@ struct DesktopCards: View {
     private func card(_ row: HostRow, current: Bool) -> some View {
         DesktopCardView(
             row: row, usage: monitor.usage[row.id], columns: columns, grid: grid, selected: row.id == hosts.selected?.id, current: current,
-            ring: current && keyed && focus == .grid, focus: $focus, actions: actions
+            ring: current && focus == .grid, focus: $focus, actions: actions
         ) {
-            if focus != .grid {
-                clicked = true
-                focus = .grid
-            }
-            keyed = false
+            focus = .grid
             actions.select(desktop: row)
-        } open: { open(row) }
+        } open: { if let chosen = hosts.selected { open(chosen) } }
             .rokanContextMenu(row.name) { actions.desktopEntries(row) }
             .rokanMenu(row.name, isPresented: Binding { menu == row.id } set: { if !$0 { menu = nil } }, cancel: { focus = .grid }) {
                 actions.desktopEntries(row)

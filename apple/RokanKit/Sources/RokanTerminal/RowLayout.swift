@@ -2,10 +2,18 @@
 // because worker threads only read immutable fonts, colors, glyphs, positions and geometry. Coordinates are points
 // from the row's bottom left. The core has already resolved palette, dim and inverse colors.
 //
-// Shape compatible cells together for ligatures, keeping combining marks with their base. Map UTF-16 indices
-// back to owning cells for the block cursor. Anchor visual offsets to each cluster on the grid so proportional
-// advances and right-to-left runs cannot move text between cells. Only isolated wide and fallback shapes are
-// independent of neighbors and cacheable. Printable ASCII assumes coverage in the terminal font.
+// In the bundled font most characters look the same beside any other, so their glyphs are looked up and placed on the
+// grid without shaping. joined() names the pairs that change together: symbols, anything beside a colon or a backtick,
+// and a slash beside a space, since /\ is only drawn joined when it stands free. Such pieces are shaped once and kept.
+// standsAlone() leaves out what always needs its run: scripts that join or run from right to left, combining marks, and
+// the few letters whose shape follows a neighbor. A digit after <- does too, because <-1> keeps its symbols apart.
+//
+// Runs with any of those are shaped whole, keeping combining marks with their base. Map UTF-16 indices back to owning
+// cells for the block cursor. Anchor visual offsets to each cluster on the grid so proportional advances and
+// right-to-left runs cannot move text between cells. Isolated wide and fallback shapes are kept too. Printable ASCII
+// assumes coverage in the terminal font.
+// shortcut: a run in any other font is always shaped whole, so there a screen still costs more the more its colors
+// change; those fonts can also join letters or digits (www), so placing their glyphs needs a rule for each font.
 // shortcut: a ZWJ emoji sequence is drawn as its separate parts, because the core stores it as several cells; joining
 // it needs a grapheme model change in the core.
 import AppKit
@@ -51,6 +59,7 @@ public struct RowLayout: @unchecked Sendable {
         let font: CTFont
         let glyphs: [CGGlyph]
         let positions: [CGPoint]
+        let cells: [Int]
     }
 
     fileprivate struct ClusterKey: Hashable {
@@ -70,16 +79,26 @@ public struct RowLayout: @unchecked Sendable {
         var chars: [UniChar] = []
         var owners: [Int] = []
         var starts: [Bool] = []
+        var whole: Bool
         let style: Int
         let attributes: UInt32
         let fg: UInt32
 
-        mutating func append(_ text: String, col: Int) {
-            let units = Array(text.utf16)
-            owners.append(contentsOf: repeatElement(col, count: units.count))
+        mutating func append(_ text: some Collection<UniChar>, col: Int) {
+            owners.append(contentsOf: repeatElement(col, count: text.count))
             starts.append(true)
-            starts.append(contentsOf: repeatElement(false, count: units.count - 1))
-            chars.append(contentsOf: units)
+            starts.append(contentsOf: repeatElement(false, count: text.count - 1))
+            whole = whole || text.count > 1 || !RowLayouter.standsAlone(text.first!)
+                || (0x30...0x39).contains(text.first!) && chars.suffix(2).elementsEqual("<-".utf16)
+            chars.append(contentsOf: text)
+        }
+
+        func slice(_ range: Range<Int>) -> Segment {
+            var slice = self
+            slice.chars = Array(chars[range])
+            slice.owners = Array(owners[range])
+            slice.starts = Array(starts[range])
+            return slice
         }
     }
 
@@ -121,6 +140,7 @@ public struct RowLayout: @unchecked Sendable {
     private let match: CGColor
     private let focused: CGColor
     let clusters = Clusters()
+    var whole: Bool
 
     public init(font: TerminalFont, colors: ColorCache, theme: Theme) {
         self.font = font
@@ -128,6 +148,28 @@ public struct RowLayout: @unchecked Sendable {
         selection = colors.color(.selectionRow, theme: theme)
         match = colors.color(.statusWarn, theme: theme, alpha: 0.35)
         focused = colors.color(.statusWarn, theme: theme)
+        whole = font.family != TerminalFont.bundled
+    }
+
+    nonisolated static func standsAlone(_ unit: UniChar) -> Bool {
+        switch unit {
+        case 0x20...0x7E, 0xC0...0xDE, 0xE0...0x24F, 0x370...0x383, 0x386...0x482, 0x48A...0x52F, 0x2500...0x28FF: true
+        default: false
+        }
+    }
+
+    private static func isSymbol(_ unit: UniChar) -> Bool {
+        switch unit {
+        case 0x21...0x2F, 0x3A...0x40, 0x5B...0x60, 0x7B...0x7E: true
+        default: false
+        }
+    }
+
+    private static func joined(_ a: UniChar, _ b: UniChar) -> Bool {
+        switch (a, b) {
+        case (0x3A, _), (_, 0x3A), (0x60, _), (_, 0x60), (0x20, 0x2F), (0x20, 0x5C), (0x2F, 0x20), (0x5C, 0x20): true
+        default: isSymbol(a) && isSymbol(b)
+        }
     }
 
     public func layout(frame: UnsafePointer<RokanFrame>, row: Int) -> RowLayout {
@@ -216,26 +258,31 @@ public struct RowLayout: @unchecked Sendable {
             }
             let fg = foreground(f, cell)
             let style = Int(cell.flags & Self.styleFlags)
-            let text = cluster(f, cell)
-            let base = font.font(bold: style & Int(ROKAN_CELL_BOLD) != 0, italic: style & Int(ROKAN_CELL_ITALIC) != 0)
+            let base = base(style)
             let ascii = (0x21...0x7E).contains(cell.ch) && zerowidth == nil
+            let text = ascii ? "" : cluster(f, cell)
             if cell.flags & ROKAN_CELL_WIDE != 0 || !(ascii || covers(base, text)) {
                 end(&segment, &blanks, &runs)
-                alone(text, col: col, style: style, span: cell.flags & ROKAN_CELL_WIDE != 0 ? 2 : 1, color: colors.color(fg), into: &runs)
+                let span = cell.flags & ROKAN_CELL_WIDE != 0 ? 2 : 1
+                let shapes = cached(text, style: style, span: span) { fitted(text, style: style, span: span) }
+                place(shapes, col: col, color: colors.color(fg), into: &runs)
                 continue
             }
             if let current = segment, current.attributes != attributes || current.fg != fg {
                 end(&segment, &blanks, &runs)
             }
-            var next = segment ?? Segment(style: style, attributes: attributes, fg: fg)
-            for blank in blanks { next.append(" ", col: blank) }
+            if segment == nil { segment = Segment(whole: whole, style: style, attributes: attributes, fg: fg) }
+            for blank in blanks { segment!.append(CollectionOfOne(0x20), col: blank) }
             blanks.removeAll()
-            next.append(text, col: col)
-            segment = next
+            if ascii { segment!.append(CollectionOfOne(UniChar(cell.ch)), col: col) } else { segment!.append(text.utf16, col: col) }
         }
         end(&segment, &blanks, &runs)
         runs.flush()
         return runs.runs
+    }
+
+    private func base(_ style: Int) -> CTFont {
+        font.font(bold: style & Int(ROKAN_CELL_BOLD) != 0, italic: style & Int(ROKAN_CELL_ITALIC) != 0)
     }
 
     private func covers(_ base: CTFont, _ text: String) -> Bool {
@@ -245,8 +292,7 @@ public struct RowLayout: @unchecked Sendable {
     }
 
     private func line(_ text: CFString, style: Int) -> CTLine {
-        let base = font.font(bold: style & Int(ROKAN_CELL_BOLD) != 0, italic: style & Int(ROKAN_CELL_ITALIC) != 0)
-        return CTLineCreateWithAttributedString(CFAttributedStringCreate(nil, text, [kCTFontAttributeName: base] as CFDictionary))
+        CTLineCreateWithAttributedString(CFAttributedStringCreate(nil, text, [kCTFontAttributeName: base(style)] as CFDictionary))
     }
 
     private func shapes(_ line: CTLine) -> [(Shape, [CFIndex])] {
@@ -259,11 +305,32 @@ public struct RowLayout: @unchecked Sendable {
             CTRunGetPositions(run, CFRange(), &positions)
             CTRunGetStringIndices(run, CFRange(), &indices)
             let font = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName] as! CTFont
-            return (Shape(font: font, glyphs: glyphs, positions: positions), indices)
+            return (Shape(font: font, glyphs: glyphs, positions: positions, cells: [Int](repeating: 0, count: count)), indices)
         }
     }
 
     private func shape(_ segment: Segment, into runs: inout Runs) {
+        let color = colors.color(segment.fg)
+        guard !segment.whole else { return place(gridded(segment), col: segment.owners[0], color: color, into: &runs) }
+        let base = base(segment.style)
+        let count = segment.chars.count
+        var glyphs = [CGGlyph](repeating: 0, count: count)
+        CTFontGetGlyphsForCharacters(base, segment.chars, &glyphs, count)
+        var start = 0
+        for end in 1...count where end == count || !Self.joined(segment.chars[end - 1], segment.chars[end]) {
+            let col = segment.owners[start]
+            if end - start == 1 {
+                runs.add(base, color, glyphs[start], CGPoint(x: CGFloat(col) * font.cellWidth, y: font.baseline), col: col)
+            } else {
+                let piece = segment.slice(start..<end)
+                let text = String(utf16CodeUnits: piece.chars, count: piece.chars.count)
+                place(cached(text, style: segment.style, span: 0) { gridded(piece) }, col: col, color: color, into: &runs)
+            }
+            start = end
+        }
+    }
+
+    private func gridded(_ segment: Segment) -> [Shape] {
         let text = CFStringCreateWithCharacters(nil, segment.chars, segment.chars.count)!
         let shaped = shapes(line(text, style: segment.style))
         let first = segment.owners[0]
@@ -280,33 +347,32 @@ public struct RowLayout: @unchecked Sendable {
                 }
             }
         }
-        let color = colors.color(segment.fg)
-        for (shape, indices) in shaped {
+        return shaped.map { shape, indices in
+            let cells = indices.map { segment.owners[$0] - first }
+            let positions = zip(shape.positions, cells).map { position, cell in
+                CGPoint(x: position.x - (origins[cell].isFinite ? origins[cell] : fallbacks[cell]), y: font.baseline + position.y)
+            }
+            return Shape(font: shape.font, glyphs: shape.glyphs, positions: positions, cells: cells)
+        }
+    }
+
+    private func place(_ shapes: [Shape], col: Int, color: CGColor, into runs: inout Runs) {
+        for shape in shapes {
             for (i, glyph) in shape.glyphs.enumerated() {
-                let col = segment.owners[indices[i]]
-                let origin = origins[col - first].isFinite ? origins[col - first] : fallbacks[col - first]
-                let x = CGFloat(col) * font.cellWidth + shape.positions[i].x - origin
-                runs.add(shape.font, color, glyph, CGPoint(x: x, y: font.baseline + shape.positions[i].y), col: col)
+                let cell = col + shape.cells[i]
+                let position = shape.positions[i]
+                runs.add(shape.font, color, glyph, CGPoint(x: CGFloat(cell) * font.cellWidth + position.x, y: position.y), col: cell)
             }
         }
     }
 
-    private func alone(_ text: String, col: Int, style: Int, span: Int, color: CGColor, into runs: inout Runs) {
+    private func cached(_ text: String, style: Int, span: Int, _ make: () -> [Shape]) -> [Shape] {
         let key = ClusterKey(text: text, style: style, span: span)
-        let shaped: [Shape]
-        if let hit = clusters.shapes[key] {
-            shaped = hit
-        } else {
-            if clusters.shapes.count >= Clusters.limit { clusters.shapes.removeAll(keepingCapacity: true) }
-            shaped = fitted(text, style: style, span: span)
-            clusters.shapes[key] = shaped
-        }
-        let x = CGFloat(col) * font.cellWidth
-        for shape in shaped {
-            for (glyph, position) in zip(shape.glyphs, shape.positions) {
-                runs.add(shape.font, color, glyph, CGPoint(x: x + position.x, y: position.y), col: col)
-            }
-        }
+        if let hit = clusters.shapes[key] { return hit }
+        if clusters.shapes.count >= Clusters.limit { clusters.shapes.removeAll(keepingCapacity: true) }
+        let made = make()
+        clusters.shapes[key] = made
+        return made
     }
 
     private func fitted(_ text: String, style: Int, span: Int) -> [Shape] {
@@ -320,7 +386,8 @@ public struct RowLayout: @unchecked Sendable {
             Shape(
                 font: fit < 1 ? CTFontCreateCopyWithAttributes(shape.font, CTFontGetSize(shape.font) * fit, nil, nil) : shape.font,
                 glyphs: shape.glyphs,
-                positions: shape.positions.map { CGPoint(x: $0.x * fit + center, y: font.baseline + $0.y * fit + lift) }
+                positions: shape.positions.map { CGPoint(x: $0.x * fit + center, y: font.baseline + $0.y * fit + lift) },
+                cells: shape.cells
             )
         }
     }

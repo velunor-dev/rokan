@@ -611,7 +611,7 @@ impl ManageModel {
                         l.journal_first = 0;
                         changed = true;
                     }
-                    let truncated = r.truncated || l.journal_gap;
+                    let truncated = r.truncated && cursor.is_none() || l.journal_gap;
                     changed |= l.cursor != cursor || p.truncated != truncated;
                     l.cursor = cursor;
                     p.truncated = truncated;
@@ -837,6 +837,17 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn journal_with_an_earlier_page_is_not_partial() {
+        crate::testing::set_clock(1_795_932_120_000);
+        let (_app, mock, m) = super::super::tests::available(0).await;
+        mock.earlier_journal(crate::backend::mock::SHOWCASE_HOSTS[0]);
+        m.select_section(ManageSection::Logs);
+        m.refresh(false).wait().await;
+        assert!(m.log_state().earlier);
+        assert!(!m.state().truncated);
+    }
 
     #[tokio::test(start_paused = true)]
     async fn older_windows_evict_newest_and_resume_at_tail() {

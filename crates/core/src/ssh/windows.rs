@@ -220,6 +220,18 @@ mod tests {
         assert_eq!(login_shell(&entry).await, Ok(LoginShell::Cmd));
     }
 
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_address_of_this_computer_is_read_with_powershell() {
+        let (env, answers) = server().await;
+        let _session = env.open().await;
+        answers.push("Windows_NT$PSHOME\r\n");
+        answers.push("198.51.100.24 51234 10.0.0.2 22\r\n");
+        let link = env.manager.ssh_link(line(&env.manager)).await.unwrap();
+        assert_eq!((link.client.as_str(), link.port), ("198.51.100.24", 22));
+        let expected = (powershell(LoginShell::Cmd).into_bytes(), ps_input("$env:SSH_CONNECTION").to_vec());
+        assert_eq!(answers.requests()[1], expected);
+    }
+
     #[test]
     fn the_bootstrap_command_is_exact() {
         for (shell, tail) in [(LoginShell::Cmd, ""), (LoginShell::PowerShell, "; exit $LASTEXITCODE"), (LoginShell::Other, "")] {

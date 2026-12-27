@@ -152,7 +152,6 @@ final class RecordingPrompts: PromptsProtocol, @unchecked Sendable {
         #expect(form.prompt.connection == Fixture.Showcase.hosts[4])
         #expect(form.subtitle == host?.name)
         #expect(form.prompt.kind == .password(user: "root"))
-        #expect(!form.cancelByDefault)
         #expect(form.fields.isEmpty)
         #expect(PromptView.more(s.store.snapshot) == nil)
 
@@ -247,7 +246,6 @@ final class RecordingPrompts: PromptsProtocol, @unchecked Sendable {
             return
         }
         #expect(form.title == L("ui-prompt-hostkey-title"))
-        #expect(form.cancelByDefault)
         #expect(form.subtitle == form.prompt.name)
         #expect(algorithm == "ssh-ed25519" && fingerprint.hasPrefix("SHA256:"))
         #expect(form.instructions == L("ui-prompt-hostkey-note", ["name": form.prompt.name]))

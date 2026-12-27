@@ -26,6 +26,10 @@
 //! overrides and silently resets the title. Bound recorded sizes per axis since rows grow at
 //! the old width and history stores full rows. Never send recorded sizes upstream. Restore the
 //! window size at End but keep the parser so live bytes can complete a split sequence.
+//!
+//! After next_shell the output that follows reset_parser belongs to another shell: leave the modes of the old one and
+//! write the note under the terminal lock, so that no output comes before it. Until then the old shell may still write.
+//! The note must not use the terminal. A replay drops it.
 
 use std::collections::VecDeque;
 use std::fmt;
@@ -49,6 +53,7 @@ use crate::vte::ansi::{NamedColor, Processor};
 
 pub(crate) const PUBLISH_INTERVAL: Duration = Duration::from_millis(4);
 const REPLAY_RESET: &[u8] = b"\x1bc\x1b]104\x07\x1b]110\x07\x1b]111\x07\x1b]112\x07";
+const COLOR_RESET: &[u8] = REPLAY_RESET.split_at(2).1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(C)]
@@ -323,6 +328,8 @@ pub(crate) struct Inner {
     pub(crate) url: Option<RegexSearch>,
     pub(crate) mouse: Mouse,
     pub(crate) replaying: bool,
+    next_shell: Option<Box<dyn FnOnce() -> String + Send>>,
+    shell_ended: bool,
     pub(crate) last_publish: Instant,
     publish_pending: bool,
     published: Option<u64>,
@@ -467,6 +474,8 @@ impl Terminal {
             url: None,
             mouse: Mouse::default(),
             replaying: false,
+            next_shell: None,
+            shell_ended: false,
             last_publish: Instant::now(),
             publish_pending: false,
             published: None,
@@ -510,7 +519,21 @@ impl Terminal {
             if let Some(search) = &mut inner.search {
                 search.rows = None;
             }
-            let Inner { term, parser, .. } = &mut *inner;
+            let Inner {
+                term,
+                parser,
+                next_shell,
+                shell_ended,
+                mouse,
+                ..
+            } = &mut *inner;
+            if *shell_ended && let Some(note) = next_shell.take() {
+                *parser = Processor::new();
+                *mouse = Mouse::default();
+                term.restart();
+                parser.advance(term, COLOR_RESET);
+                parser.advance(term, format!("\x1b[2m{}\x1b[m\r\n", note()).as_bytes());
+            }
             parser.advance(term, bytes);
             if inner.last_publish.elapsed() < PUBLISH_INTERVAL {
                 inner.publish_pending = true;
@@ -521,6 +544,12 @@ impl Terminal {
             inner.actions()
         };
         self.dispatch(actions);
+    }
+
+    pub fn next_shell(&self, note: impl FnOnce() -> String + Send + 'static) {
+        let mut inner = self.inner.lock();
+        inner.next_shell.get_or_insert_with(|| Box::new(note));
+        inner.shell_ended = false;
     }
 
     pub fn fed_bytes(&self) -> u64 {
@@ -569,6 +598,7 @@ impl Terminal {
                 Replay::Begin { cols, rows } => {
                     *parser = Processor::new();
                     parser.advance(term, REPLAY_RESET);
+                    inner.next_shell = None;
                     inner.mouse = Mouse::default();
                     if let Some(search) = &mut inner.search {
                         search.focus = None;
@@ -748,6 +778,7 @@ impl Terminal {
             parser.stop_sync(term);
             if reset_parser {
                 *parser = Processor::new();
+                inner.shell_ended = true;
             }
             self.publish(&mut inner);
             self.flush.arm(inner.deadline());
@@ -1418,6 +1449,62 @@ mod tests {
 
         const RECORDED: &[u8] = b"\x1b]7;file://h/srv\x07\x1b]133;A\x07$ \x1b[1;31mred\x1b[m\r\n\
             a line that is longer than forty columns so that it wraps once\r\n\x1b]4;3;rgb:10/20/30\x07\x1b[?2004h\x1b[5;7Hend\x1b[?1049h\x1b[2;2Halt";
+
+        #[test]
+        fn another_shell_starts_below_the_old_text_without_the_old_modes() {
+            let (terminal, _rx, _events) = setup(16);
+            terminal.feed(b"$ vim a\r\nabove\x1b[A\x1b[>1u\x1b[4;9r\x1b[2;1H\x1b[?1049h\x1b[?1;25l\x1b[?1000;1006;2004h\x1b=\x1b[31mtext\x1b[");
+            terminal.next_shell(|| "-- first --".to_owned());
+            terminal.next_shell(|| "-- second --".to_owned());
+            terminal.feed(b"m late");
+            assert_eq!(text(&terminal, 1), "text late", "the old shell still writes until the next one starts");
+            terminal.reset_parser();
+            terminal.feed(b"Welcome");
+            let lines: Vec<String> = (0..5).map(|line| text(&terminal, line)).collect();
+            assert_eq!(lines, ["$ vim a", "above", "-- first --", "Welcome", ""]);
+            {
+                let inner = terminal.inner.lock();
+                assert_eq!(*inner.term.mode(), TermMode::default());
+                let flags = |line| inner.term.grid()[Line(line)][Column(0)].flags;
+                assert!(flags(2).contains(Flags::DIM) && !flags(3).contains(Flags::DIM));
+            }
+            terminal.feed(&b"\r\nline".repeat(30));
+            assert_eq!(
+                (text(&terminal, 0), text(&terminal, 23)),
+                ("line".to_owned(), "line".to_owned()),
+                "the old scroll region is gone"
+            );
+        }
+
+        #[test]
+        fn the_note_of_another_shell_needs_no_output_and_starts_a_line() {
+            let (terminal, _rx, _events) = setup(16);
+            for before in ["", "$ "] {
+                terminal.feed(b"\x1b[H\x1b[2J");
+                terminal.feed(before.as_bytes());
+                terminal.next_shell(|| "note".to_owned());
+                terminal.reset_parser();
+                terminal.feed(b"");
+                let line = i32::from(!before.is_empty());
+                assert_eq!(
+                    (text(&terminal, line), text(&terminal, line + 1)),
+                    ("note".to_owned(), String::new()),
+                    "{before:?}"
+                );
+            }
+        }
+
+        #[test]
+        fn a_replay_drops_the_note_of_another_shell() {
+            let (terminal, _rx, _events) = setup(16);
+            terminal.next_shell(|| "note".to_owned());
+            terminal.reset_parser();
+            terminal.replay(Replay::Begin { cols: 80, rows: 24 });
+            terminal.feed(b"$ kept");
+            terminal.replay(Replay::End);
+            terminal.feed(b"");
+            assert_eq!((text(&terminal, 0), text(&terminal, 1)), ("$ kept".to_owned(), String::new()));
+        }
 
         #[test]
         fn a_replay_is_laid_out_at_its_recorded_size_and_ends_at_the_real_one() {

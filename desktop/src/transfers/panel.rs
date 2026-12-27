@@ -1,4 +1,5 @@
-//! Mirrors TransfersPanel.swift and OverviewBottom.TransfersColumn.
+//! Mirrors TransfersPanel.swift and OverviewBottom.TransfersColumn. The transfers button of the top bar lists the overview
+//! column in a popover, where each row carries its actions and a row or the footer closes the popover to open the page.
 use super::*;
 pub(super) fn summary(h: &TransferHeader, theme: &Theme) -> Div {
     div()
@@ -22,14 +23,42 @@ pub(super) fn overview_meta(r: &TransferRow) -> String {
 }
 
 pub fn overview_column(store: &Entity<Store>, stacked: bool, cx: &App) -> Div {
+    column(store, stacked, None, cx)
+}
+pub fn popover(store: &Entity<Store>, p: &ui::motion::Popup, popup: Entity<base::PopoverState>, cx: &App) -> Div {
+    let s = store.read(cx);
+    let theme = s.theme();
+    let m = &theme.metrics;
+    let core = s.core().clone();
+    let all = ui::button(t("ui-about-view-all"), ui::ButtonKind::Text, ui::ControlSize::Compact)
+        .id("transfers-view-all")
+        .on_click({
+            let popup = popup.clone();
+            move |_, w, cx| {
+                popup.update(cx, |p, cx| p.dismiss(w, cx));
+                core.navigate(AppPage::Transfers)
+            }
+        })
+        .build(theme)
+        .w_full();
+    let footer = div()
+        .flex_none()
+        .p(px(m.spacing[0]))
+        .border_t(px(m.separator))
+        .border_color(theme.color(Hairline))
+        .child(all);
+    ui::popover_panel(column(store, true, Some(popup), cx).child(footer), p, theme)
+}
+fn column(store: &Entity<Store>, stacked: bool, popup: Option<Entity<base::PopoverState>>, cx: &App) -> Div {
     let s = store.read(cx);
     let tr = s.features.transfers.read(cx);
     let h = &tr.header;
     let theme = s.theme();
     let m = &theme.metrics;
     let queue = tr.model.clone();
+    let id = if popup.is_some() { "transfers-popover" } else { "overview-transfers" };
     let column = div()
-        .debug_selector(|| "overview-transfers".into())
+        .debug_selector(move || id.into())
         .flex()
         .flex_col()
         .size_full()
@@ -63,7 +92,7 @@ pub fn overview_column(store: &Entity<Store>, stacked: bool, cx: &App) -> Div {
             ui::empty_state(None, t("ui-transfers-empty"), None, theme)
                 .size_full()
                 .flex_1()
-                .debug_selector(|| "overview-transfers-empty".into()),
+                .debug_selector(move || format!("{id}-empty")),
         );
     }
     let store = store.clone();
@@ -71,20 +100,24 @@ pub fn overview_column(store: &Entity<Store>, stacked: bool, cx: &App) -> Div {
         ui::uniform_list("overview-transfer-list", h.overview.shown_count as usize, move |range, _, cx| {
             let s = store.read(cx);
             let tr = s.features.transfers.read(cx);
-            range.filter_map(|i| tr.row(None, i as u32, |r| overview_line(s, tr, i, r))).collect::<Vec<_>>()
+            range
+                .filter_map(|i| tr.row(None, i as u32, |r| overview_line(s, tr, i, r, popup.as_ref())))
+                .collect::<Vec<_>>()
         })
         .flex_1()
         .min_h_0(),
     )
 }
-fn overview_line(s: &Store, tr: &TransfersStore, i: usize, r: &TransferRow) -> base::Button {
+fn overview_line(s: &Store, tr: &TransfersStore, i: usize, r: &TransferRow, popup: Option<&Entity<base::PopoverState>>) -> base::Button {
     let theme = s.theme();
     let m = &theme.metrics;
     let id = r.id.clone();
     let core = s.core().clone();
     let model = tr.model.clone();
     let meta = overview_meta(r);
-    ui::control(("overview-transfer", i), format!("{} {meta}", r.name), theme)
+    let name = if popup.is_some() { "popover-transfer" } else { "overview-transfer" };
+    let popup = popup.cloned();
+    ui::control(format!("{name}-{id}"), format!("{} {meta}", r.name), theme)
         .font_features(ui::numeric())
         .relative()
         .w_full()
@@ -132,8 +165,16 @@ fn overview_line(s: &Store, tr: &TransfersStore, i: usize, r: &TransferRow) -> b
                 .text_color(theme.color(TextTertiary))
                 .child(meta),
         )
-        .on_click(move |_, _, _| {
-            model.select(Some(id.clone()));
+        .when(popup.is_some(), |e| {
+            let buttons = actions::buttons(&s.features.transfers, r, theme);
+            e.pr(px(m.spacing[0]))
+                .child(ui::row_actions(div().flex().flex_none().children(buttons), true, theme))
+        })
+        .on_click(move |_, w, cx| {
+            if let Some(popup) = &popup {
+                popup.update(cx, |p, cx| p.dismiss(w, cx))
+            }
+            model.reveal(id.clone());
             core.navigate(AppPage::Transfers)
         })
 }

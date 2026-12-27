@@ -3,8 +3,9 @@
 //! columns.
 //!
 //! `pieces` decides what has to be shaped together. In JetBrains Mono a character changes shape beside another one in
-//! a stretch of symbols, for a colon between capitals or digits, and for a backtick after a capital. Letters of scripts
-//! that join or run from right to left, and combining marks, never stand alone, so a run with one of them stays whole.
+//! a stretch of symbols, for a colon between capitals or digits, for a backtick after a capital, and for a slash beside a
+//! space, since /\ is only joined when it stands free. Letters of scripts that join or run from right to left, the Greek
+//! accents that follow a capital, and combining marks never stand alone, so a run with one of them stays whole.
 //!
 //! shortcut: a ligature that needs letters or digits, as some coding fonts have for www, is not drawn, and <-1> gets
 //! the arrow that JetBrains Mono leaves out there; shape such words whole if users ask for it
@@ -156,11 +157,13 @@ pub fn layout_row(frame: &Frame, row: u16, selection: u32) -> RowModel {
 }
 
 fn stands_alone(ch: char) -> bool {
-    matches!(ch, ' '..='~' | 'À'..='Þ' | 'à'..='\u{24F}' | '\u{370}'..='\u{482}' | '\u{48A}'..='\u{52F}' | '\u{2500}'..='\u{28FF}')
+    matches!(ch, ' '..='~' | 'À'..='Þ' | 'à'..='\u{24F}' | '\u{370}'..='\u{383}' | '\u{386}'..='\u{482}' | '\u{48A}'..='\u{52F}' | '\u{2500}'..='\u{28FF}')
 }
 
 fn joined(a: char, b: char) -> bool {
-    a.is_ascii_punctuation() && b.is_ascii_punctuation() || [a, b].iter().any(|ch| matches!(ch, ':' | '`'))
+    a.is_ascii_punctuation() && b.is_ascii_punctuation()
+        || [a, b].iter().any(|ch| matches!(ch, ':' | '`'))
+        || matches!((a, b), (' ', '/' | '\\') | ('/' | '\\', ' '))
 }
 
 pub fn pieces(text: &str) -> impl Iterator<Item = (u16, &str)> {
@@ -359,7 +362,22 @@ mod tests {
                 runs.extend(symbols.iter().map(|b| format!("{before}{a}{b}{after}")));
             }
         }
-        runs.extend(["fi", "www", "0xFF", "12:34:56", "é×я│█", "ABß", "http://a::b/c?d=e&&f"].map(String::from));
+        runs.extend(
+            [
+                "fi",
+                "www",
+                "0xFF",
+                "12:34:56",
+                "é×я│█",
+                "ABß",
+                "http://a::b/c?d=e&&f",
+                "a /\\ b",
+                "a \\/ b",
+                "Α΄Β",
+                "α΄΄β",
+            ]
+            .map(String::from),
+        );
         for face in [regular.clone(), regular.clone().bold(), regular.clone().italic(), regular.bold().italic()] {
             let font_id = text.font_id(&face).unwrap();
             let shape = |piece: &str| -> Vec<_> {

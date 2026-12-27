@@ -3,11 +3,12 @@
 //! stay last in either direction.
 
 use super::row::speed;
-use super::{TransferGroup, TransferList, TransferRow, TransferScope, TransferSection, TransferState, TransferView};
+use super::{TransferFilter, TransferGroup, TransferList, TransferRow, TransferScope, TransferSection, TransferState, TransferView};
 use crate::hosts::natural;
 use crate::i18n::{Arg, Text};
 use crate::settings::SortState;
 use crate::sort::Columns;
+use crate::text::TextQuery;
 use std::cmp::Ordering;
 
 #[derive(Clone, Copy)]
@@ -46,7 +47,7 @@ pub(super) fn group(state: TransferState) -> TransferGroup {
     }
 }
 
-pub(super) fn in_scope(scope: TransferScope, group: TransferGroup, state: TransferState) -> bool {
+fn in_scope(scope: TransferScope, group: TransferGroup, state: TransferState) -> bool {
     match scope {
         TransferScope::All => true,
         TransferScope::Running => group == TransferGroup::Running,
@@ -54,6 +55,16 @@ pub(super) fn in_scope(scope: TransferScope, group: TransferGroup, state: Transf
         TransferScope::Paused => state == TransferState::Paused,
         TransferScope::Done => group == TransferGroup::Done,
         TransferScope::Failed => group == TransferGroup::Failed,
+    }
+}
+
+pub(super) fn passes(filter: &TransferFilter) -> impl Fn(&TransferRow) -> bool {
+    let query = TextQuery::new(filter.query.trim());
+    move |row| {
+        in_scope(filter.scope, group(row.state), row.state)
+            && filter.direction.is_none_or(|direction| direction == row.direction)
+            && filter.connection.as_ref().is_none_or(|connection| *connection == row.connection)
+            && [&row.name, &row.host, &row.from, &row.to].iter().any(|s| query.matches(s))
     }
 }
 
@@ -70,9 +81,9 @@ pub(super) fn arrange(
     all: &[(TransferGroup, u64, TransferRow)],
     sort: Option<(SortState, SortKey)>,
     lang: &str,
-    keep: impl Fn(TransferGroup, &TransferRow) -> bool,
+    keep: impl Fn(&TransferRow) -> bool,
 ) -> TransferView {
-    let mut shown: Vec<u32> = (0..all.len() as u32).filter(|&i| keep(all[i as usize].0, &all[i as usize].2)).collect();
+    let mut shown: Vec<u32> = (0..all.len() as u32).filter(|&i| keep(&all[i as usize].2)).collect();
     if let Some((sort, key)) = &sort {
         shown.sort_by(|&a, &b| {
             let ((group, _, a), (other, _, b)) = (&all[a as usize], &all[b as usize]);

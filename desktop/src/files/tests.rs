@@ -9,6 +9,7 @@ use gpui_kit::{
 };
 use rokan_app::app::AppPage;
 use rokan_app::backend::mock::MockTransferStep;
+use rokan_app::layout::{Dock, LayoutEdit};
 
 fn fixture(cx: &mut TestAppContext) -> (Entity<Store>, &mut VisualTestContext) {
     let (store, shell, cx) = live(cx);
@@ -649,5 +650,65 @@ fn a_name_that_goes_with_its_folder_keeps_the_keys_from_the_shell(cx: &mut TestA
     draw(cx);
     cx.simulate_keystrokes("x");
     assert_eq!(term.typed(), typed + 1, "the count follows what the shell receives");
+    shutdown(&store, cx)
+}
+
+#[gpui_kit::test]
+fn a_narrow_dock_keeps_the_toolbar_inside(cx: &mut TestAppContext) {
+    let (store, cx) = fixture(cx);
+    let dock = cx.update(|w, cx| crate::sheet::root(w, cx).unwrap().read(cx).dock().cloned().unwrap());
+    for edit in [
+        LayoutEdit::Move {
+            panel: "files".into(),
+            dock: Dock::Leading,
+        },
+        LayoutEdit::Size {
+            dock: Dock::Leading,
+            size: Some(288),
+        },
+    ] {
+        dock.update(cx, |s, cx| s.edit(edit, cx));
+    }
+    wait_until(cx, |cx| {
+        let layout = store.read_with(cx, |s, _| s.core().settings().layout("terminal".into()));
+        layout.is_some_and(|l| l.leading.size == Some(288) && l.leading.active.as_deref() == Some("files"))
+    });
+    crate::shot::finish_frames(cx);
+    let switch = cx.update(|w, _| w.find(gpui_kit::SharedString::from(t("ui-files-follow"))).bounds());
+    let label = cx.debug_bounds("files-follow").unwrap();
+    assert!(label.size.width < px(60.), "the title gives way first: {label:?}");
+    let path = cx.update(|w, _| w.find("files-edit-path").bounds());
+    let more = cx.update(|w, _| w.find("files-more").bounds());
+    assert!(path.right() <= switch.left() && switch.right() < more.left(), "{path:?} {switch:?} {more:?}");
+    assert!(more.right() <= px(288.) && path.size.width >= px(24.), "{path:?} {more:?}");
+    shutdown(&store, cx)
+}
+
+#[gpui_kit::test]
+fn following_is_a_switch_that_asks_before_it_turns_on_for_a_silent_session(cx: &mut TestAppContext) {
+    let (store, cx) = fixture(cx);
+    let (files, core) = store.read_with(cx, |s, _| (s.features.files.clone(), s.core().clone()));
+    let session = files.read_with(cx, |f, _| f.browser.session.clone().unwrap());
+    let label = || gpui_kit::SharedString::from(t("ui-files-follow"));
+    let shown = |cx: &mut VisualTestContext| {
+        crate::shot::finish_frames(cx);
+        cx.update(|w, _| w.find(label()).checked())
+    };
+    futures::executor::block_on(core.files().set_follow(false)).unwrap();
+    cx.update(|w, cx| w.click(label(), cx));
+    crate::shot::finish_frames(cx);
+    cx.update(|w, _| assert!(w.try_find("dialog-confirm").is_some()));
+    cx.update(|w, cx| w.click("dialog-cancel", cx));
+    assert_eq!(shown(cx), Some(false));
+    assert!(files.read_with(cx, |f, _| !f.browser.snapshot.follow));
+
+    assert!(core.mock_feed(session, b"\x1b]7;file://host/root/app\x07".into()));
+    wait_until(cx, |_| core.sessions().state().sessions[0].cwd.is_some());
+    let switch = cx.update(|w, _| w.find(label()).bounds());
+    for (part, on) in [(switch, true), (cx.debug_bounds("files-follow").unwrap(), false)] {
+        cx.simulate_click(part.center(), gpui_kit::Modifiers::none());
+        wait_until(cx, |cx| files.read_with(cx, |f, _| f.browser.snapshot.follow == on));
+        assert_eq!(shown(cx), Some(on));
+    }
     shutdown(&store, cx)
 }

@@ -1,4 +1,5 @@
-// Overview activity and transfers dock content. The terminal sidebar also uses TransferProgress.
+// Overview activity and transfers dock content. The terminal sidebar also uses TransferProgress. The transfers button of
+// the top bar lists the same column: with open, a row and the footer open the page and each row carries its actions.
 import RokanCore
 import RokanKit
 import SwiftUI
@@ -87,6 +88,7 @@ struct OverviewBottom: View {
 }
 
 struct TransfersColumn: View {
+    var open: (@MainActor (String?) -> Void)?
     @Environment(TransfersStore.self) private var transfers
     @Environment(SettingsStore.self) private var settings
     @Environment(\.dockControls) private var dockControls
@@ -101,9 +103,9 @@ struct TransfersColumn: View {
         return parts.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
-    static func transfer(_ row: TransferRow, meta: String, detail: String) -> ListRow {
+    static func transfer(_ row: TransferRow, meta: String, detail: String, inset: CGFloat = 0) -> ListRow {
         ListRow(symbol: row.direction == .download ? .arrowLineDown : .arrowLineUp,
-                text: row.name, meta: meta, help: "\(row.name)\n\(detail)", visibility: .always)
+                text: row.name, meta: meta, help: "\(row.name)\n\(detail)", visibility: .always, trailingInset: inset)
     }
 
     static func end(_ row: TransferRow) -> String {
@@ -115,10 +117,13 @@ struct TransfersColumn: View {
         let theme = settings.theme
         let snapshot = transfers.snapshot
         let pages = transfers.pages(nil)
+        let name = open == nil ? "overview" : "popover"
         PanelShell(
             title: L("ui-nav-transfers"), meta: labelCount(id: "ui-host-transfer-count", n: snapshot.running), embedded: true
         ) {
-            IconButton(icon: .pause, labelID: "ui-transfers-pause-all", identifier: "overview-transfers-pause-all") {
+            IconButton(
+                icon: .pause, boxed: open != nil, labelID: "ui-transfers-pause-all", identifier: "\(name)-transfers-pause-all"
+            ) {
                 transfers.pauseAll()
             }
             .disabled(snapshot.pausable == 0)
@@ -127,12 +132,19 @@ struct TransfersColumn: View {
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(0..<Int(snapshot.total), id: \.self) { index in
-                        OverviewTransferRow(pages: pages, index: index, theme: theme)
+                        OverviewTransferRow(pages: pages, index: index, theme: theme, open: open)
                     }
                 }
                 .overlayScrollers()
             }
-            .overlay { if snapshot.total == 0 { EmptyPage("ui-transfers-empty", identifier: "overview-transfers-empty") } }
+            .overlay { if snapshot.total == 0 { EmptyPage("ui-transfers-empty", identifier: "\(name)-transfers-empty") } }
+            if let open {
+                Button { open(nil) } label: { Text(L("ui-about-view-all")).frame(maxWidth: .infinity) }
+                    .buttonStyle(RokanButtonStyle(kind: .text, size: .compact))
+                    .padding(theme.spacing(0))
+                    .overlay(alignment: .top) { theme.color(.hairline).frame(height: CGFloat(theme.metrics.separator)) }
+                    .accessibilityIdentifier("popover-transfers-view-all")
+            }
         }
     }
 }
@@ -141,25 +153,56 @@ private struct OverviewTransferRow: View {
     let pages: PagedRows<TransferRow>
     let index: Int
     let theme: Theme
+    let open: (@MainActor (String?) -> Void)?
+    @Environment(TransfersStore.self) private var transfers
+    @Environment(WindowState.self) private var window
+    @Environment(\.revealer) private var revealer
+    @Environment(\.pasteboard) private var pasteboard
 
     var body: some View {
         if let row = pages.row(at: index) {
-            let running = row.state == .running
-            let progress = [row.percent.map { "\($0)%" } ?? "", row.speed].filter { !$0.isEmpty }.joined(separator: " · ")
-            let meta = running && !progress.isEmpty ? progress : TransfersColumn.end(row)
-            let detail = TransfersColumn.line(row)
-            TransfersColumn.transfer(row, meta: meta, detail: detail)
-                .background {
-                    if row.finished == nil, let percent = row.percent {
-                        GeometryReader { geo in
-                            theme.color(.chartBlue).opacity(0.08)
-                                .frame(width: geo.size.width * CGFloat(percent) / 100)
+            if let open {
+                let actions = TransferActions(store: transfers, status: window.transfersStatus, revealer: revealer, pasteboard: pasteboard)
+                let shown = row.actions.filter { $0 != .copyRemotePath }
+                Button { open(row.id) } label: { line(row, inset: CGFloat(shown.count) * CGFloat(theme.metrics.h24)) }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("popover-transfer-\(row.id)")
+                    .overlay(alignment: .trailing) {
+                        HStack(spacing: 0) {
+                            ForEach(shown, id: \.self) { action in
+                                let (title, name, icon) = TransferActions.label(action)
+                                IconButton(
+                                    icon: icon, color: .textSecondary, boxed: true, labelID: "", label: title,
+                                    identifier: "popover-transfer-\(name)-\(row.id)"
+                                ) {
+                                    actions.perform(action, row: row.id)
+                                }
+                            }
                         }
+                        .padding(.trailing, theme.spacing(1))
+                    }
+                    .id(row.id)
+            } else {
+                line(row).accessibilityIdentifier("overview-transfer-\(row.id)")
+            }
+        }
+    }
+
+    @ViewBuilder private func line(_ row: TransferRow, inset: CGFloat = 0) -> some View {
+        let running = row.state == .running
+        let progress = [row.percent.map { "\($0)%" } ?? "", row.speed].filter { !$0.isEmpty }.joined(separator: " · ")
+        let meta = running && !progress.isEmpty ? progress : TransfersColumn.end(row)
+        let detail = TransfersColumn.line(row)
+        TransfersColumn.transfer(row, meta: meta, detail: detail, inset: inset)
+            .background {
+                if row.finished == nil, let percent = row.percent {
+                    GeometryReader { geo in
+                        theme.color(.chartBlue).opacity(0.08)
+                            .frame(width: geo.size.width * CGFloat(percent) / 100)
                     }
                 }
-                .accessibilityValue(running ? [meta, detail].joined(separator: ", ") : detail)
-                .accessibilityIdentifier("overview-transfer-\(row.id)")
-        }
+            }
+            .accessibilityValue(running ? [meta, detail].joined(separator: ", ") : detail)
     }
 }
 

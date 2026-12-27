@@ -225,9 +225,11 @@ import Testing
         try await s.fixture.waitUntil { !s.pins.snapshot.showNames }
         try s.host.press("settings-pin-hide-when-locked")
         try await s.fixture.waitUntil { s.pins.snapshot.hideWhenLocked }
+        try s.host.press("settings-pin-hide-default")
+        try await s.fixture.waitUntil { !s.pins.snapshot.hideDefault }
     }
 
-    @Test(arguments: ["add", "down", "up", "unpin", "rings", "cpu", "memory", "disk", "show-names", "hide-when-locked"])
+    @Test(arguments: ["add", "down", "up", "unpin", "rings", "cpu", "memory", "disk", "show-names", "hide-when-locked", "hide-default"])
     func eachWriteFailureShowsOnItsRow(action: String) async throws {
         let s = try await Scene()
         defer { s.close() }

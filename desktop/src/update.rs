@@ -939,7 +939,7 @@ mod tests {
     fn the_overflow_menu_closes_when_the_button_changes_its_entries(cx: &mut TestAppContext) {
         let (store, view, _, cx) = fixture(cx, Fake::default());
         cx.update(|w, _| w.activate_window());
-        cx.simulate_resize(gpui_kit::size(gpui_kit::px(1264.), gpui_kit::px(640.)));
+        cx.simulate_resize(gpui_kit::size(gpui_kit::px(1000.), gpui_kit::px(640.)));
         settle(cx);
         cx.update(|w, cx| w.click("nav-more", cx));
         settle(cx);

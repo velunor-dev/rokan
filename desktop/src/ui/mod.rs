@@ -155,7 +155,7 @@ mod tests {
 
     impl Render for Fixture {
         fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-            (self.render)(self, cx).flex().flex_col().items_start().tab_group()
+            (self.render)(self, cx).flex().flex_col().items_start().tab_group().child(presses())
         }
     }
 
@@ -164,7 +164,10 @@ mod tests {
         scale: u32,
         render: fn(&Fixture, &mut Context<Fixture>) -> Div,
     ) -> (Entity<Fixture>, &mut VisualTestContext) {
-        cx.update(base::init);
+        cx.update(|cx| {
+            base::init(cx);
+            track(cx)
+        });
         let core = quiet(MockScenario::Showcase);
         core.start(system());
         wait_until(cx, |_| core.state().boot == BootState::Ready);
@@ -473,14 +476,14 @@ mod tests {
                 let motion = self.0.read(cx).theme.motion;
                 DetailGroup::new("section", motion, w, cx)
                     .with_action(control("right", "Right", &self.0.read(cx).theme).size(px(24.)))
-                    .render("Logs".into(), None, None, div(), &self.0.read(cx).theme)
+                    .render("Logs".into(), None, div(), &self.0.read(cx).theme)
                     .w(px(300.))
             }
         }
         let (fixture, cx) = fixture(cx, 100, |_, cx| div().child(Header(cx.entity())));
         cx.update(|w, cx| {
             let action = w.find("right").bounds();
-            let ink = fixture.read(cx).theme.color(Hairline);
+            let ink = fixture.read(cx).theme.host_detail_separator;
             let width = px(300.).scale(w.scale_factor());
             assert!(w.painted_scene().quads.iter().any(|q| {
                 q.bounds.size.width == width

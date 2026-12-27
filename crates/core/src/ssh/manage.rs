@@ -6,6 +6,7 @@
 
 use super::agent::Link;
 use super::collect::{DEADLINE, on_runtime};
+use super::windows::{login_shell, powershell, ps_input};
 use super::{ConnectionManager, Line, ManagerError};
 use rokan_collect::manage::{LoginMethod, ManageRequest, SshLink};
 use std::sync::Arc;
@@ -84,7 +85,16 @@ impl ConnectionManager {
     pub async fn ssh_link(self: &Arc<Self>, line: Line) -> Option<SshLink> {
         let manager = self.clone();
         let (output, status) = on_runtime(&self.runtime, async move {
-            let read = manager.agent_exec(line, r#"printf '%s\n' "$SSH_CONNECTION""#, Default::default(), false, DEADLINE);
+            let read = async {
+                let entry = manager.held(line).await?;
+                let (command, input) = if entry.transport.windows() {
+                    let shell = login_shell(&entry).await.map_err(ManagerError::Channel)?;
+                    (powershell(shell), ps_input("$env:SSH_CONNECTION"))
+                } else {
+                    (r#"printf '%s\n' "$SSH_CONNECTION""#.to_owned(), Default::default())
+                };
+                manager.agent_exec(line, &command, input, false, DEADLINE).await
+            };
             timeout(DEADLINE, read).await.map_err(|_| super::agent::AgentError::Paused)?
         })
         .await

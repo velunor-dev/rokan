@@ -77,6 +77,13 @@ mod view;
 #[cfg(test)]
 mod wireguard_tests;
 
+pub(crate) fn ready(monitor: &Monitor, id: Uuid) -> Result<Line, Reason> {
+    if monitor.windows(id) {
+        return Err(Reason::Unsupported);
+    }
+    crate::route::ready(monitor, id)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum TunnelTarget {
