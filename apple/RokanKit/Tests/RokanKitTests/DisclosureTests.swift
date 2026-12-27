@@ -12,7 +12,7 @@ import Testing
         ["first", "second"].map { name in
             QuickGroup(name: name, title: name, items: (0..<count).map {
                 QuickCommand(id: "\(name)-\($0)", name: "\(name) \($0)", command: "true", group: name, click: .fill, modified: 0)
-            })
+            }, plugin: false)
         }
     }
 

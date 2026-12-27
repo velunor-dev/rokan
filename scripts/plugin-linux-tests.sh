@@ -35,5 +35,5 @@ docker run --rm --init --pull=never --network none --platform linux/arm64 -e ROK
     lib=$1 api=$2
     shift 2
     "$api" "$@"
-    "$lib" plugins:: plugin_packages plugin_tasks plugin_calls plugin_faults job::
+    "$lib" plugins:: plugin_packages plugin_source plugin_tasks plugin_calls plugin_faults job::
 ' sh "$lib" "$api" "$@"

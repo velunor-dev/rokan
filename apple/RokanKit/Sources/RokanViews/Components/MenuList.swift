@@ -326,14 +326,7 @@ struct MenuList: NSViewRepresentable {
             let gap = theme.spacing(1)
             let side = CGFloat(theme.metrics.icon)
             let left = gap + CGFloat(entry.indent) * theme.spacing(2)
-            if let image = entry.image, let context = NSGraphicsContext.current?.cgContext {
-                let rect = CGRect(x: left, y: bounds.midY - side / 2, width: side, height: side)
-                context.beginTransparencyLayer(auxiliaryInfo: nil)
-                image.draw(in: rect)
-                color.setFill()
-                rect.fill(using: .sourceAtop)
-                context.endTransparencyLayer()
-            } else if let icon = entry.glyph {
+            if let icon = entry.glyph {
                 NSImage.icon(icon, size: side, color: color).draw(in: CGRect(x: left, y: bounds.midY - side / 2, width: side, height: side))
             }
             let key = MenuList.key(entry) as NSString

@@ -1,7 +1,8 @@
 //! Install, update and uninstall share one job (`Plugins.job`), resumed by `retry`
-//! from the failed step. Steps: install `Prepare` → `Packages` → `Install` → `Services`; update `Prepare` →
-//! `Packages` → `Update` → `Switch`; uninstall `StopServices` (if asked) → `Uninstall` → `RemovePackages` (if asked)
-//! → `Remove`. A forced uninstall is the `Remove` step alone, and of a damaged registration a removal that reads and
+//! from the failed step. Steps: install `Prepare` → `Repository` → `Packages` → `Install` → `Services`; update
+//! `Prepare` → `Repository` → `Packages` → `Update` → `Switch`; `Repository` only for software from an official source
+//! (`source.rs`); uninstall `StopServices` (if asked) → `Uninstall` → `RemovePackages` (if asked)
+//! → `Remove`, which also takes away the source once its software is gone. A forced uninstall is the `Remove` step alone, and of a damaged registration a removal that reads and
 //! saves no state and runs no script or package step. Each step sends its `Step` mark, saves its state, then runs; its
 //! output is kept after it ends; a failure saves the «…failed» state at that step and ends the task. Every step writes
 //! an audit line, also one that could not begin; a script step of a release without `server.js` runs nothing and writes
@@ -18,12 +19,12 @@
 //! request keeps the flock and the plugin until then and hands them over after the publication.
 //! `Done` says what is stored (`store::on_disk`), not what should be: when a failure cannot be saved, it says so and
 //! the state can still be «…ing», which the next request for that plugin treats as interrupted (`store::take`).
-//! Only services fixed in a manifest are touched (`unit` entries for this host's package manager); names from a `from`
+//! Only services fixed in a manifest are touched (`Manifest::units`, by package manager and `source_version`); names from a `from`
 //! query never reach systemctl here. Uninstall stops those of the current release, or of the target when nothing is
 //! installed yet; a service that only a failed update brought is left alone.
 //! Cancel, and agent stop, end a running script with `cancelled` within the engine runner's poll; no further step,
 //! systemctl command or commit begins, and the one that runs is waited for (agent stop ends systemctl itself, not the
-//! job systemd runs). Cancel is refused while a package step, `Switch` or `Remove` runs and from the moment before
+//! job systemd runs). Cancel is refused while a package step, `Repository`, `Switch` or `Remove` runs and from the moment before
 //! `Installed`, the end of a long action or a failure is recorded; that and the acceptance are decided under one lock
 //! (`job.rs`), so a package manager never sees a cancel and an accepted cancel never ends in success. Agent stop waits
 //! for a package step, which runs with its own `stopping` flag so that its queries still work and what it installed is
@@ -57,12 +58,12 @@ use rokan_collect::plugins::{
 };
 use rokan_collect::sites::InstallFailure;
 use rokan_plugin_core::call::{self, Function, Kind};
-use rokan_plugin_core::manifest::{self, Manifest};
+use rokan_plugin_core::manifest;
 use serde::Serialize;
 use serde_json::Value;
 
 use super::store::{self, Change, Release, Stored, StoredRelease};
-use super::{Held, audit, packages as plugin_packages, run};
+use super::{Held, audit, packages as plugin_packages, run, source as official};
 use crate::access::Caller;
 use crate::exec::{self, Program};
 use crate::manage::job::{self, Claim, Output, View};
@@ -105,12 +106,20 @@ fn hold(m: &Manager, id: &str) -> Result<Held, ManageError> {
     m.plugins.hold(id)
 }
 
-pub(crate) fn install(op: &mut Operation<'_>, path: &str, sha256: &str, source: PluginSource, scripts_ok: bool, expected_sha256: Option<&str>) -> Reply {
+pub(crate) fn install(
+    op: &mut Operation<'_>,
+    path: &str,
+    sha256: &str,
+    source: PluginSource,
+    scripts_ok: bool,
+    expected_sha256: Option<&str>,
+    source_version: Option<&str>,
+) -> Reply {
     let m = op.manager;
     let (slot, reservation) = reserve(m)?;
     let package = store::receive(m, op.caller, path, sha256)?;
     let held = m.plugins.hold(&package.manifest.id)?;
-    let admitted = store::register(m, package, sha256, source, scripts_ok, expected_sha256)?;
+    let admitted = store::register(m, package, sha256, source, scripts_ok, expected_sha256, source_version)?;
     let event = if admitted.update { "update" } else { "install" };
     start(m, op.caller, slot, (reservation, held), admitted.stored, admitted.change, event)
 }
@@ -183,8 +192,8 @@ pub(crate) fn view(op: &mut Operation<'_>) -> Reply {
 
 pub(crate) fn steps(state: PluginState) -> &'static [PluginStep] {
     match state {
-        PluginState::Installing | PluginState::InstallFailed => &[Prepare, Packages, Install, Services],
-        PluginState::Updating | PluginState::UpdateFailed => &[Prepare, Packages, Update, Switch],
+        PluginState::Installing | PluginState::InstallFailed => &[Prepare, Repository, Packages, Install, Services],
+        PluginState::Updating | PluginState::UpdateFailed => &[Prepare, Repository, Packages, Update, Switch],
         PluginState::Uninstalling | PluginState::UninstallFailed => &[StopServices, PluginStep::Uninstall, RemovePackages, Remove],
         PluginState::Installed | PluginState::Damaged => &[],
     }
@@ -208,6 +217,7 @@ fn subject(s: &Stored) -> Option<&StoredRelease> {
 fn script(step: PluginStep) -> &'static str {
     match step {
         Prepare => "prepare",
+        Repository => "repository",
         Install => "install",
         Update => "update",
         PluginStep::Uninstall => "uninstall",
@@ -248,7 +258,7 @@ fn cancelled() -> PluginCause {
 }
 
 fn begin(task: &Task, step: PluginStep) -> Result<(), PluginCause> {
-    let open = !matches!(step, Packages | RemovePackages | Switch | Remove);
+    let open = !matches!(step, Repository | Packages | RemovePackages | Switch | Remove);
     task.enter(PluginChunk::Step { step }, open).then_some(()).ok_or_else(cancelled)
 }
 
@@ -277,8 +287,12 @@ fn start(m: &Manager, caller: &Caller, slot: Slot<'_>, reserved: (Reservation, H
         };
         let (worker, caller, admitted) = (m.clone(), caller.clone(), s.clone());
         let save = || store::save(p, &admitted);
+        let replaced = change.replaced(&s);
         slot.start(&m.limits, info, chunk, save, move |task| {
             let _reserved = over.recv();
+            if let Some(replaced) = replaced {
+                official::replace(&worker, &s, &replaced, &mut log(&task.output));
+            }
             work(&worker, &caller, s, &release, event, task)
         })
     })();
@@ -295,7 +309,7 @@ fn work(m: &Manager, caller: &Caller, mut s: Stored, release: &StoredRelease, ev
     store::settle(p, &s);
     let from = all.iter().position(|step| Some(*step) == s.step).unwrap_or(0);
     for &step in &all[from..] {
-        if step == RemovePackages && !s.uninstall.is_some_and(|options| options.remove_packages) {
+        if step == RemovePackages && !s.uninstall.is_some_and(|options| options.remove_packages) || step == Repository && release.source_version.is_none() {
             continue;
         }
         s.step = Some(step);
@@ -366,7 +380,7 @@ fn fail(p: &super::Plugins, mut s: Stored, step: PluginStep, cause: PluginCause,
 }
 
 fn switch(p: &super::Plugins, s: &mut Stored, task: &Task) -> Result<(), PluginCause> {
-    manifest_of(p, &s.id, s.target.as_ref())?;
+    release_of(p, &s.id, s.target.as_ref())?;
     let mut next = s.clone();
     next.current = next.target.take();
     next.state = PluginState::Installed;
@@ -394,28 +408,36 @@ fn run_step(m: &Manager, s: &mut Stored, step: PluginStep, task: &Task) -> Resul
         Install => lifecycle(target.as_ref(), Function::Install, None),
         Update => lifecycle(target.as_ref(), Function::Update, s.current.as_ref().map(|r| r.version.as_str())),
         PluginStep::Uninstall => lifecycle(subject(s), Function::Uninstall, None),
+        Repository => changed(official::add(&steady(m), s, &mut |s| store::save(p, s), output)),
         Packages => {
-            let manifest = manifest_of(p, &s.id, target.as_ref())?;
+            let release = release_of(p, &s.id, target.as_ref())?;
             let installer = packages::installer(&m.limits).ok_or_else(|| system("this host has no supported package manager"))?;
-            let names = run::package_manager(m)
-                .and_then(|name| manifest.packages.get(name))
-                .cloned()
-                .unwrap_or_default();
-            changed(plugin_packages::install(&steady(m), installer, &names, s, &mut |s| store::save(p, s), output))
+            let version = release.source_version.as_deref();
+            let take = version.map_or(Vec::new(), |version| official::take(m, &release.manifest, version));
+            let names = release.manifest.install_packages(run::package_manager(m).unwrap_or_default(), version);
+            changed(plugin_packages::install(
+                &steady(m),
+                installer,
+                &names,
+                version.map(|version| (version, take.as_slice())),
+                s,
+                &mut |s| store::save(p, s),
+                output,
+            ))
         }
         RemovePackages => {
             let installer = packages::installer(&m.limits).ok_or_else(|| system("this host has no supported package manager"))?;
             changed(plugin_packages::remove(&steady(m), installer, s, output))
         }
         Services => {
-            for unit in units(m, &manifest_of(p, &s.id, target.as_ref())?) {
+            for unit in units(m, &release_of(p, &s.id, target.as_ref())?) {
                 systemctl(m, &["enable", "--now", &unit], &unit, output)?;
                 output.append(format!("Enabled and started {unit}.\n").as_bytes());
             }
             switch(p, s, task)
         }
         StopServices => {
-            for unit in units(m, &manifest_of(p, &s.id, subject(s))?) {
+            for unit in units(m, &release_of(p, &s.id, subject(s))?) {
                 let shown = systemctl(m, &["show", "-p", "LoadState", "--value", &unit], &unit, output)?;
                 if shown.trim_ascii() == b"not-found" {
                     output.append(format!("{unit} is not installed; skipped.\n").as_bytes());
@@ -427,7 +449,12 @@ fn run_step(m: &Manager, s: &mut Stored, step: PluginStep, task: &Task) -> Resul
             Ok(())
         }
         Switch => switch(p, s, task),
-        Remove => store::unregister(p, &s.id, s.uninstall.is_some_and(|options| options.remove_data)).map_err(system),
+        Remove => {
+            if let Some(r) = subject(s) {
+                official::remove(&steady(m), &s.id, r, output).map_err(system)?;
+            }
+            store::unregister(p, &s.id, s.uninstall.is_some_and(|options| options.remove_data)).map_err(system)
+        }
         Action => Err(system("not a step of this task")),
     }
 }
@@ -446,20 +473,14 @@ fn steady(m: &Manager) -> Manager {
     m
 }
 
-fn manifest_of(p: &super::Plugins, id: &str, r: Option<&StoredRelease>) -> Result<Manifest, PluginCause> {
+fn release_of(p: &super::Plugins, id: &str, r: Option<&StoredRelease>) -> Result<Release, PluginCause> {
     let r = r.ok_or_else(|| system("the state names no release for this step"))?;
-    store::release(p, id, r).map(|release| release.manifest).map_err(system)
+    store::release(p, id, r).map_err(system)
 }
 
-fn units(m: &Manager, manifest: &Manifest) -> Vec<String> {
+fn units(m: &Manager, release: &Release) -> Vec<String> {
     let manager = run::package_manager(m).unwrap_or_default();
-    let mut units: Vec<String> = Vec::new();
-    for unit in manifest.services.iter().filter_map(|s| s.unit.as_ref()?.get(manager)) {
-        if manifest::unit(unit) && !units.iter().any(|u| u == unit) {
-            units.push(unit.into());
-        }
-    }
-    units
+    release.manifest.units(manager, release.source_version.as_deref())
 }
 
 fn systemctl(m: &Manager, args: &[&str], unit: &str, output: &Output) -> Result<Vec<u8>, PluginCause> {
@@ -521,7 +542,7 @@ fn invoke(
         });
     }
     let data = store::data_dir(&m.plugins, &release.manifest.id).map_err(system)?;
-    let ctx = run::host_ctx(m, &release.manifest, &release.dir, &data, old);
+    let ctx = run::host_ctx(m, &release.manifest, &release.dir, &data, old, release.source_version.as_deref());
     let mut secrets = Vec::new();
     if let (Function::Action(name), Some(args)) = (function, &args)
         && let Some(action) = release.manifest.action(name)

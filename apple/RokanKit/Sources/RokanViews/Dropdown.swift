@@ -11,6 +11,8 @@
 // cut at the room beside its button, so content that can be higher reads popoverRoom and scrolls. What is higher than the
 // room in a sheet opens in a window of its own (DropdownWindow).
 //
+// Choices of one group stand together below its name, a line above it; the name is no choice.
+//
 // A code stands in its own monospaced column before the title. With detailed, the field shows it and the detail as well.
 //
 // An arrow key scrolls to the row after the highlighted one in its direction, which keeps the highlighted row clear of the
@@ -29,6 +31,14 @@ struct DropdownRequest {
     var menu: ActionMenu?
     var point: CGPoint?
     var popover: (@MainActor () -> AnyView)?
+}
+
+extension [Choice<String>] {
+    func heading(before index: Int) -> String? {
+        self[index].group == (index > 0 ? self[index - 1].group : nil) ? nil : self[index].group
+    }
+
+    var lines: Int { count + indices.count { heading(before: $0) != nil } }
 }
 
 struct DropdownPanel {
@@ -324,7 +334,7 @@ struct DropdownLayer: View {
                 + (choice.code == nil ? 0 : CGFloat(theme.metrics.h48) + theme.spacing(2))
                 + (choice.detail.map { ($0 as NSString).size(withAttributes: [.font: small]).width + theme.spacing(3) } ?? 0)
         }.max() ?? 0
-        let content = CGFloat(request.choices.count) * rowHeight + 2 * inset
+        let content = CGFloat(request.choices.lines) * rowHeight + 2 * inset
         let fitted = (widest + CGFloat(theme.metrics.icon) + 3 * theme.spacing(2) + 2 * inset).rounded(.up)
         let frame = Dropdown.listFrame(
             button: button,
@@ -379,7 +389,8 @@ struct DropdownLayer: View {
             ScrollView {
                 VStack(spacing: 0) {
                     Color.clear.frame(height: inset).id(ListEnd.top)
-                    ForEach(request.choices, id: \.value) { choice in
+                    ForEach(request.choices.indexed, id: \.element.value) { index, choice in
+                        if let heading = request.choices.heading(before: index) { self.heading(heading, first: index == 0) }
                         row(choice)
                             .overlay(alignment: .top) {
                                 if choice.value == firstAction, choice.value != request.choices.first?.value {
@@ -403,6 +414,16 @@ struct DropdownLayer: View {
         }
         .frame(width: frame.width, height: frame.height)
         .modifier(DropdownSurface())
+    }
+
+    private func heading(_ title: String, first: Bool) -> some View {
+        let theme = settings.theme
+        return Text(title).groupLabel(theme).lineLimit(1)
+            .rokanTooltip(title, when: .truncated)
+            .padding(.horizontal, theme.spacing(2))
+            .frame(maxWidth: .infinity, minHeight: CGFloat(theme.metrics.h28), maxHeight: CGFloat(theme.metrics.h28), alignment: .leading)
+            .overlay(alignment: .top) { if !first { Divider() } }
+            .accessibilityAddTraits(.isHeader)
     }
 
     private func reveal(_ value: String, from old: String?, _ proxy: ScrollViewProxy) {

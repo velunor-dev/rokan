@@ -289,7 +289,7 @@ private struct Pages: View {
         let root = Pages(page: page)
             .environment(fixture.model).environment(fixture.model.settings).environment(window).environment(stores.sessions)
             .environment(stores.hosts).environment(stores.editor).environment(stores.keys).environment(stores.forwards)
-            .environment(monitor.store).environment(processes.store).environment(stores.containers).environment(stores.costs)
+            .environment(monitor.store).environment(processes.store).environment(stores.containers).environment(stores.costs).environment(stores.plugins)
             .environment(\.confirmer, AnsweringConfirmer(true)).environment(\.pasteboard, RecordingPasteboard())
         let hosting = NSHostingView(rootView: root)
         hosting.sizingOptions = []

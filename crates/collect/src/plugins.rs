@@ -3,6 +3,13 @@
 //! are reported as they are stored. Only `Damaged` is never stored: the agent cannot read or check that plugin's state
 //! or one of its releases, and says so in the list, in a refusal and in `Done`. `PluginArgs` are an action's form
 //! values, which may hold passwords: `Debug` shows their keys only.
+//! A plugin can take its software from an official source instead of the system's packages: `source_version` is the
+//! version chosen from it, `None` the system's own. `manage.plugin_check` answers for every choice a manifest has (`keys`
+//! has the text of the key files its sources name, by their path in the package, to tell who signed what is here), and
+//! an install that names another one than the host allows is `Refused` with the same words. An install leaves
+//! `source_version` out when it is `None`, for agents that do not know it. A plugin that is on the host keeps its choice:
+//! an update or a reinstallation sends none.
+//! Only tasks of a release with a `source_version` have the step `Repository`, which adds that source.
 //! `run` names one run of the long task: the replies that start one carry it, as do `Started` and `Done`, and a cancel
 //! names the run it is meant for (`NotFound` when that is not the one running).
 //! shortcut: `PluginArgs` values are not zeroized in memory; move them into a zeroizing type if anything keeps action
@@ -52,6 +59,7 @@ pub enum PluginState {
 #[serde(rename_all = "snake_case")]
 pub enum PluginStep {
     Prepare,
+    Repository,
     Packages,
     Install,
     Services,
@@ -90,7 +98,8 @@ pub struct PluginFailure {
 }
 
 /// Why a step failed. `Script`: a script step, an action, or any step that a cancel or an agent stop kept from beginning
-/// or ending (`cancelled`). `Package`: a package step, never with `untrusted_key`, which only the nginx repository has.
+/// or ending (`cancelled`). `Package`: a package step or `Repository`, never with `untrusted_key`, which only the nginx
+/// repository has.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "cause", rename_all = "snake_case")]
 pub enum PluginCause {
@@ -111,6 +120,34 @@ pub struct PluginRelease {
     /// The script files (`server.js`, and `ui.js` when the package has one) and their SHA-256.
     pub files: BTreeMap<String, String>,
     pub scripts_ok: bool,
+    pub source_version: Option<String>,
+}
+
+/// The reply of `manage.plugin_check`: the system's own packages first, then every version the manifest names, newest
+/// first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginOptions {
+    pub options: Vec<PluginOption>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginOption {
+    pub source_version: Option<String>,
+    pub refusal: Option<PluginRefusal>,
+}
+
+/// Why a choice cannot be installed on this host. `Release`: the source has nothing for this system or not this version.
+/// `Installed`: this package is on the host already and is not what the choice would install. `Repository`: this file,
+/// which the plugin did not write, names the same source. `Kept`: an earlier installation left this file, and it belongs
+/// to another choice.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "refusal", rename_all = "snake_case")]
+pub enum PluginRefusal {
+    Unsupported { reason: PluginUnsupported },
+    Release,
+    Installed { name: String, version: String },
+    Repository { path: String },
+    Kept { path: String },
 }
 
 /// What an uninstall was asked to do besides removing the plugin.
@@ -199,6 +236,7 @@ pub enum PluginFault {
     Official,
     ScriptsNotConfirmed,
     State { state: Option<PluginState> },
+    Refused { refusal: PluginRefusal },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -233,6 +271,27 @@ mod tests {
                     source: PluginSource::File,
                     scripts_ok: true,
                     expected_sha256: Some("cd34".into()),
+                    source_version: None,
+                },
+            ),
+            (
+                "manage.plugin_install",
+                r#"{"path":"/a","sha256":"ab12","source":"official","scripts_ok":true,"expected_sha256":null,"source_version":"8.10"}"#,
+                PluginInstall {
+                    path: "/a".into(),
+                    sha256: "ab12".into(),
+                    source: PluginSource::Official,
+                    scripts_ok: true,
+                    expected_sha256: None,
+                    source_version: Some("8.10".into()),
+                },
+            ),
+            (
+                "manage.plugin_check",
+                r#"{"manifest":"{}","keys":{"a.asc":"key"}}"#,
+                PluginCheck {
+                    manifest: "{}".into(),
+                    keys: [("a.asc".into(), "key".into())].into(),
                 },
             ),
             ("manage.plugin_retry", r#"{"id":"redis"}"#, PluginRetry { id: "redis".into() }),
@@ -384,6 +443,7 @@ mod tests {
             manifest: r#"{"id":"redis"}"#.into(),
             files: BTreeMap::from([("server.js".into(), "bb".into())]),
             scripts_ok: true,
+            source_version: (version == "1.1.0").then(|| "8.10".into()),
         };
         sample(
             InstalledPlugin {
@@ -405,8 +465,8 @@ mod tests {
             },
             concat!(
                 r#"{"id":"redis","#,
-                r#""current":{"version":"1.0.0","source":"official","sha256":"aa","manifest":"{\"id\":\"redis\"}","files":{"server.js":"bb"},"scripts_ok":true},"#,
-                r#""target":{"version":"1.1.0","source":"official","sha256":"aa","manifest":"{\"id\":\"redis\"}","files":{"server.js":"bb"},"scripts_ok":true},"#,
+                r#""current":{"version":"1.0.0","source":"official","sha256":"aa","manifest":"{\"id\":\"redis\"}","files":{"server.js":"bb"},"scripts_ok":true,"source_version":null},"#,
+                r#""target":{"version":"1.1.0","source":"official","sha256":"aa","manifest":"{\"id\":\"redis\"}","files":{"server.js":"bb"},"scripts_ok":true,"source_version":"8.10"},"#,
                 r#""state":"update_failed","step":"packages","failure":{"step":"packages","cause":{"cause":"package","failure":"locked"}},"#,
                 r#""adopted":false,"added":["redis-server"],"uninstall":null,"output":"E: Could not get lock"}"#
             ),
@@ -427,8 +487,44 @@ mod tests {
             r#"{"id":"redis","current":null,"target":null,"state":"damaged","step":null,"failure":null,"adopted":false,"added":[],"uninstall":null,"output":"state.json: unknown format"}"#,
         );
         sample(
-            PluginUnsupported::AgentVersion { needs: "0.2.0".into() },
-            r#"{"agent_version":{"needs":"0.2.0"}}"#,
+            PluginUnsupported::AgentVersion { needs: "0.1.1".into() },
+            r#"{"agent_version":{"needs":"0.1.1"}}"#,
+        );
+        let unsupported = PluginRefusal::Unsupported {
+            reason: PluginUnsupported::Systemd,
+        };
+        let installed = PluginRefusal::Installed {
+            name: "redis-server".into(),
+            version: "7.0.15".into(),
+        };
+        let path = "/etc/apt/sources.list.d/redis.list";
+        let refusals = [
+            None,
+            Some(unsupported),
+            Some(PluginRefusal::Release),
+            Some(installed),
+            Some(PluginRefusal::Repository { path: path.into() }),
+            Some(PluginRefusal::Kept { path: path.into() }),
+        ];
+        sample(
+            PluginOptions {
+                options: refusals
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, refusal)| PluginOption {
+                        source_version: (i > 0).then(|| format!("8.{i}")),
+                        refusal,
+                    })
+                    .collect(),
+            },
+            concat!(
+                r#"{"options":[{"source_version":null,"refusal":null},"#,
+                r#"{"source_version":"8.1","refusal":{"refusal":"unsupported","reason":"systemd"}},"#,
+                r#"{"source_version":"8.2","refusal":{"refusal":"release"}},"#,
+                r#"{"source_version":"8.3","refusal":{"refusal":"installed","name":"redis-server","version":"7.0.15"}},"#,
+                r#"{"source_version":"8.4","refusal":{"refusal":"repository","path":"/etc/apt/sources.list.d/redis.list"}},"#,
+                r#"{"source_version":"8.5","refusal":{"refusal":"kept","path":"/etc/apt/sources.list.d/redis.list"}}]}"#
+            ),
         );
         sample(
             PluginRows {
@@ -449,6 +545,13 @@ mod tests {
             },
             r#"{"stop_services":true,"remove_packages":false,"remove_data":true}"#,
         );
+    }
+
+    #[test]
+    fn a_release_from_an_agent_that_knows_no_sources_has_none() {
+        let release: PluginRelease =
+            serde_json::from_str(r#"{"version":"1.0.0","source":"file","sha256":"aa","manifest":"{}","files":{},"scripts_ok":false}"#).unwrap();
+        assert_eq!(release.source_version, None);
     }
 
     #[test]
@@ -483,6 +586,7 @@ mod tests {
             manifest: manifest.clone(),
             files: BTreeMap::from([("server.js".into(), "b".repeat(64)), ("ui.js".into(), "c".repeat(64))]),
             scripts_ok: true,
+            source_version: None,
         };
         let mut list: Vec<InstalledPlugin> = (0..20)
             .map(|i| InstalledPlugin {
@@ -546,7 +650,7 @@ mod tests {
                 message: "the uploaded file does not match its SHA-256".into(),
             },
             PluginFault::Unsupported {
-                reason: PluginUnsupported::AgentVersion { needs: "0.2.0".into() },
+                reason: PluginUnsupported::AgentVersion { needs: "0.1.1".into() },
             },
             PluginFault::Unsupported {
                 reason: PluginUnsupported::Systemd,
@@ -556,6 +660,9 @@ mod tests {
             PluginFault::ScriptsNotConfirmed,
             PluginFault::State {
                 state: Some(PluginState::InstallFailed),
+            },
+            PluginFault::Refused {
+                refusal: PluginRefusal::Kept { path: "/a".into() },
             },
         ] {
             let error = ManageReply::<()>::Error(ManageError::Plugin { fault });

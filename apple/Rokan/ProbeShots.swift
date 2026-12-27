@@ -134,7 +134,6 @@ enum ShotPage: String, CaseIterable {
     case manageSiteStatsEmpty = "manage-site-stats-empty"
     case managePlugins = "manage-plugins"
     case managePluginsEmpty = "manage-plugins-empty"
-    case managePluginsTabs = "manage-plugins-tabs"
     case managePluginsPage = "manage-plugins-page"
     case managePluginsRedis = "manage-plugins-redis"
     case managePluginsStopped = "manage-plugins-stopped"
@@ -143,11 +142,6 @@ enum ShotPage: String, CaseIterable {
     case managePluginsAccess = "manage-plugins-access"
     case managePluginsFieldError = "manage-plugins-field-error"
     case managePluginsRefusedForm = "manage-plugins-refused-form"
-    case managePluginsConfirm = "manage-plugins-confirm"
-    case managePluginsFile = "manage-plugins-file"
-    case managePluginsReader = "manage-plugins-reader"
-    case managePluginsUpdate = "manage-plugins-update"
-    case managePluginsRefused = "manage-plugins-refused"
     case managePluginsRunning = "manage-plugins-running"
     case managePluginsScript = "manage-plugins-script"
     case managePluginsDone = "manage-plugins-done"
@@ -158,11 +152,8 @@ enum ShotPage: String, CaseIterable {
     case managePluginsUninstall = "manage-plugins-uninstall"
     case managePluginsUninstallData = "manage-plugins-uninstall-data"
     case managePluginsForce = "manage-plugins-force"
-    case managePluginsNarrow = "manage-plugins-narrow"
     case managePluginsNarrowPage = "manage-plugins-narrow-page"
     case managePluginsNarrowForm = "manage-plugins-narrow-form"
-    case managePluginsNarrowConfirm = "manage-plugins-narrow-confirm"
-    case managePluginsNarrowReader = "manage-plugins-narrow-reader"
     case managePluginsNarrowTask = "manage-plugins-narrow-task"
     case manageSites = "manage-sites"
     case manageSitesManual = "manage-sites-manual"
@@ -339,6 +330,24 @@ enum ShotPage: String, CaseIterable {
     case tunnelStatesWireGuardDiffers = "tunnel-states-wireguard-differs"
     case tunnelStatesWireGuardDown = "tunnel-states-wireguard-down"
     case tunnelStatesWireGuardForwardless = "tunnel-states-wireguard-forwardless"
+    case plugins
+    case pluginsLocal = "plugins-local"
+    case pluginsCatppuccin = "plugins-catppuccin"
+    case pluginsInstall = "plugins-install"
+    case pluginsFile = "plugins-file"
+    case pluginsReader = "plugins-reader"
+    case pluginsRefused = "plugins-refused"
+    case pluginsRunning = "plugins-running"
+    case pluginsUpdate = "plugins-update"
+    case pluginsRefusals = "plugins-refusals"
+    case pluginsSystems = "plugins-systems"
+    case pluginsFailures = "plugins-failures"
+    case pluginsRemove = "plugins-remove"
+    case pluginsNarrow = "plugins-narrow"
+    case pluginsNarrowInstall = "plugins-narrow-install"
+    case pluginsNarrowReader = "plugins-narrow-reader"
+    case pluginsThemes = "plugins-themes"
+    case pluginsCommands = "plugins-commands"
     case topology
     case topologyFaults = "topology-faults"
     case topologyEmpty = "topology-empty"
@@ -417,15 +426,9 @@ enum ShotPage: String, CaseIterable {
              .latencyMutual, .latencyMutualSkipped, .latencyMutualMenu, .latencyWidget, .latencyWidgetTarget,
              .latencyWidgetMenu: "overview"
         case _ where rawValue.hasPrefix("tunnel-") || rawValue.hasPrefix("topology") || rawValue.contains("costs")
-            || rawValue.hasPrefix("windows-") || rawValue.hasPrefix("desktops"): "overview"
-        case .managePlugins, .managePluginsEmpty, .managePluginsTabs, .managePluginsPage,
-             .managePluginsRedis, .managePluginsStopped, .managePluginsDelete, .managePluginsMemory,
-             .managePluginsAccess, .managePluginsFieldError, .managePluginsRefusedForm, .managePluginsConfirm,
-             .managePluginsFile, .managePluginsReader, .managePluginsUpdate, .managePluginsRefused,
-             .managePluginsRunning, .managePluginsScript, .managePluginsDone, .managePluginsInstallFailed,
-             .managePluginsUpdateFailed, .managePluginsUninstallFailed, .managePluginsDamaged, .managePluginsUninstall,
-             .managePluginsUninstallData, .managePluginsForce, .managePluginsNarrow, .managePluginsNarrowPage,
-             .managePluginsNarrowForm, .managePluginsNarrowConfirm, .managePluginsNarrowReader, .managePluginsNarrowTask: "management"
+            || rawValue.hasPrefix("windows-") || rawValue.hasPrefix("desktops") || rawValue.hasPrefix("plugins"): "overview"
+        case .managePlugins, .managePluginsEmpty: "overview"
+        case _ where rawValue.hasPrefix("manage-plugins-"): "management"
         case .manageInstallStale, .manageUpgradeConfirm, .manageIncludeConfirm, .manageIncludeManual, .managePackageVersion,
              .manageSiteStats, .manageSiteStatsErrors, .manageSiteStatsEmpty,
              .manageSites, .manageSitesManual, .manageSitesForm, .manageSitesStatic,
@@ -495,7 +498,7 @@ extension Probe {
         ) {
             Self.name(model.screen) == expected && controller.state.visible ? window.screen : nil
         }
-        let narrow = page.rawValue.hasPrefix("manage-plugins-narrow") || ["manage-plugins-tabs", "route-narrow", "tunnel-form-states-narrow"].contains(page.rawValue)
+        let narrow = page.rawValue.contains("plugins-narrow") || ["route-narrow", "tunnel-form-states-narrow"].contains(page.rawValue)
         let design = narrow ? NSSize(width: 960, height: 600) :
             ["overview-narrow", "update-narrow", "latency-matrix-narrow", "costs-narrow", "desktops-narrow"].contains(page.rawValue) ? NSSize(width: 1024, height: 640) : MainWindowController.designSize
         let room = window.contentRect(forFrameRect: display.visibleFrame).size
@@ -645,15 +648,17 @@ extension Probe {
              .manageCertIssueSiteMenu, .manageCertIssueSiteProgress, .manageCertIssueSiteDone,
              .manageCertIssueSiteFailed, .manageCertIssueSiteConflict, .manageCertIssueSiteResume:
             try await prepareIssue(page, window: window)
-        case .managePlugins, .managePluginsEmpty, .managePluginsTabs, .managePluginsPage,
-             .managePluginsRedis, .managePluginsStopped, .managePluginsDelete, .managePluginsMemory,
-             .managePluginsAccess, .managePluginsFieldError, .managePluginsRefusedForm, .managePluginsConfirm,
-             .managePluginsFile, .managePluginsReader, .managePluginsUpdate, .managePluginsRefused,
+        case .managePlugins, .managePluginsEmpty, .plugins, .pluginsLocal, .pluginsCatppuccin, .pluginsInstall, .pluginsFile, .pluginsReader,
+             .pluginsRefused, .pluginsRunning, .pluginsUpdate, .pluginsRefusals, .pluginsSystems, .pluginsFailures, .pluginsRemove, .pluginsNarrow,
+             .pluginsNarrowInstall, .pluginsNarrowReader, .pluginsThemes, .pluginsCommands:
+            try await preparePlugins(page, window: window)
+        case .managePluginsPage, .managePluginsRedis, .managePluginsStopped, .managePluginsDelete, .managePluginsMemory,
+             .managePluginsAccess, .managePluginsFieldError, .managePluginsRefusedForm,
              .managePluginsRunning, .managePluginsScript, .managePluginsDone, .managePluginsInstallFailed,
              .managePluginsUpdateFailed, .managePluginsUninstallFailed, .managePluginsDamaged, .managePluginsUninstall,
-             .managePluginsUninstallData, .managePluginsForce, .managePluginsNarrow, .managePluginsNarrowPage,
-             .managePluginsNarrowForm, .managePluginsNarrowConfirm, .managePluginsNarrowReader, .managePluginsNarrowTask:
-            try await preparePlugins(page, window: window)
+             .managePluginsUninstallData, .managePluginsForce, .managePluginsNarrowPage,
+             .managePluginsNarrowForm, .managePluginsNarrowTask:
+            await prepareHostPlugins(page, window: window)
         case .manageInstallStale, .manageUpgradeConfirm, .manageIncludeConfirm, .manageIncludeManual, .managePackageVersion,
              .manageSiteStats, .manageSiteStatsErrors, .manageSiteStatsEmpty,
              .manageSites, .manageSitesManual, .manageSitesForm, .manageSitesStatic,
@@ -2171,16 +2176,156 @@ extension Probe {
     }
 
     private func preparePlugins(_ page: ShotPage, window: NSWindow) async throws {
+        let (plugins, manage) = (stores.plugins, stores.manage)
+        _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+        let scene: MockPluginsScene = switch page {
+        case .pluginsRunning: .installing
+        case .pluginsRefusals: .refusals
+        case .pluginsSystems: .systems
+        case .pluginsFailures: .failures
+        default: .home
+        }
+        guard await app.mockPluginsPage(scene: scene), await app.mockOverview() else { Self.fail("mockPluginsPage failed") }
+        func host(_ name: String) async -> String {
+            await Self.until("\(name) online", seconds: 12) { stores.hosts.commandTargets().first { $0.name == name && $0.connected }?.id }
+        }
+        func press(_ id: String, in root: NSWindow) async {
+            let element = await Self.until(id) { Self.element(id, in: root) }
+            _ = element.perform(NSSelectorFromString("accessibilityPerformPress"))
+        }
+        func install() -> PluginInstall? {
+            guard case .install(let install) = plugins.dialog else { return nil }
+            return install
+        }
+        func run(_ id: String, _ command: PluginCommand) { plugins.update { $0.run(id: id, command: command, host: nil) } }
+        func sheet() async -> NSWindow { await Self.until("the dialog") { window.attachedSheet } }
+        func judged() async {
+            let checking = L("plugin-list-checking")
+            _ = await Self.until("the judged hosts", seconds: 12) { install()?.targets.allSatisfy { $0.note != checking } == true ? true : nil }
+        }
+
+        func details() async { _ = await Self.until("the details") { Self.element("plugin-detail-name", in: window) } }
+
+        plugins.update { $0.open() }
+        switch page {
+        case .managePlugins, .managePluginsEmpty:
+            manage.watch(await host(page == .managePlugins ? "prod-db-01" : "prod-web-01"))
+            model.page = .manage
+            _ = await Self.until("the management page", seconds: 12) { manage.snapshot.status == .available ? true : nil }
+            guard page == .managePlugins else {
+                _ = await Self.until("the offer to install a plugin") { Self.element("manage-plugins-install", in: window) }
+                return
+            }
+            await press("manage-plugin-postgresql", in: window)
+            await loadedPage("postgresql")
+            return
+        case .pluginsThemes:
+            controller.state.settingsCategory = .appearance
+            model.page = .settings
+            await press("theme", in: window)
+            _ = await Self.until("the themes of the plugin") { Self.element("theme-catppuccin/mocha", in: window) }
+            return
+        case .pluginsCommands:
+            run("docker-commands", .install)
+            let group = await Self.until("the commands of the plugin") { model.settings.quickGroups.first(where: \.plugin) }
+            let connection = await host("prod-web-01")
+            model.page = .terminal
+            stores.sessions.connect(connection: connection)
+            await press("dock-tab-commands", in: window)
+            _ = await Self.until("the group of the plugin") { Self.element("quick-row-\(group.items[0].id)", in: window) }
+            return
+        default: model.page = .plugins
+        }
+        _ = await Self.until("the list of plugins") { Self.element("plugin-row-postgresql", in: window) }
+        switch page {
+        case .pluginsLocal, .pluginsCatppuccin, .pluginsRemove:
+            if page != .pluginsLocal { try await model.settings.setTheme("catppuccin/mocha") }
+            plugins.update { $0.select(id: "catppuccin") }
+            await details()
+            if page == .pluginsRemove {
+                run("catppuccin", .uninstall)
+                _ = await sheet()
+            }
+        case .pluginsInstall, .pluginsReader, .pluginsNarrowInstall, .pluginsNarrowReader:
+            run("postgresql", .install)
+            let dialog = await sheet()
+            await judged()
+            guard let ticket = install()?.confirm.ticket else { Self.fail("missing installation") }
+            for name in ["prod-web-01", "prod-web-02"] {
+                let id = await host(name)
+                plugins.update { $0.setTarget(ticket: ticket, host: id, on: true) }
+            }
+            if page == .pluginsReader || page == .pluginsNarrowReader {
+                await press("plugin-files", in: dialog)
+                _ = await Self.until("the loaded file") { () -> NSTextView? in
+                    guard let reader = dialog.attachedSheet, let view = reader.contentView,
+                          Self.element("plugin-reader-back", in: reader) != nil else { return nil }
+                    return Self.find(in: view) { (editor: NSTextView) in !editor.string.isEmpty }
+                }
+            }
+        case .pluginsFile:
+            let archive = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+                .appendingPathComponent("Fixtures/fixture-1.0.0.tar.gz")
+            plugins.update { $0.openFile(path: archive.path) }
+            _ = await sheet()
+        case .pluginsRefused:
+            plugins.update { $0.openFile(path: "/missing.tar.gz") }
+            _ = await sheet()
+        case .pluginsUpdate:
+            _ = await Self.until("the hosts with Redis", seconds: 12) { plugins.snapshot.rows.first { $0.id == "redis" && $0.button?.command == .update } }
+            run("redis", .update)
+            _ = await sheet()
+            _ = await Self.until("the update") { install()?.targets.contains(where: \.on) == true ? true : nil }
+        case .pluginsRefusals, .pluginsSystems:
+            run("redis", .install)
+            _ = await sheet()
+            guard let open = install(), let index = open.versions?.choices.first(where: { $0.title.contains("8.4") })?.index else { Self.fail("missing version") }
+            plugins.update { $0.setVersion(ticket: open.confirm.ticket, index: UInt32(index)) }
+            await judged()
+        case .pluginsRunning:
+            let hosts = [await host("prod-web-01"), await host("prod-web-02")]
+            plugins.update { $0.select(id: "postgresql") }
+            app.mockPluginsInstall(id: "postgresql", hosts: hosts)
+            _ = await Self.until("one installation and one failure", seconds: 12) {
+                let rows = plugins.snapshot.detail?.hosts?.rows ?? []
+                return rows.contains(where: \.busy) && rows.contains(where: \.alert) ? true : nil
+            }
+        case .pluginsFailures:
+            plugins.update { $0.select(id: "redis") }
+            _ = await Self.until("the failed host") { plugins.snapshot.detail?.hosts?.rows.contains(where: \.alert) == true ? true : nil }
+        default:
+            _ = await Self.until("the hosts with PostgreSQL", seconds: 12) {
+                plugins.snapshot.rows.first { $0.id == "postgresql" && $0.status == labelCount(id: "plugin-home-hosts", n: 2) }
+            }
+            plugins.update { $0.select(id: "postgresql") }
+            if page != .pluginsNarrow { await details() }
+        }
+    }
+
+    private func loadedPage(_ id: String) async {
+        let store = stores.manage
+        _ = await Self.until("the loaded plugin page") { () -> Bool? in
+            guard let data = store.plugins.page, data.id == id, !store.plugins.pane.loading else { return nil }
+            for block in data.blocks {
+                switch block {
+                case .status(_, _, let load, _, _), .table(_, _, let load, _, _, _, _, _):
+                    if load.loading || (!load.loaded && load.failure == nil) { return nil }
+                default: break
+                }
+            }
+            return true
+        }
+    }
+
+    private func prepareHostPlugins(_ page: ShotPage, window: NSWindow) async {
         let store = stores.manage
         let host = switch page {
         case .managePluginsInstallFailed: "6"
-        case .managePluginsRedis, .managePluginsStopped, .managePluginsMemory, .managePluginsAccess, .managePluginsUpdate,
-             .managePluginsRefused, .managePluginsUpdateFailed, .managePluginsUninstallFailed, .managePluginsForce: "4"
+        case .managePluginsRedis, .managePluginsStopped, .managePluginsMemory, .managePluginsAccess,
+             .managePluginsUpdateFailed, .managePluginsUninstallFailed, .managePluginsForce: "4"
         default: "0"
         }
         let scene: PluginScene? = switch page {
-        case .managePluginsEmpty, .managePluginsConfirm, .managePluginsReader, .managePluginsNarrowConfirm, .managePluginsNarrowReader: PluginScene.none
-        case .managePluginsTabs: .many
         case .managePluginsStopped: .stopped
         case .managePluginsRunning, .managePluginsNarrowTask: .running
         case .managePluginsScript: .runningScript
@@ -2189,7 +2334,6 @@ extension Probe {
         case .managePluginsUpdateFailed: .updateFailed
         case .managePluginsUninstallFailed, .managePluginsForce: .uninstallFailed
         case .managePluginsDamaged: .damaged
-        case .managePluginsRefused: .refused
         default: nil
         }
         let connection = "5c020000-0000-4000-8000-00000000000" + host
@@ -2198,11 +2342,9 @@ extension Probe {
         store.watch(connection)
         _ = await Self.until("the connected plugin host", seconds: 12) { store.snapshot.status == .available ? true : nil }
         if let scene, !app.mockPlugins(connection: connection, scene: scene) { Self.fail("missing plugin scene for \(page.rawValue)") }
-        store.section = .plugins
         model.page = .manage
         _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
         await store.refresh()
-        _ = await Self.until("the plugin list") { Self.element("plugin-tab-list", in: window) }
         let id = page == .managePluginsScript ? "node-exporter" : host == "0" ? "postgresql" : "redis"
         func press(_ identifier: String, in root: NSWindow) async {
             let button = await Self.until(identifier) { Self.element(identifier, in: root) }
@@ -2225,54 +2367,9 @@ extension Probe {
             }
             return dialog
         }
-        switch page {
-        case .managePlugins:
-            await press("plugin-more", in: window)
-            _ = await Self.until("local installation") { Self.element("plugin-menu-install", in: window) }
-            return
-        case .managePluginsEmpty, .managePluginsNarrow:
-            _ = await Self.until("the plugin rows") { Self.element("plugin-row-postgresql", in: window) }
-            return
-        case .managePluginsTabs:
-            await press("panel-tab-more", in: window)
-            _ = await Self.until("hidden plugin tabs") { Self.element("plugin-tab-zabbix-agent", in: window) }
-            return
-        case .managePluginsFile:
-            let archive = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-                .appendingPathComponent("Fixtures/fixture-1.0.0.tar.gz")
-            await store.wait(store.openPluginFile(archive.path))
-            _ = await sheet("plugin-confirm", focus: "plugin-cancel")
-            return
-        case .managePluginsConfirm, .managePluginsReader, .managePluginsNarrowConfirm, .managePluginsNarrowReader:
-            await store.wait(store.runPlugin(id, .install))
-            let dialog = await sheet("plugin-confirm", focus: "plugin-cancel")
-            if page == .managePluginsReader || page == .managePluginsNarrowReader {
-                guard case .install(let confirm) = store.plugins.dialog,
-                      let file = confirm.files.files.first(where: { $0.path == "server.js" }) else { Self.fail("missing plugin script") }
-                await press("plugin-file-\(file.index)", in: dialog)
-                _ = await Self.until("the loaded script") { () -> NSTextView? in
-                    guard let reader = dialog.attachedSheet, let view = reader.contentView,
-                          Self.element("plugin-reader-back", in: reader) != nil else { return nil }
-                    return Self.find(in: view) { (editor: NSTextView) in !editor.string.isEmpty }
-                }
-            }
-            return
-        default:
-            await store.wait(store.selectPlugin(id))
-        }
-        if store.plugins.pane.view == .page {
-            _ = await Self.until("the loaded plugin page") { () -> Bool? in
-                guard let data = store.plugins.page, data.id == id, !store.plugins.pane.loading else { return nil }
-                for block in data.blocks {
-                    switch block {
-                    case .status(_, _, let load, _, _), .table(_, _, let load, _, _, _, _, _):
-                        if load.loading || (!load.loaded && load.failure == nil) { return nil }
-                    default: break
-                    }
-                }
-                return true
-            }
-        }
+        _ = await Self.until("the plugin in the sidebar") { Self.element("manage-plugin-\(id)", in: window) }
+        await store.wait(store.selectPlugin(id))
+        if store.plugins.pane.view == .page { await loadedPage(id) }
         switch page {
         case .managePluginsStopped:
             await press("plugin-more", in: window)
@@ -2302,19 +2399,8 @@ extension Probe {
                 let field = database ? "name" : "password"
                 _ = await Self.until("the field error") { Self.element("plugin-field-\(field)-error", in: dialog) }
             }
-        case .managePluginsUpdate, .managePluginsRefused:
-            await store.wait(store.runPlugin(id, .update))
-            _ = await sheet("plugin-confirm", focus: "plugin-cancel")
-            if page == .managePluginsRefused {
-                let ready = await Self.until("the enabled update", seconds: 8) { () -> PluginConfirm? in
-                    guard case .install(let confirm) = store.plugins.dialog, confirm.ready else { return nil }
-                    return confirm
-                }
-                store.answerPluginInstall(ready, accept: true, ports: [])
-                _ = await sheet("plugin-refused-confirm")
-            }
         case .managePluginsUninstall, .managePluginsUninstallData, .managePluginsForce:
-            await store.wait(store.runPlugin(id, page == .managePluginsForce ? .forceRemove : .uninstall))
+            if let work = store.runPlugin(id, page == .managePluginsForce ? .forceRemove : .uninstall) { await store.wait(work) }
             let dialog = await sheet("plugin-uninstall-confirm", focus: "plugin-uninstall-cancel")
             if page == .managePluginsUninstallData {
                 await press("plugin-data", in: dialog)

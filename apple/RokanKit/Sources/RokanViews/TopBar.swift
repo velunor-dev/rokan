@@ -18,6 +18,7 @@ struct TopBar: View {
     @Environment(TransfersStore.self) private var transfers
     @Environment(ActivityStore.self) private var activity
     @Environment(CostsStore.self) private var costs
+    @Environment(PluginsStore.self) private var plugins
     @Environment(\.updates) private var updates
     @State private var activations = 0
     @ControlMotion private var motion
@@ -194,6 +195,12 @@ struct TopBar: View {
                     symbol: .sparkle, label: L("ui-nav-ai"), help: L("ui-ai-open"), action: { model.navigate(to: .ai) },
                     identifier: "nav-ai", selected: model.page == .ai
                 )
+                let outdated = plugins.snapshot.counts.updates
+                IconButton(
+                    symbol: .puzzle, label: L("ui-nav-plugins"), badge: outdated > 0, action: { model.navigate(to: .plugins) },
+                    identifier: "nav-plugins", selected: model.page == .plugins
+                )
+                .accessibilityValue(outdated > 0 ? labelCount(id: "ui-plugins-updates-count", n: outdated) : "")
                 let unread = activity.snapshot.unreadAlerts
                 IconButton(
                     symbol: .bell, label: L("ui-notifications"), badge: unread > 0, animateIcon: true,

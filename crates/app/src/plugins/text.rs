@@ -68,8 +68,16 @@ pub(crate) fn visible_bytes(data: &[u8]) -> String {
     out
 }
 
+fn pick<'a>(text: &'a Text, lang: &str) -> &'a str {
+    text.get(lang).or_else(|| text.get("en")).map_or("", String::as_str)
+}
+
 pub(crate) fn local(text: &Text, lang: &str) -> String {
-    line(text.get(lang).or_else(|| text.get("en")).map_or("", String::as_str))
+    line(pick(text, lang))
+}
+
+pub(crate) fn long(text: &Text, lang: &str) -> String {
+    paragraph(pick(text, lang))
 }
 
 pub(crate) fn name(m: &rokan_plugin_core::manifest::Manifest, lang: &str) -> String {

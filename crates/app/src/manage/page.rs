@@ -6,6 +6,7 @@
 //! never be accepted. A failed write stays on the page until it is dismissed or another
 //! write starts. A failed read goes with the next refresh.
 //! Certificates, sites, security and firewall get their texts when they are read, so `relabel` reads them again.
+//! `Plugins` is the page of the selected plugin and not among the sections of the sidebar.
 //! The report of a site holds numbers only: `relabel_stats` has both apps write them out again.
 use super::*;
 
@@ -65,8 +66,6 @@ pub(super) struct Page {
     pub plugin_waiting: Option<String>,
     pub plugin_dialog: Option<Dialog>,
     pub plugin_dialog_version: u64,
-    pub reading_plugin: bool,
-    pub plugin_upload: Option<Uploading>,
     pub upload: Option<UploadState>,
     pub upload_digest: Option<[u8; 32]>,
     pub order_version: u64,
@@ -107,7 +106,7 @@ impl ManageSystem {
     pub(super) fn sections(self) -> &'static [ManageSection] {
         use ManageSection::*;
         match self {
-            Self::Linux => &[Services, Cron, Logs, Firewall, Security, Sites, Certs, Plugins],
+            Self::Linux => &[Services, Cron, Logs, Firewall, Security, Sites, Certs],
             Self::Mac => &[Cron, Logs],
             Self::Windows => &[Services],
         }
@@ -117,7 +116,8 @@ impl ManageSystem {
 impl Page {
     pub fn section(&self, system: ManageSystem) -> ManageSection {
         let shown = system.sections();
-        if shown.contains(&self.section) { self.section } else { shown[0] }
+        let plugin = system == ManageSystem::Linux && self.section == ManageSection::Plugins;
+        if plugin || shown.contains(&self.section) { self.section } else { shown[0] }
     }
     pub fn reset(&mut self) {
         *self = Self {
@@ -193,7 +193,6 @@ impl State {
             page.service_version += 1;
         }
         page.close_sheets();
-        page.reading_plugin = false;
         page.plugin_read = false;
         page.plugin_waiting = None;
         if page.plugin_dialog.take().is_some() {
@@ -232,6 +231,11 @@ impl State {
         if !available {
             return;
         }
+        view.plugins_nav = if view.system == ManageSystem::Linux {
+            self.plugins_nav(&view.name)
+        } else {
+            vec![]
+        };
         view.counts = view
             .sections
             .iter()
@@ -244,8 +248,7 @@ impl State {
                         let attention = self.certs.as_ref().map(|v| v.attention).filter(|&n| n > 0);
                         (attention, attention.is_some())
                     }
-                    Plugins => self.plugin_count(),
-                    Logs | Firewall | Security => (None, false),
+                    Logs | Firewall | Security | Plugins => (None, false),
                 };
                 SectionCount { section, count, alert }
             })
@@ -280,7 +283,7 @@ impl State {
         view.job_version = p.job_version;
         view.plugin_page_version = p.plugin_page_version + self.plugins_version + p.service_version + p.guard.fw_version + p.guard.version + self.work_version;
         view.plugin_dialog_version = p.plugin_dialog_version;
-        view.plugins_version = self.plugins_version + p.guard.fw_version + p.guard.version;
+        view.plugins_version = self.plugins_version + p.guard.fw_version + p.guard.version + self.library.as_ref().map_or(0, |l| l.version());
         view.plugin_output_version = self.plugin_output_version;
     }
 }
@@ -298,8 +301,6 @@ pub(super) enum Scope {
     Ports,
     Config,
     Site,
-    PluginFile,
-    PluginUpload,
     PluginPage,
     Services,
     Detail,
@@ -350,7 +351,6 @@ impl ManageModel {
         self.bound.is_none_or(|(access, ticket, scope)| {
             (match scope {
                 Scope::Connection => true,
-                Scope::PluginUpload => s.page.owns_upload(ticket),
                 _ => s.page.reads[scope as usize] == ticket,
             }) && s.host == Some(access.host)
                 && s.epoch == access.epoch
@@ -551,7 +551,6 @@ impl ManageModel {
                 if periodic {
                     return Some(false);
                 }
-                s.clear_plugin_refusals();
                 let log = &mut s.streams[Stream::Log as usize];
                 let following = log.active();
                 log.stop();
@@ -611,6 +610,10 @@ impl ManageModel {
         let mac = system == ManageSystem::Mac;
         if !mac && !periodic {
             self.watch_jobs(section);
+            let library = self.inner.state.lock().unwrap().library.clone();
+            if let Some(library) = library {
+                self.inner.core.spawn(async move { library.check(false).await });
+            }
         }
         if !mac && (section == Services || section != Plugins && services && !periodic) {
             self.refresh_services().await;

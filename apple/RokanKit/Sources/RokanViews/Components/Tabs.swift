@@ -150,7 +150,6 @@ struct PanelTabs<Value: Hashable>: View {
     let choices: [Choice<Value>]
     let selected: Value
     let moreLabel: String
-    var selectionFocus: FocusState<Value?>.Binding?
     let pick: @MainActor (Value) -> Void
 
     @Environment(SettingsStore.self) private var settings
@@ -173,7 +172,7 @@ struct PanelTabs<Value: Hashable>: View {
             if let value = choices.filter(\.enabled).map(\.value).neighbour(of: selected, moving: direction) { move(to: value) }
         }
         .onChange(of: selected) {
-            if moved == selected { (selectionFocus ?? $focus).wrappedValue = selected }
+            if moved == selected { focus = selected }
             moved = nil
         }
     }
@@ -188,7 +187,7 @@ struct PanelTabs<Value: Hashable>: View {
         let hidden = choices.filter { choice in !shown.contains { $0.value == choice.value } }
         return HStack(spacing: settings.theme.spacing(3)) {
             ForEach(shown, id: \.value) { choice in
-                choice.panelTab(selected: selected, pick: pick).focused(selectionFocus ?? $focus, equals: choice.value)
+                choice.panelTab(selected: selected, pick: pick).focused($focus, equals: choice.value)
             }
             if !hidden.isEmpty { more(hidden) }
         }
@@ -201,7 +200,7 @@ struct PanelTabs<Value: Hashable>: View {
             for choice in hidden {
                 let hint = choice.spoken.map { choice.title + "\n" + $0 } ?? choice.title
                 if let icon = choice.leadingIcon {
-                    MenuEntry(title: choice.title, icon: icon, image: choice.leadingImage, enabled: choice.enabled, identifier: choice.identifier, hint: hint) { move(to: choice.value) }
+                    MenuEntry(title: choice.title, icon: icon, enabled: choice.enabled, identifier: choice.identifier, hint: hint) { move(to: choice.value) }
                 } else {
                     MenuEntry.choice(title: choice.title, checked: false, enabled: choice.enabled, identifier: choice.identifier, hint: hint) {
                         move(to: choice.value)

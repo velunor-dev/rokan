@@ -1032,21 +1032,31 @@ impl Monitor {
         state.watched(id).map(|watched| watched.line)
     }
 
-    pub(crate) fn agent_details(&self, host: Uuid) -> (crate::manage::ManageSystem, Option<crate::backend::AgentInfo>, Option<String>) {
+    pub(crate) fn system(&self, host: Uuid) -> crate::manage::ManageSystem {
         use crate::manage::ManageSystem;
         use rokan_core::ssh::AgentSystem;
-        let windows = self.windows(host);
-        let (system, info, failure) = {
+        if self.windows(host) {
+            return ManageSystem::Windows;
+        }
+        match self.inner.lock().agent(host).and_then(Agent::system) {
+            Some(AgentSystem::Mac) => ManageSystem::Mac,
+            _ => ManageSystem::Linux,
+        }
+    }
+
+    pub(crate) fn agent_details(&self, host: Uuid) -> (crate::manage::ManageSystem, Option<crate::backend::AgentInfo>, Option<String>) {
+        let system = self.system(host);
+        let (info, failure) = {
             let state = self.inner.lock();
             let agent = state.agent(host);
-            let system = match agent.and_then(Agent::system) {
-                _ if windows => ManageSystem::Windows,
-                Some(AgentSystem::Mac) => ManageSystem::Mac,
-                _ => ManageSystem::Linux,
-            };
-            (system, agent.and_then(|a| a.info.clone()), agent.and_then(Agent::message))
+            (agent.and_then(|a| a.info.clone()), agent.and_then(Agent::message))
         };
         (system, info, failure.map(|t| t.render(&i18n::current())))
+    }
+
+    pub(crate) fn os(&self, host: Uuid) -> Option<String> {
+        let running = self.inner.lock().rows.get(&host).and_then(|row| Some(row.system.as_ref()?.short.clone()));
+        running.or_else(|| Some(self.inner.core.host_info.lock().unwrap().as_ref()?.get(&host)?.0.os.clone()))
     }
 
     pub(crate) fn runs_agent(&self, host: Uuid) -> bool {

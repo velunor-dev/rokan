@@ -864,6 +864,7 @@ impl Fixture {
             R::JournalFollow { .. } | R::CertRenewView => Err(ManageError::Invalid),
             R::Heartbeat => Err(ManageError::Invalid),
             R::PluginList
+            | R::PluginCheck { .. }
             | R::PluginInstall { .. }
             | R::PluginRetry { .. }
             | R::PluginUninstall { .. }

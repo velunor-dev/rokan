@@ -1,11 +1,14 @@
-//! The Plugins section: the list, and the one long task the agent runs at a time, whoever started it.
+//! The plugins of the host: the rows of the sidebar, the page of the selected one, and the one long task the agent runs at
+//! a time, whoever started it. A plugin's page is shown while `ManageSection::Plugins` is, which needs a selected plugin:
+//! once it is gone the first section is shown again.
+//! The list is shared with `Plugins`, which reads those of the other hosts and tells this page (`renew_plugins`) when it
+//! started or ended something here.
 //! Only the stream identifies our run. Its matching Done decides the result. Idle after a restart lets the list
 //! decide by task and version. A different run leaves the result unknown. A lost stream alone decides nothing.
-//! Only a matching successful installation Done carries reviewed port choices into the first valid installed list.
 //! Matching Done outranks replacement, which outranks an unsettled Idle. A replay cannot undo Done.
 //! The list shows the current installation. Until the next successful read, Done supersedes an older working row.
 //! Settlement and list changes share a read ticket. Frames and follow-up reads also belong to one subscription.
-//! An upload selects its temporary row once. A running installation keeps the row until the host lists it.
+//! A run of a plugin that is not listed yet has the list read again.
 //! Stored output has its own stream, replaced on selection or when its prefix changes.
 //! Numbers are seconds, so another client's run could only be taken for ours if it started on a new agent within the
 //! second ours did, before the list was read.
@@ -16,14 +19,13 @@
 use super::*;
 use crate::i18n::{current, t};
 use crate::plugins::errors::fault;
-use crate::plugins::list::{Host, PluginButton, PluginCommand, PluginRow, button, rows, stored};
-use crate::plugins::official::official;
+use crate::plugins::list::{PluginButton, PluginCommand, PluginRow, PluginStatus, button, rows, stored};
+use crate::plugins::official::Bundle;
 use crate::plugins::task::{Phase, PluginRunView, Task, closed};
 use crate::plugins::text::{self, line, local};
 use crate::plugins::{manager_name, say};
-use rokan_core::collect::AGENT_VERSION;
 use rokan_core::collect::plugins::{
-    InstalledPlugin, PluginChunk, PluginFailure, PluginFault, PluginRelease, PluginState, PluginStep, PluginTask, PluginUnsupported, UninstallOptions,
+    InstalledPlugin, PluginChunk, PluginFailure, PluginFault, PluginRelease, PluginState, PluginStep, PluginTask, UninstallOptions,
 };
 use rokan_plugin_core::manifest::Manifest;
 use std::borrow::Cow;
@@ -33,11 +35,9 @@ const REOPEN: Duration = Duration::from_secs(1);
 const REOPENINGS: u32 = 3;
 
 /// `Notice`: a plugin without a page, because its record is damaged or was made by a newer Rokan.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum PluginView {
-    #[default]
-    List,
     Page,
     Task,
     Notice {
@@ -48,7 +48,20 @@ pub enum PluginView {
     },
 }
 
-/// `task` is the one of the selected plugin, over its page or instead of it. `headline` and `notes` are the list's.
+/// A row of the sidebar. `mark` says that there is an update or what failed. `busy`: a spinner.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
+pub struct PluginNav {
+    pub id: String,
+    pub name: String,
+    pub icon: Option<String>,
+    pub mark: Option<String>,
+    pub busy: bool,
+    pub alert: bool,
+    pub selected: bool,
+}
+
+/// `task` is the one of the selected plugin, over its page or instead of it.
 /// `issue`: the list could not be read, `rows` are the last known.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
@@ -57,11 +70,8 @@ pub struct PluginsPane {
     pub selected: Option<String>,
     pub loading: bool,
     pub issue: Option<ManageIssue>,
-    pub install_file: PluginButton,
     pub notice: Option<String>,
-    pub headline: String,
-    pub notes: Vec<String>,
-    pub view: PluginView,
+    pub view: Option<PluginView>,
     pub task: Option<PluginRunView>,
     pub port_note: Option<String>,
 }
@@ -81,10 +91,8 @@ pub(super) struct Own {
     pub task: PluginTask,
     pub version: String,
     pub title: String,
-    pub summary: Option<rokan_plugin_core::manifest::Text>,
     pub target: String,
     pub removal: Option<(UninstallOptions, bool)>,
-    pub ports: Option<plugin_page::Ports>,
 }
 
 pub(super) struct Run {
@@ -102,8 +110,7 @@ pub(super) struct Run {
 #[derive(Default)]
 pub(super) struct HostPlugins {
     pub(super) turn: Arc<tokio::sync::Mutex<()>>,
-    list: Option<Vec<InstalledPlugin>>,
-    pub(super) refused: BTreeMap<String, PluginUnsupported>,
+    list: Option<Arc<Vec<InstalledPlugin>>>,
     pub(super) selected: Option<String>,
     loading: bool,
     pub(super) issue: Option<ManageIssue>,
@@ -115,20 +122,12 @@ pub(super) struct HostPlugins {
     lost: bool,
     pub(super) own: Option<Own>,
     ended: Option<(Own, Outcome)>,
-    uninstalled: Option<String>,
     pub(super) notice: Option<String>,
     pub(super) pages: BTreeMap<String, plugin_page::Cache>,
 }
 
 pub(super) fn working(p: &InstalledPlugin) -> bool {
     matches!(p.state, PluginState::Installing | PluginState::Updating | PluginState::Uninstalling)
-}
-
-fn broken(p: &InstalledPlugin) -> bool {
-    matches!(
-        p.state,
-        PluginState::InstallFailed | PluginState::UpdateFailed | PluginState::UninstallFailed | PluginState::Damaged
-    )
 }
 
 pub(super) fn newest(p: &InstalledPlugin) -> Option<&PluginRelease> {
@@ -195,8 +194,8 @@ impl HostPlugins {
         })
     }
 
-    fn selectable(&self, id: &str, page: &Page) -> bool {
-        page.uploading(id) || self.entry(id).is_some() || self.visible_run().is_some_and(|r| r.id == id)
+    fn selectable(&self, id: &str) -> bool {
+        self.entry(id).is_some() || self.visible_run().is_some_and(|r| r.id == id)
     }
 
     pub(super) fn select(&mut self, id: Option<String>, stream: u64) {
@@ -228,11 +227,10 @@ impl HostPlugins {
         self.running().map(|run| run.id.as_str()).or_else(listed)
     }
 
-    pub(super) fn services(manifest: Option<&Manifest>, manager: Option<Installer>) -> Vec<String> {
-        match (manifest, manager.map(manager_name)) {
-            (Some(m), Some(manager)) => m.services.iter().filter_map(|s| s.unit.as_ref()?.get(manager)).map(Into::into).collect(),
-            _ => vec![],
-        }
+    pub(super) fn services(&self, id: &str, manager: Option<Installer>) -> Vec<String> {
+        let release = self.entry(id).and_then(|p| p.current.as_ref().or(p.target.as_ref()));
+        let units = |r: &PluginRelease| Some(stored(r)?.units(manager_name(manager?), r.source_version.as_deref()));
+        release.and_then(units).unwrap_or_default()
     }
 
     pub(super) fn manifest(&self, id: &str) -> Option<Manifest> {
@@ -240,12 +238,12 @@ impl HostPlugins {
         stored(p.current.as_ref().or(p.target.as_ref())?)
     }
 
-    pub(super) fn name(&self, id: &str, lang: &str) -> String {
-        let embedded = || official().iter().map(|b| &b.package.manifest).find(|m| m.id == id);
+    pub(super) fn name(&self, id: &str, offered: &[Arc<Bundle>], lang: &str) -> String {
+        let official = || offered.iter().map(|b| &b.package.manifest).find(|m| m.id == id);
         let own = || self.own.as_ref().filter(|own| own.id == id && !matches!(own.task, PluginTask::Action { .. }));
         match self.manifest(id) {
             Some(m) => crate::plugins::text::name(&m, lang),
-            None => embedded().map_or_else(
+            None => official().map_or_else(
                 || own().map_or_else(|| line(id), |own| own.title.clone()),
                 |m| crate::plugins::text::name(m, lang),
             ),
@@ -256,7 +254,6 @@ impl HostPlugins {
         self.list = None;
         self.loading = false;
         self.issue = None;
-        self.refused.clear();
     }
 
     fn start(&mut self, run: Run, stream: u64) {
@@ -309,13 +306,10 @@ impl HostPlugins {
                 self.output.append(&text::output(&text));
                 return true;
             }
-            PluginChunk::Done { run, id, task, state, failure } => {
+            PluginChunk::Done { run, id, failure, .. } => {
                 if let Some(old) = self.run.as_mut().filter(|old| old.number == run && old.id == id && old.done.is_none()) {
                     let result = failure.map_or(Ok(()), Err);
-                    if let Some(own) = self.own.as_mut().filter(|own| own.run == run && own.id == id) {
-                        if state != Some(PluginState::Installed) || own.task != task || old.version != own.version || result.is_err() {
-                            own.ports = None;
-                        }
+                    if self.own.as_ref().is_some_and(|own| own.run == run && own.id == id) {
                         self.end = Some(End::Done(result.clone()));
                     }
                     old.done = Some(result);
@@ -340,7 +334,7 @@ impl HostPlugins {
             self.stored_stream = next;
         }
         self.pages.retain(|id, cache| list.iter().any(|p| p.id == *id && cache.matches(p)));
-        self.list = Some(list);
+        self.list = Some(Arc::new(list));
         self.issue = None;
         if let Some(run) = &mut self.run {
             run.awaiting_list = false;
@@ -357,21 +351,18 @@ impl HostPlugins {
 
     pub(super) fn settle(&mut self) -> Option<(Own, Option<bool>)> {
         let result = match self.end.as_ref()? {
-            End::Idle => outcome(self.own.as_ref()?, self.list.as_deref().filter(|_| self.issue.is_none())?),
+            End::Idle => outcome(self.own.as_ref()?, self.list.as_ref().filter(|_| self.issue.is_none())?),
             End::Replaced => None,
             End::Done(result) => Some(result.clone()),
         };
-        let mut own = self.own.take()?;
-        if !matches!(self.end.take(), Some(End::Done(Ok(())))) {
-            own.ports = None;
-        }
+        let own = self.own.take()?;
+        self.end = None;
         let failed = result.as_ref().map(Result::is_err);
         if let Some(result) = result {
             let action = matches!(own.task, PluginTask::Action { .. });
-            if own.task == PluginTask::Uninstall && result.is_ok() {
-                self.uninstalled = Some(own.title.clone());
-            } else if action
-                || (result.is_ok() && self.issue.is_some())
+            let gone = own.task == PluginTask::Uninstall && result.is_ok();
+            if action
+                || (result.is_ok() && !gone && self.issue.is_some())
                 || (result.is_ok()
                     && self
                         .entry(&own.id)
@@ -408,9 +399,13 @@ impl State {
         self.host_plugins()?.busy()
     }
 
+    pub(super) fn offered(&self) -> Vec<Arc<Bundle>> {
+        self.library.as_ref().map(|library| library.offered()).unwrap_or_default()
+    }
+
     pub(super) fn plugin_reason(&self) -> Option<Text> {
         let h = self.host_plugins()?;
-        let name = h.name(h.busy()?, &current());
+        let name = h.name(h.busy()?, &self.offered(), &current());
         Some(Text::new("plugin-task-busy").arg("name", crate::i18n::Arg::Str(name)))
     }
 
@@ -419,27 +414,70 @@ impl State {
         self.plugin_output_version += 1;
         if let Some(h) = self.host.and_then(|host| self.plugins.get_mut(&host))
             && h.list.is_some()
-            && h.selected.as_deref().is_some_and(|id| !h.selectable(id, &self.page))
+            && h.selected.as_deref().is_some_and(|id| !h.selectable(id))
         {
             h.select(None, self.plugin_output_version);
         }
+        self.need_plugin();
     }
 
-    pub(super) fn plugin_count(&self) -> (Option<u32>, bool) {
-        let Some(list) = self.host_plugins().and_then(|h| h.list.as_ref()) else {
-            return (None, false);
+    pub(super) fn need_plugin(&mut self) {
+        if self.page.section == ManageSection::Plugins && self.host_plugins().is_none_or(|h| h.selected.is_none()) {
+            self.leave_section();
+            self.page.section = ManageSection::default();
+        }
+    }
+
+    pub(super) fn open_plugin(&mut self, id: String) {
+        let Some(host) = self.host else { return };
+        self.plugins.entry(host).or_default().select(Some(id), self.plugin_output_version + 1);
+        if self.page.section != ManageSection::Plugins {
+            self.leave_section();
+            self.page.section = ManageSection::Plugins;
+        }
+        self.plugins_changed();
+    }
+
+    pub(super) fn plugins_nav(&self, name: &str) -> Vec<PluginNav> {
+        let open = self.page.section == ManageSection::Plugins;
+        let selected = self.host_plugins().and_then(|h| h.selected.as_ref()).filter(|_| open);
+        let nav = |row: PluginRow| PluginNav {
+            selected: selected == Some(&row.id),
+            alert: row.dot == ManageDot::Alert,
+            mark: match row.status {
+                PluginStatus::UpdateAvailable => Some(t("plugin-list-update")),
+                _ => (row.dot == ManageDot::Alert).then_some(row.status_text),
+            },
+            busy: row.busy,
+            id: row.id,
+            name: row.name,
+            icon: row.icon,
         };
-        let bad = list.iter().filter(|p| broken(p)).count() as u32;
-        let count = if bad > 0 { bad } else { present(list) };
-        (Some(count).filter(|&n| n > 0), bad > 0)
+        self.plugin_rows(name).into_iter().map(nav).collect()
+    }
+
+    fn plugin_rows(&self, name: &str) -> Vec<PluginRow> {
+        let Some((h, listed)) = self.host_plugins().and_then(|h| Some((h, h.list.as_ref()?))) else {
+            return vec![];
+        };
+        let mut list = Cow::Borrowed(listed.as_slice());
+        if let Some(run) = h.running()
+            && let Some(at) = listed.iter().position(|p| p.id == run.id && working(p))
+        {
+            list.to_mut()[at].step = run.at.or(listed[at].step);
+        }
+        let mut rows = rows(name, &list, &self.offered(), &|id, command| self.plugin_blocked(id, command), &current());
+        for row in rows.iter_mut().filter(|r| r.busy && h.pending(&r.id).is_some()) {
+            row.busy = false;
+            row.status = PluginStatus::Checking;
+            row.status_text = t("plugin-list-checking");
+        }
+        rows
     }
 
     pub(super) fn plugin_output(&self) -> Option<(u64, u64, Cow<'_, [u8]>, bool)> {
         let h = self.host_plugins()?;
         let id = h.selected.as_ref()?;
-        if self.page.uploading(id) {
-            return None;
-        }
         if h.followed(id) {
             let (version, first, bytes, truncated) = h.output.block(self.plugin_output_version);
             return Some((version, first, bytes.into(), truncated));
@@ -464,9 +502,8 @@ impl State {
 
     fn plugin_task(&self, h: &HostPlugins, id: &str, lang: &str) -> Option<PluginRunView> {
         let p = h.entry(id);
-        let name = h.name(id, lang);
-        let m = h.manifest(id);
-        let services = HostPlugins::services(m.as_ref(), self.manager().flatten());
+        let name = h.name(id, &self.offered(), lang);
+        let services = h.services(id, self.manager().flatten());
         let version = p.and_then(newest).map(|r| r.version.as_str()).unwrap_or_default();
         let task = |kind, at, phase| Task {
             id,
@@ -490,7 +527,7 @@ impl State {
         let task = if let Some(run) = h.visible_run().filter(|run| run.id == id) {
             title = match &run.task {
                 PluginTask::Action { action } => {
-                    let label = m.as_ref().and_then(|m| m.action(action)).map(|a| local(&a.label, lang));
+                    let label = h.manifest(id).and_then(|m| Some(local(&m.action(action)?.label, lang)));
                     label.unwrap_or_else(|| line(action))
                 }
                 _ => name.clone(),
@@ -570,7 +607,7 @@ impl State {
                 if !damaged && p.current.as_ref().and_then(stored).is_some() {
                     return PluginView::Page;
                 }
-                let name = h.name(id, lang);
+                let name = h.name(id, &self.offered(), lang);
                 let text = |key| say(key, &[("name", &name)], lang);
                 let (title, detail, command) = if damaged {
                     ("plugin-notice-damaged", "plugin-notice-damaged-detail", PluginCommand::ForceRemove)
@@ -586,10 +623,6 @@ impl State {
             }
         }
     }
-}
-
-fn present(list: &[InstalledPlugin]) -> u32 {
-    list.iter().filter(|p| p.state != PluginState::Installing || p.current.is_some()).count() as u32
 }
 
 impl ManageFailure {
@@ -616,107 +649,66 @@ impl ManageModel {
             let lang = current();
             let empty = HostPlugins::default();
             let h = s.plugins.get(&host).unwrap_or(&empty);
-            let mut list = h.list.clone();
-            if let (Some(run), Some(list)) = (h.running(), &mut list)
-                && let Some(p) = list.iter_mut().find(|p| p.id == run.id && working(p))
-            {
-                p.step = run.at.or(p.step);
-            }
-            let name = self.inner.hosts.name(host);
-            let agent = self.inner.monitor.agent_details(host).1.and_then(|agent| agent.version);
-            let shown = Host {
-                name: &name,
-                installed: list.as_deref(),
-                manager: s.manager(),
-                agent: agent.as_deref().unwrap_or(AGENT_VERSION),
-                refused: &h.refused,
-            };
-            let text = |key| say(key, &[], &lang);
-            let count = list.as_deref().map(present).map(|n| match n {
-                0 => text("plugin-list-none"),
-                n => say("plugin-list-count", &[("n", &n.to_string())], &lang),
-            });
-            let selected = h.selected.clone().filter(|id| h.selectable(id, &s.page));
-            let mut pane = PluginsPane {
-                rows: rows(&shown, official(), &|id, command| s.plugin_blocked(id, command), &lang),
+            let selected = h.selected.clone().filter(|_| s.page.section == ManageSection::Plugins);
+            let guard = &s.page.guard;
+            PluginsPane {
+                rows: s.plugin_rows(&self.inner.hosts.name(host)),
                 loading: h.loading,
                 issue: h.issue.clone(),
-                install_file: PluginButton {
-                    title: text("plugin-list-from-file") + "…",
-                    ..button(PluginCommand::Install, true, s.plugin_blocked("", PluginCommand::Install), &lang)
-                },
-                notice: h.notice.clone().or_else(|| {
-                    h.uninstalled.as_ref().map(|name| {
-                        let words = [("task", "uninstall"), ("name", name.as_str()), ("version", "")];
-                        say("plugin-task-done", &words, &lang)
-                    })
-                }),
-                headline: [Some(line(&name)), count].into_iter().flatten().collect::<Vec<_>>().join(" · "),
-                notes: vec![text("plugin-list-note-official"), text("plugin-list-note-file")],
-                view: selected.as_ref().map(|id| s.plugin_view(h, id, &lang)).unwrap_or_default(),
+                notice: h.notice.clone(),
+                view: selected.as_ref().map(|id| s.plugin_view(h, id, &lang)),
                 task: selected.as_ref().and_then(|id| s.plugin_task(h, id, &lang)),
-                port_note: (s.page.guard.plugin_port.is_some() && (s.page.guard.control.verifying.is_some() || s.page.guard.control.retry_id.is_some()))
-                    .then(|| text("plugin-port-note")),
+                port_note: (guard.plugin_port.is_some() && (guard.control.verifying.is_some() || guard.control.retry_id.is_some()))
+                    .then(|| t("plugin-port-note")),
                 selected,
-            };
-            if let Some(run) = h.visible_run().filter(|r| r.task == PluginTask::Install && h.entry(&r.id).is_none()) {
-                pane.install_row(&run.id, &h.name(&run.id, &lang), &run.version, false, &text("plugin-list-installing"), || {
-                    h.own
-                        .as_ref()
-                        .or_else(|| h.ended.as_ref().map(|(own, _)| own))
-                        .filter(|o| o.run == run.number && o.id == run.id)
-                        .and_then(|o| o.summary.as_ref())
-                        .map(|s| local(s, &lang))
-                        .unwrap_or_default()
-                });
             }
-            for row in pane.rows.iter_mut().filter(|r| r.busy && h.pending(&r.id).is_some()) {
-                row.busy = false;
-                row.status = crate::plugins::list::PluginStatus::Checking;
-                row.status_text = text("plugin-list-checking");
-            }
-            if let Some(upload) = &s.page.plugin_upload {
-                upload.show(&mut pane, &lang);
-            }
-            pane
         })
     }
 
+    /// Shows the page of a plugin. Without one, the first section is shown again.
     pub fn select_plugin(&self, id: Option<String>) -> Arc<ManageWork> {
-        let mut changed = false;
         let Some(m) = self.connection() else { return ManageWork::empty() };
+        let mut entered = None;
         m.change(|s| {
-            let Some(h) = s.host.and_then(|host| s.plugins.get_mut(&host)) else {
-                return false;
-            };
-            if h.selected == id || id.as_ref().is_some_and(|id| !h.selectable(id, &s.page)) {
+            let open = s.page.section == ManageSection::Plugins;
+            let Some(h) = s.host_plugins() else { return false };
+            if open && h.selected == id || id.as_ref().is_some_and(|id| !h.selectable(id)) || !open && id.is_none() {
                 return false;
             }
-            h.select(id, s.plugin_output_version + 1);
-            changed = true;
-            s.plugins_changed();
+            entered = Some(!open || id.is_none());
+            s.goal = None;
             if s.page.guard.plugin_port.is_some() {
                 s.page.guard.clear();
             }
             s.page.begin(Scope::PluginPage);
             s.page.plugin_read = false;
             s.page.plugin_waiting = None;
+            match id {
+                Some(id) => {
+                    s.open_plugin(id);
+                    s.show_plugin_page();
+                }
+                None => {
+                    if let Some(h) = s.host.and_then(|host| s.plugins.get_mut(&host)) {
+                        h.select(None, 0);
+                    }
+                    s.plugins_changed();
+                }
+            }
             s.check_plugin_form();
             true
         });
-        if changed { m.refresh_plugin_page() } else { ManageWork::empty() }
+        match entered {
+            Some(true) => m.refresh(false),
+            Some(false) => m.refresh_plugin_page(),
+            None => ManageWork::empty(),
+        }
     }
 
     pub fn refresh_plugins(&self) -> Arc<ManageWork> {
         self.read(
             Scope::Connection,
-            |s| {
-                if !self.linux(s) {
-                    return None;
-                }
-                s.clear_plugin_refusals();
-                Some(false)
-            },
+            |s| self.linux(s).then_some(false),
             |m| async move { m.load_plugin_section().await },
         )
     }
@@ -758,7 +750,7 @@ impl ManageModel {
     }
 
     pub fn dismiss_plugin_notice(&self) {
-        self.plugins(|h, _| h.notice.take().is_some() || h.uninstalled.take().is_some());
+        self.plugins(|h, _| h.notice.take().is_some());
     }
 
     pub fn dismiss_plugin_task(&self, run: u64) {
@@ -785,12 +777,6 @@ impl ManageModel {
         for h in self.inner.state.lock().unwrap().plugins.values_mut() {
             h.pages.clear();
             h.select(None, 0);
-            if let Some(own) = &mut h.own {
-                own.ports = None;
-            }
-            if let Some((own, _)) = &mut h.ended {
-                own.ports = None;
-            }
         }
     }
 
@@ -816,6 +802,22 @@ impl ManageModel {
         })
     }
 
+    pub(crate) fn listed_plugins(&self, host: Uuid) -> Option<Arc<Vec<InstalledPlugin>>> {
+        let access = self.inner.access().ok().filter(|access| access.host == host)?;
+        let s = self.inner.state.lock().unwrap();
+        s.host_plugins().filter(|h| s.epoch == access.epoch && h.issue.is_none())?.list.clone()
+    }
+
+    pub(crate) fn renew_plugins(&self, host: Uuid) {
+        if let Some(m) = self.connection().filter(|m| m.access().is_ok_and(|access| access.host == host)) {
+            self.inner.core.spawn(async move { m.load_plugins(true).await });
+        }
+    }
+
+    pub(crate) fn plugin_refusal(&self, host: Uuid, id: &str) -> Option<String> {
+        self.visible(|s| s.refusal_text(&ManageAction::Plugin { id: id.into() }).filter(|_| s.host == Some(host)))
+    }
+
     pub(crate) fn plugin_task_on(&self, host: Uuid) -> Option<Text> {
         self.visible(|s| s.plugin_reason().filter(|_| s.host == Some(host)))
     }
@@ -835,7 +837,6 @@ impl ManageModel {
             if !self.valid(s) {
                 return false;
             }
-            let upload = s.page.owns_upload(self.id());
             s.streams[Stream::Plugin as usize].stop();
             s.page.begin(Scope::Plugins);
             let stream = s.plugin_output_version + 1;
@@ -852,10 +853,7 @@ impl ManageModel {
             }
             s.work_version += u64::from(h.busy() != Some(&own.id));
             h.notice = None;
-            h.uninstalled = None;
-            if !upload {
-                h.select(Some(own.id.clone()), stream);
-            }
+            h.select(Some(own.id.clone()), stream);
             let run = Run {
                 number: own.run,
                 id: own.id.clone(),
@@ -870,11 +868,7 @@ impl ManageModel {
             h.start(run, stream);
             h.own = Some(own);
             accepted = true;
-            if upload {
-                s.end_work(self.id());
-            } else {
-                s.plugins_changed();
-            }
+            s.plugins_changed();
             true
         });
         if !accepted {
@@ -930,7 +924,7 @@ impl ManageModel {
         let mut applied = false;
         let mut ended = None;
         let mut reload = false;
-        let mut ports = None;
+        let mut fell = false;
         m.change(|s| {
             if subscription && !s.plugin_job() {
                 return false;
@@ -952,24 +946,22 @@ impl ManageModel {
             }
             ended = h.settle();
             s.work_version += u64::from(before.as_deref() != h.busy());
-            if h.issue.is_none()
-                && let Some((own, Ok(()))) = &mut h.ended
-            {
-                ports = own.ports.take().map(|p| (own.id.clone(), p));
-            }
+            let open = s.page.section;
             s.check_plugin_dialog();
             s.check_plugin_form();
             s.check_plugin_question();
             s.plugins_changed();
+            fell = s.page.section != open;
             true
         });
         self.record_plugin_end(access, ended);
-        if reload || ports.is_some() {
+        if fell {
+            if let Some(m) = self.connection() {
+                m.refresh(false);
+            }
+        } else if reload {
             self.refresh_services().await;
             self.refresh_plugin_page().wait().await;
-            if let Some((id, ports)) = ports {
-                self.open_chosen(id, ports).await;
-            }
         }
         applied
     }
@@ -999,13 +991,11 @@ impl ManageModel {
             .map_or_else(|| line(&p.id), |m| crate::plugins::text::name(&m, &current()));
         h.select(Some(p.id.clone()), stream);
         h.own = Some(Own {
-            summary: None,
             run,
             id: p.id.clone(),
             task: PluginTask::Install,
             target: format!("{title} {version}"),
             removal: None,
-            ports: None,
             version,
             title,
         });
@@ -1071,8 +1061,8 @@ impl Inner {
             let h = s.plugins.entry(access.host).or_default();
             let transition = matches!(chunk, PluginChunk::Started { .. } | PluginChunk::Done { .. } | PluginChunk::Idle);
             let before = if transition { h.busy().map(str::to_owned) } else { None };
-            if let (PluginChunk::Started { run, id, .. }, Some(own)) = (&chunk, &h.own) {
-                replaced = *run != own.run || *id != own.id;
+            if let PluginChunk::Started { run, id, .. } = &chunk {
+                replaced = h.entry(id).is_none() || h.own.as_ref().is_some_and(|own| *run != own.run || *id != own.id);
             }
             if finished || replaced {
                 s.page.begin(Scope::Plugins);

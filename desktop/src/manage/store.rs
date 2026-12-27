@@ -11,6 +11,8 @@ pub struct ManageStore {
     pub snapshot: ManageSnapshot,
     pub generation: u64,
     pub plugins: plugins::State,
+    pub(super) library: Arc<rokan_app::plugins::model::Plugins>,
+    pub(super) plugin_icons: HashMap<String, gpui_kit::SharedString>,
     pub services: services::State,
     pub cron: cron::State,
     pub logs: logs::State,
@@ -80,6 +82,8 @@ pub fn new(core: Arc<rokan_app::app::App>, pulses: [Entity<Pulse>; 2], store: &E
         ManageStore {
             model,
             tunnels: core.tunnels(),
+            library: core.plugins(),
+            plugin_icons: HashMap::new(),
             list: ui::list_nav::ListFocus::new(cx),
             snapshot: Default::default(),
             generation: 0,
@@ -284,6 +288,9 @@ impl ManageStore {
             self.select_target(None, cx)
         }
     }
+    pub(super) fn plugin(&self) -> Option<&PluginNav> {
+        self.snapshot.plugins_nav.iter().find(|p| p.selected)
+    }
     pub fn section(&self) -> ManageSection {
         self.snapshot.section
     }
@@ -334,6 +341,11 @@ impl ManageStore {
             || old.following != n.following
             || old.truncated != n.truncated
             || empty(&old) != empty(n);
+        if old.plugins_nav != n.plugins_nav {
+            let path = |p: &PluginNav| Some((p.id.clone(), crate::icons::plugin(p.icon.as_deref()?)));
+            self.plugin_icons = n.plugins_nav.iter().filter_map(path).collect();
+            changed = true
+        }
         macro_rules! sync {
             ($part:ident,$condition:expr) => {
                 if $condition {

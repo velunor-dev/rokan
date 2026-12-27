@@ -57,6 +57,17 @@ fn verify_feed_rejects_wrong_length() {
 }
 
 #[test]
+fn verify_feed_rejects_a_signature_that_needs_no_secret() {
+    let mut signature = [0; 64];
+    signature[0] = 1;
+    let signature = BASE64.encode(signature);
+    for n in 10..42 {
+        let signed = format!("{n}<!-- sparkle-signatures:\nedSignature: {signature}\nlength: 2\n-->\n");
+        assert!(matches!(verify_feed(signed.as_bytes(), &[0; 32]), Err(UpdateError::Signature)));
+    }
+}
+
+#[test]
 fn verify_feed_rejects_missing_block() {
     assert!(verify_feed(b"<rss/>", &key()).is_err());
 }

@@ -1,9 +1,9 @@
-// A countdown ticks independently of the list, page and output. Detach old table caches before
-// a query of the same name can refer to a different host, plugin or version.
-import AppKit
+// The rows, page and dialogs of the plugins of one host. What puts a plugin on it belongs to Plugins, whose dialogs
+// PluginsStore holds. Detach old table caches before a query of the same name can refer to a different host, plugin or
+// version.
+import Foundation
 import Observation
 import RokanCore
-import UniformTypeIdentifiers
 
 @MainActor @Observable public final class PluginsState {
     public internal(set) var pane: PluginsPane
@@ -13,7 +13,6 @@ import UniformTypeIdentifiers
     public internal(set) var output = ManageStore.JobOutput()
     public var showsOutput = false
     private var tables: [String: PagedRows<PluginTableRow>] = [:]
-    @ObservationIgnored private var icons: [String: NSImage] = [:]
     @ObservationIgnored private var language = currentLanguage()
 
     init(_ model: ManageModel) {
@@ -67,15 +66,6 @@ import UniformTypeIdentifiers
     }
 
     public func rows(_ query: String) -> PagedRows<PluginTableRow>? { tables[query] }
-
-    public func icon(_ row: PluginRow) -> NSImage? {
-        guard let svg = row.icon else { return nil }
-        if let image = icons[row.id] { return image }
-        let image = NSImage(data: Data(svg.utf8))
-        image?.isTemplate = true
-        icons[row.id] = image
-        return image
-    }
 }
 
 extension ManageStore: SnapshotModel {
@@ -87,8 +77,14 @@ extension ManageStore: SnapshotModel {
         started(model.selectPlugin(id: id))
     }
 
-    @discardableResult public func runPlugin(_ id: String, _ command: PluginCommand) -> ManageWork {
-        started(model.runPluginCommand(id: id, command: command))
+    @discardableResult public func runPlugin(_ id: String, _ command: PluginCommand) -> ManageWork? {
+        switch command {
+        case .install, .update, .reinstall:
+            installer.run(id: id, command: command, host: snapshot.connection)
+            return nil
+        case .files, .retry, .uninstall, .forceRemove, .cancel, .refresh:
+            return started(model.runPluginCommand(id: id, command: command))
+        }
     }
 
     public func refreshPlugins() { _ = started(model.refreshPlugins()) }
@@ -96,23 +92,11 @@ extension ManageStore: SnapshotModel {
     public func dismissPluginTask(run: UInt64) { model.dismissPluginTask(run: run); updateSnapshot() }
 
     public func dismissPluginNotice() { model.dismissPluginNotice(); updateSnapshot() }
-
-    @discardableResult public func openPluginFile(_ path: String) -> ManageWork {
-        started(model.openPluginFile(path: path))
-    }
-
-    public func pickPluginFile(_ picker: any FilePicker) async {
-        let current = generation
-        if let path = await picker.pick(directory: false, types: [.gzip], showHidden: false), current == generation {
-            await wait(openPluginFile(path))
-        }
-    }
 }
 
 extension PluginDialog: Identifiable {
     public var id: UInt64 {
         switch self {
-        case .install(let confirm): confirm.ticket
         case .uninstall(let confirm): confirm.ticket
         case .files(let files): files.ticket
         case .refused(let ticket, _, _, _, _, _): ticket
@@ -122,11 +106,6 @@ extension PluginDialog: Identifiable {
 }
 
 extension ManageStore {
-    public func answerPluginInstall(_ confirm: PluginConfirm, accept: Bool, ports: [UInt32]) {
-        guard case .install(let current) = plugins.dialog, current.ticket == confirm.ticket, !accept || confirm.ready else { return }
-        _ = started(model.answerPluginInstall(ticket: confirm.ticket, accept: accept, ports: ports))
-    }
-
     public func answerPluginUninstall(_ confirm: PluginRemoval, accept: Bool, stop: Bool, packages: Bool, data: Bool) {
         guard case .uninstall(let current) = plugins.dialog, current.ticket == confirm.ticket else { return }
         _ = started(model.answerPluginUninstall(ticket: confirm.ticket, accept: accept, stopServices: stop, removePackages: packages, removeData: data))
@@ -135,8 +114,6 @@ extension ManageStore {
     public func closePluginDialog(_ dialog: PluginDialog) {
         guard plugins.dialog?.id == dialog.id else { return }
         switch dialog {
-        case .install(let confirm):
-            answerPluginInstall(confirm, accept: false, ports: [])
         case .uninstall(let confirm):
             answerPluginUninstall(confirm, accept: false, stop: false, packages: false, data: false)
         case .action(let form):
@@ -149,18 +126,7 @@ extension ManageStore {
     }
 
     public func pluginFile(ticket: UInt64, index: UInt32) async -> String {
-        let read = Task.detached { [model] in
-            var data = Data()
-            var offset: UInt64 = 0
-            while !Task.isCancelled {
-                let block = model.pluginFile(ticket: ticket, index: index, offset: offset, limit: 65536)
-                if block.bytes.isEmpty { return String(decoding: data, as: UTF8.self) }
-                data.append(block.bytes)
-                offset = block.next
-            }
-            return ""
-        }
-        return await withTaskCancellationHandler { await read.value } onCancel: { read.cancel() }
+        await pluginText { [model] in model.pluginFile(ticket: ticket, index: index, offset: $0, limit: $1) }
     }
 
     @discardableResult public func requestPluginAction(_ action: String, row: String? = nil) -> ManageWork {

@@ -12,6 +12,7 @@ pub struct Fact {
     status: Option<Status>,
     mono: bool,
     warn: bool,
+    action: Option<gpui_kit::AnyElement>,
 }
 pub fn fact(label: impl Into<SharedString>, value: impl Into<SharedString>) -> Fact {
     Fact {
@@ -22,6 +23,7 @@ pub fn fact(label: impl Into<SharedString>, value: impl Into<SharedString>) -> F
         status: None,
         mono: false,
         warn: false,
+        action: None,
     }
 }
 impl Fact {
@@ -43,6 +45,10 @@ impl Fact {
     }
     pub fn warn(mut self, warn: bool) -> Self {
         self.warn = warn;
+        self
+    }
+    pub(crate) fn action(mut self, action: impl IntoElement) -> Self {
+        self.action = Some(action.into_any_element());
         self
     }
 }
@@ -100,7 +106,8 @@ pub fn fact_rows(facts: impl IntoIterator<Item = Fact>, label: f32, t: &Theme) -
                                     .max_w_full()
                                     .text_color(muted)
                                     .child(note)
-                            })),
+                            }))
+                            .children(fact.action),
                     )
                     .children(fact.below.map(|text| {
                         div()

@@ -2,7 +2,13 @@
 //! Probe stable metadata before fetching keys. Only a missing target or failed
 //! metadata probe permits fallback. Publish the source last and never replace it.
 use super::{Manager, Program, exec, pgp};
-use crate::manage::{file_error, files, job::Output, packages};
+pub(crate) use crate::manage::repository::{RepoTarget, target};
+use crate::manage::{
+    file_error,
+    job::Output,
+    packages,
+    repository::{existing, publish},
+};
 use rokan_collect::{
     manage::ManageError,
     sites::{InstallFailure, InstallNote, Installer, PackageSource},
@@ -20,48 +26,10 @@ const LIST: &str = "apt/sources.list.d/nginx.list";
 const REPO: &str = "yum.repos.d/nginx.repo";
 
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum RepoTarget {
-    Apt { distro: &'static str, codename: String },
-    Dnf { major: String, arch: String },
-}
-#[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Prepared {
     Official,
     Existing,
     System(InstallNote),
-}
-
-pub(crate) fn target(os_release: &str, arch: &str) -> Option<RepoTarget> {
-    let field = |key: &str| {
-        os_release
-            .lines()
-            .find_map(|l| l.strip_prefix(key))
-            .map(|v| v.trim_matches(['"', '\'']))
-            .filter(|s| !s.is_empty())
-    };
-    match field("ID=")? {
-        id @ ("ubuntu" | "debian") => {
-            let codename = field("VERSION_CODENAME=")?;
-            if !codename.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
-                return None;
-            }
-            Some(RepoTarget::Apt {
-                distro: if id == "ubuntu" { "ubuntu" } else { "debian" },
-                codename: codename.into(),
-            })
-        }
-        "rhel" | "rocky" | "almalinux" | "centos" | "ol" => {
-            let major = field("VERSION_ID=")?.split('.').next()?;
-            if major.is_empty() || !major.bytes().all(|b| b.is_ascii_digit()) {
-                return None;
-            }
-            Some(RepoTarget::Dnf {
-                major: major.into(),
-                arch: arch.into(),
-            })
-        }
-        _ => None,
-    }
 }
 
 #[cfg(not(test))]
@@ -95,99 +63,8 @@ fn official_url(url: &str) -> bool {
     matches!(scheme, "http" | "https") && host.eq_ignore_ascii_case("nginx.org") && path.starts_with("packages/")
 }
 
-fn configured(path: &Path) -> std::io::Result<bool> {
-    if path.metadata().is_ok_and(|m| !m.is_file()) {
-        return Ok(false);
-    }
-    let text = match fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-        Err(e) => return Err(e),
-    };
-    let mut uris = false;
-    for line in text.lines() {
-        let line = line.split('#').next().unwrap_or_default();
-        let value = match path.extension().and_then(|e| e.to_str()) {
-            Some("repo") => line.split_once('=').filter(|(k, _)| k.trim().eq_ignore_ascii_case("baseurl")).map(|(_, v)| v),
-            Some("sources") => {
-                if line.starts_with(char::is_whitespace) && uris {
-                    Some(line)
-                } else {
-                    uris = line.split_once(':').is_some_and(|(k, _)| k.eq_ignore_ascii_case("URIs"));
-                    uris.then(|| &line[5..])
-                }
-            }
-            _ => line
-                .trim()
-                .split_once(char::is_whitespace)
-                .filter(|(k, _)| matches!(*k, "deb" | "deb-src"))
-                .map(|(_, v)| v),
-        };
-        if value.is_some_and(|v| v.split_whitespace().any(official_url)) {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
-fn existing(etc: &Path, apt: bool) -> std::io::Result<bool> {
-    if apt && configured(&etc.join("apt/sources.list"))? {
-        return Ok(true);
-    }
-    let dir = etc.join(if apt { "apt/sources.list.d" } else { "yum.repos.d" });
-    let entries = match fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-        Err(e) => return Err(e),
-    };
-    for entry in entries {
-        let path = entry?.path();
-        let ext = path.extension().and_then(|s| s.to_str());
-        if matches!((apt, ext), (true, Some("list" | "sources")) | (false, Some("repo"))) && configured(&path)? {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
-fn publish(outputs: &[(std::path::PathBuf, Vec<u8>)], output: &Output) -> Result<(), InstallFailure> {
-    use std::os::unix::fs::MetadataExt;
-    let mut created = Vec::new();
-    for (path, bytes) in outputs {
-        let result = (|| {
-            files::walk(path.parent().ok_or(std::io::ErrorKind::InvalidInput)?, Some(0o755))?;
-            files::under_parent(path, |p| {
-                match p.symlink_metadata() {
-                    Ok(meta) if meta.is_file() && meta.len() == bytes.len() as u64 && fs::read(p)? == *bytes => return Ok(()),
-                    Ok(_) => return Err(std::io::ErrorKind::AlreadyExists.into()),
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
-                    Err(e) => return Err(e),
-                }
-                let file = files::publish(p, bytes, 0o644, None, true)?;
-                created.push((path, bytes, file));
-                files::sync_parent(p)
-            })
-        })();
-        if let Err(e) = result {
-            output.append(format!("Cannot create {}: {e}\n", path.display()).as_bytes());
-            for (path, bytes, file) in created.into_iter().rev() {
-                let cleanup = files::under_parent(path, |p| {
-                    let now = p.symlink_metadata()?;
-                    let original = file.metadata()?;
-                    if (now.dev(), now.ino()) == (original.dev(), original.ino()) && fs::read(p)? == *bytes {
-                        fs::remove_file(p)?;
-                        files::sync_parent(p)?;
-                    }
-                    Ok(())
-                });
-                if let Err(err) = cleanup {
-                    output.append(format!("Cannot roll back {}: {err}\n", path.display()).as_bytes());
-                }
-            }
-            return Err(InstallFailure::Other);
-        }
-    }
-    Ok(())
+fn configured(etc: &Path, apt: bool) -> std::io::Result<bool> {
+    Ok(existing(etc, apt, None, official_url)?.is_some())
 }
 
 pub(crate) fn prepare(manager: &Manager, output: &Output) -> Result<Prepared, InstallFailure> {
@@ -207,7 +84,7 @@ pub(crate) fn prepare(manager: &Manager, output: &Output) -> Result<Prepared, In
         Some(Installer::Dnf) => etc.join(REPO),
         _ => return Err(InstallFailure::Other),
     };
-    if existing(etc, installer == Some(Installer::Apt)).map_err(file_error).map_err(error)? {
+    if configured(etc, installer == Some(Installer::Apt)).map_err(file_error).map_err(error)? {
         return Ok(Prepared::Existing);
     }
     if file.symlink_metadata().is_ok() {
@@ -294,7 +171,7 @@ pub(crate) fn source(manager: &Manager, limits: &exec::Limits<'_>) -> PackageSou
             .and_then(|out| String::from_utf8(out.stdout).ok())
     };
     let official = match packages::installer(limits) {
-        Some(Installer::Apt) if existing(etc, true).unwrap_or(false) => query(Program::AptCache, &["policy", "nginx"]).is_some_and(|policy| {
+        Some(Installer::Apt) if configured(etc, true).unwrap_or(false) => query(Program::AptCache, &["policy", "nginx"]).is_some_and(|policy| {
             let mut lines = policy.lines();
             lines.any(|line| line.trim_start().starts_with("*** "))
                 && lines

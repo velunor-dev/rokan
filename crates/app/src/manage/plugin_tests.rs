@@ -1,21 +1,29 @@
 use super::*;
 use crate::backend::mock::{MockRun, PluginScene};
-use crate::plugins::list::{PluginCommand, PluginStatus};
+use crate::plugins::list::{PluginCommand, PluginRow, PluginStatus};
 use crate::plugins::official::official;
 use crate::plugins::task::{PluginRunView, PluginTone};
 use crate::plugins::testing::{bundle, manifest};
-use rokan_core::collect::plugins::{
-    InstalledPlugin, PluginCause, PluginChunk, PluginFailure, PluginRelease, PluginSource, PluginState, PluginStep, PluginTask,
-};
+use rokan_core::collect::plugins::{PluginCause, PluginChunk, PluginFailure, PluginSource, PluginState, PluginStep, PluginTask};
 use serde_json::json;
 
 pub(super) type World = (Arc<App>, Arc<MockBackend>, Arc<ManageModel>);
 
 pub(super) async fn open(index: usize) -> World {
     let world = available(index).await;
-    world.2.select_section(ManageSection::Plugins);
-    world.2.refresh(false).wait().await;
+    open_first(&world.2).await;
     world
+}
+
+pub(super) async fn open_first(m: &ManageModel) {
+    m.refresh(false).wait().await;
+    let first = m.plugins_state().rows[0].id.clone();
+    m.select_plugin(Some(first)).wait().await;
+    assert_eq!(m.state().section, ManageSection::Plugins);
+}
+
+pub(super) fn row(m: &ManageModel, id: &str) -> Option<PluginRow> {
+    m.plugins_state().rows.into_iter().find(|row| row.id == id)
 }
 
 fn output(m: &ManageModel) -> String {
@@ -34,9 +42,7 @@ fn own(run: u64, id: &str, task: PluginTask) -> Own {
     let m = &official().iter().find(|b| b.package.manifest.id == id).unwrap().package.manifest;
     let title = m.name["en"].clone();
     Own {
-        summary: None,
         removal: None,
-        ports: None,
         run,
         id: id.into(),
         task,
@@ -46,7 +52,7 @@ fn own(run: u64, id: &str, task: PluginTask) -> Own {
     }
 }
 
-async fn start(mock: &MockBackend, m: &ManageModel, host: Uuid, id: &str, task: PluginTask) -> u64 {
+pub(super) async fn start(mock: &MockBackend, m: &ManageModel, host: Uuid, id: &str, task: PluginTask) -> u64 {
     let run = mock.start_foreign_run(host, id, task.clone());
     m.follow_own(own(run, id, task)).await;
     run
@@ -75,51 +81,76 @@ async fn section_is_linux_only() {
     m.select_section(ManageSection::Plugins);
     m.refresh(false).wait().await;
     let state = m.state();
-    assert_eq!((state.system, state.sections.contains(&ManageSection::Plugins)), (ManageSystem::Mac, false));
+    assert_eq!((state.system, state.plugins_nav.as_slice()), (ManageSystem::Mac, &[][..]));
     assert_eq!((state.section, m.plugins_state()), (ManageSection::Cron, PluginsPane::default()));
     m.refresh_plugins().wait().await;
-    assert!(!mock.calls().iter().any(|call| call.contains("plugin")));
+    let asked = |call: &String| call.contains("plugin") && call != method::PLUGIN_FILES;
+    assert!(!mock.calls().iter().any(asked));
 
     let (_app, _, m) = open(0).await;
-    let state = m.state();
-    assert_eq!((state.sections.last(), state.section), (Some(&ManageSection::Plugins), ManageSection::Plugins));
     let pane = m.plugins_state();
-    assert_eq!((pane.view, pane.task, pane.loading, pane.issue), (PluginView::List, None, false, None));
-    let shown: Vec<_> = pane.rows.iter().map(|row| (row.id.as_str(), row.status)).collect();
-    assert_eq!(shown, [("postgresql", PluginStatus::Installed), ("redis", PluginStatus::NotInstalled)]);
-    assert!(pane.headline.starts_with("prod-web-01 · ") && pane.install_file.title.ends_with('…') && pane.notes.len() == 2);
+    assert_eq!((pane.view, pane.task, pane.loading, pane.issue), (Some(PluginView::Page), None, false, None));
+    assert!(pane.rows[0].headline.starts_with("prod-web-01 · "));
+    assert!(!m.state().sections.contains(&ManageSection::Plugins));
 }
 
 #[tokio::test(start_paused = true)]
-async fn counts_say_what_needs_attention() {
+async fn the_sidebar_names_the_plugins_and_what_needs_attention() {
     for (index, scene, expected) in [
-        (0, None, (Some(1), false)),
-        (0, Some(PluginScene::None), (None, false)),
-        (0, Some(PluginScene::Running), (None, false)),
-        (0, Some(PluginScene::RunningScript), (Some(1), false)),
-        (0, Some(PluginScene::Many), (Some(1), true)),
-        (0, Some(PluginScene::Damaged), (Some(1), true)),
-        (6, None, (Some(1), true)),
+        (0, None, vec![("PostgreSQL", None, false)]),
+        (0, Some(PluginScene::None), vec![]),
+        (0, Some(PluginScene::Running), vec![("PostgreSQL", None, true)]),
+        (
+            0,
+            Some(PluginScene::RunningScript),
+            vec![("PostgreSQL", None, false), ("Node Exporter", None, true)],
+        ),
+        (0, Some(PluginScene::Damaged), vec![("PostgreSQL", Some("plugin-list-damaged"), false)]),
+        (4, None, vec![("Redis", Some("plugin-list-update"), false)]),
+        (6, None, vec![("Redis", Some("plugin-list-install-failed"), false)]),
     ] {
         let (_app, mock, m) = available(index).await;
         if let Some(scene) = scene {
             mock.set_plugin_scene(SHOWCASE_HOSTS[index], scene);
         }
         m.refresh(false).wait().await;
-        let counts = m.state().counts;
-        let count = counts.iter().find(|c| c.section == ManageSection::Plugins).unwrap();
-        assert_eq!((count.count, count.alert), expected, "{scene:?}, read from another section");
-        let certs = counts.iter().find(|c| c.section == ManageSection::Certs).unwrap();
-        assert_eq!(certs.alert, certs.count.is_some());
+        let nav = m.state().plugins_nav;
+        let shown: Vec<_> = nav.iter().map(|p| (p.name.as_str(), p.mark.clone(), p.busy)).collect();
+        let expected: Vec<_> = expected.into_iter().map(|(name, mark, busy)| (name, mark.map(crate::i18n::t), busy)).collect();
+        assert_eq!(shown, expected, "{scene:?}, read from another section");
+        let alert = |p: &PluginNav| p.mark.is_some() && p.mark != Some(crate::i18n::t("plugin-list-update"));
+        assert!(nav.iter().all(|p| p.alert == alert(p) && !p.selected), "{nav:?}");
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_page_of_a_plugin_needs_one() {
+    let (app, mock, m) = open(0).await;
+    let nav = |m: &ManageModel| m.state().plugins_nav.into_iter().filter(|p| p.selected).map(|p| p.id).collect::<Vec<_>>();
+    assert_eq!(nav(&m), ["postgresql"]);
+    m.select_section(ManageSection::Services);
+    assert!(nav(&m).is_empty());
+    m.select_plugin(Some("postgresql".into())).wait().await;
+    m.select_plugin(None).wait().await;
+    assert_eq!((m.state().section, nav(&m)), (ManageSection::default(), vec![]));
+
+    let jump = app.open_host_plugin(APT.to_string(), "postgresql".into()).unwrap();
+    assert_eq!((jump.connection, jump.section), (APT.to_string(), ManageSection::Plugins));
+    later("opened", || nav(&m) == ["postgresql"]).await;
+    mock.edit_plugins(APT, |list| list.clear());
+    m.refresh_plugins().wait().await;
+    let pane = m.plugins_state();
+    assert_eq!((m.state().section, pane.selected, pane.view), (ManageSection::default(), None, None));
+
+    app.open_host_plugin(APT.to_string(), "nothing".into()).unwrap();
+    m.refresh(false).wait().await;
+    assert_eq!(m.state().section, ManageSection::default(), "it is not on the host");
 }
 
 #[tokio::test(start_paused = true)]
 async fn failed_read_keeps_the_list() {
     let (_app, mock, m) = available(0).await;
-    assert_eq!(m.plugins_state().rows[0].status, PluginStatus::Checking, "never read is not empty");
-    m.select_section(ManageSection::Plugins);
-    m.refresh(false).wait().await;
+    open_first(&m).await;
     let before = m.plugins_state();
     mock.fail_next(method::MANAGE, crate::backend::BackendError::Unavailable);
     m.load_plugins(false).await;
@@ -131,31 +162,15 @@ async fn failed_read_keeps_the_list() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_firewall_read_after_the_list_renews_it() {
-    let (_app, _mock, m) = open(0).await;
-    let mut fw = m.firewall_state().unwrap();
-    m.inner.state.lock().unwrap().page.guard.firewall = None;
-    let absent = |m: &ManageModel| m.plugins_state().rows.into_iter().find(|r| r.id == "redis").unwrap().status;
-    assert_eq!(absent(&m), PluginStatus::Checking);
-    let version = m.state().plugins_version;
-    fw.pending = None;
-    m.sample_firewall(fw);
-    assert_eq!(absent(&m), PluginStatus::NotInstalled);
-    assert!(m.state().plugins_version > version);
-}
-
-#[tokio::test(start_paused = true)]
-async fn old_agent_asks_for_an_update() {
+async fn an_agent_without_plugins_leaves_the_other_sections_alone() {
     let (_app, mock, m) = available(0).await;
     mock.forget_plugin_requests(APT);
     m.refresh(false).wait().await;
-    assert_eq!(m.state().issue, None, "another section does not mind");
-    m.select_section(ManageSection::Plugins);
-    m.refresh(false).wait().await;
+    assert_eq!(m.state().issue, None);
+    m.refresh_plugins().wait().await;
     let pane = m.plugins_state();
     assert_eq!(pane.issue.unwrap().message, crate::i18n::t("manage-needs-update"));
-    assert!(pane.rows.iter().all(|row| row.status == PluginStatus::Checking));
-    assert_eq!(m.state().status, ManageStatus::Available);
+    assert!(pane.rows.is_empty() && m.state().status == ManageStatus::Available);
     assert!(!m.streaming(Stream::Plugin) && !mock.calls().iter().any(|call| call.contains("plugin_view")));
 }
 
@@ -165,7 +180,7 @@ async fn reconnect_resumes_the_run() {
     mock.hold_plugin_run(APT, PluginStep::Install);
     let run = start(&mock, &m, APT, "redis", PluginTask::Install).await;
     let pane = m.plugins_state();
-    assert_eq!((pane.selected.as_deref(), pane.view), (Some("redis"), PluginView::Task));
+    assert_eq!((pane.selected.as_deref(), pane.view), (Some("redis"), Some(PluginView::Task)));
     later("install script", || step_of(&m).is_some_and(|step| step == task(&m).steps[2].title)).await;
     let shown = task(&m);
     assert_eq!((shown.run, shown.tone, shown.has_output), (Some(run), PluginTone::Running, true));
@@ -179,7 +194,7 @@ async fn reconnect_resumes_the_run() {
     mock.release_plugin_run(APT);
     later("ended", || task(&m).tone == PluginTone::Done).await;
     let pane = m.plugins_state();
-    assert_eq!((pane.view, pane.rows[1].status), (PluginView::Page, PluginStatus::Installed));
+    assert_eq!((pane.view, pane.rows[1].status), (Some(PluginView::Page), PluginStatus::Installed));
     assert!(pane.task.unwrap().dismissable);
     for text in ["Setting up redis-server", "Configuration of redis is ready"] {
         assert_eq!(output(&m).matches(text).count(), 1);
@@ -191,12 +206,10 @@ async fn reconnect_resumes_the_run() {
 async fn replayed_run_has_no_second_effect() {
     let (app, mock, m) = available(0).await;
     mock.set_plugin_scene(APT, PluginScene::Done);
-    m.select_section(ManageSection::Plugins);
-    m.refresh(false).wait().await;
+    open_first(&m).await;
     until("replayed", || !m.streaming(Stream::Plugin)).await;
-    m.select_plugin(Some("postgresql".into()));
     let pane = m.plugins_state();
-    assert_eq!((pane.view, pane.task), (PluginView::Page, None), "another client's");
+    assert_eq!((pane.view, pane.task), (Some(PluginView::Page), None), "another client's");
     assert!(activity(&app).is_empty());
 
     start(&mock, &m, APT, "redis", PluginTask::Install).await;
@@ -216,7 +229,7 @@ async fn foreign_run_is_shown_and_cancellable() {
     let (app, mock, m) = open(0).await;
     mock.hold_plugin_run(APT, PluginStep::Install);
     let run = mock.start_foreign_run(APT, "redis", PluginTask::Install);
-    assert_eq!(m.plugins_state().rows[1].status, PluginStatus::NotInstalled, "nothing polls");
+    assert_eq!(row(&m, "redis"), None, "nothing polls");
     m.refresh_plugins().wait().await;
     m.select_plugin(Some("redis".into()));
     later("install script", || step_of(&m).is_some_and(|step| step == task(&m).steps[2].title)).await;
@@ -242,7 +255,7 @@ async fn foreign_run_is_shown_and_cancellable() {
     let commands: Vec<_> = task(&m).buttons.iter().map(|b| b.command).collect();
     assert_eq!(
         (m.plugins_state().view, commands),
-        (PluginView::Task, vec![PluginCommand::Retry, PluginCommand::Uninstall])
+        (Some(PluginView::Task), vec![PluginCommand::Retry, PluginCommand::Uninstall])
     );
     assert!(activity(&app).is_empty() && m.refusal(&ManageAction::Site).is_none());
 }
@@ -296,7 +309,7 @@ async fn a_stream_that_stays_lost_offers_a_refresh() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_finished_uninstallation_leaves_a_notice() {
+async fn a_finished_uninstallation_closes_the_page() {
     let (app, mock, m) = open(0).await;
     mock.hold_plugin_run(APT, PluginStep::Remove);
     let run = start(&mock, &m, APT, "postgresql", PluginTask::Uninstall).await;
@@ -305,143 +318,10 @@ async fn a_finished_uninstallation_leaves_a_notice() {
     assert!(shown.steps[0].detail.as_deref() == Some("postgresql.service") && shown.buttons[0].blocked.is_some());
     m.cancel_plugin_run(run).wait().await;
     assert!(!mock.calls().iter().any(|call| call.contains("plugin_cancel")));
-    m.select_section(ManageSection::Services);
     mock.release_plugin_run(APT);
-    later("ended elsewhere", || activity(&app).len() == 2).await;
-    m.select_section(ManageSection::Plugins);
-    let pane = m.plugins_state();
-    assert_eq!((pane.selected, pane.view, pane.task), (None, PluginView::List, None));
-    assert!(pane.notice.unwrap().contains("PostgreSQL"));
-    assert_eq!(pane.rows[0].status, PluginStatus::NotInstalled);
-    m.dismiss_plugin_notice();
-    assert_eq!(m.plugins_state().notice, None);
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_visible_uninstall_notice_closes_after_selection_changes() {
-    let (_app, mock, m) = open(0).await;
-    mock.set_plugin_scene(APT, PluginScene::Many);
-    m.refresh_plugins().wait().await;
-    start(&mock, &m, APT, "postgresql", PluginTask::Uninstall).await;
-    later("uninstalled", || m.plugins_state().notice.is_some()).await;
-    m.select_plugin(Some("redis".into())).wait().await;
-    let pane = m.plugins_state();
-    assert_eq!(pane.selected.as_deref(), Some("redis"));
-    assert!(pane.notice.unwrap().contains("PostgreSQL"));
-    m.dismiss_plugin_notice();
-    assert!(m.plugins_state().notice.is_none());
-}
-
-#[test]
-fn done_decides_our_result_even_if_the_list_disagrees() {
-    let failure = PluginFailure {
-        step: PluginStep::Update,
-        cause: PluginCause::Interrupted,
-    };
-    let plugin = |state, version: &str| {
-        let b = &official()[1];
-        InstalledPlugin {
-            id: b.package.manifest.id.clone(),
-            current: Some(PluginRelease {
-                version: version.into(),
-                source: PluginSource::Official,
-                sha256: String::new(),
-                manifest: String::new(),
-                files: Default::default(),
-                scripts_ok: true,
-            }),
-            target: None,
-            state,
-            step: None,
-            failure: (state != PluginState::Installed && state != PluginState::Updating).then(|| failure.clone()),
-            adopted: false,
-            added: vec![],
-            uninstall: None,
-            output: None,
-        }
-    };
-    use PluginState as S;
-    let (new, old) = (official()[1].package.manifest.version.clone(), "0.1.0");
-    let action = PluginTask::Action { action: "a".into() };
-    for (kind, done, list, expected, name) in [
-        (
-            PluginTask::Update,
-            Some(Ok(())),
-            Some(vec![plugin(S::UpdateFailed, old)]),
-            Some(false),
-            "the end was not saved",
-        ),
-        (
-            PluginTask::Update,
-            Some(Err(failure.clone())),
-            Some(vec![plugin(S::Installed, &new)]),
-            Some(true),
-            "it was",
-        ),
-        (
-            PluginTask::Update,
-            Some(Ok(())),
-            Some(vec![plugin(S::Updating, old)]),
-            Some(false),
-            "another one has begun",
-        ),
-        (PluginTask::Update, Some(Ok(())), None, Some(false), "no list"),
-        (PluginTask::Update, None, None, None, "neither"),
-        (
-            PluginTask::Update,
-            None,
-            Some(vec![plugin(S::Installed, &new)]),
-            Some(false),
-            "same version after restart",
-        ),
-        (
-            PluginTask::Update,
-            None,
-            Some(vec![plugin(S::Installed, old)]),
-            None,
-            "other version after restart",
-        ),
-        (PluginTask::Install, None, Some(vec![]), None, "removed since"),
-        (PluginTask::Uninstall, None, Some(vec![]), Some(false), "gone"),
-        (action.clone(), Some(Ok(())), Some(vec![plugin(S::Installed, old)]), Some(false), "an action"),
-        (action, None, Some(vec![plugin(S::Installed, old)]), None, "an action the agent forgot"),
-    ] {
-        let mut h = HostPlugins::default();
-        h.own = Some(own(7, "redis", kind.clone()));
-        let kept = done.is_none() && list.is_none();
-        h.receive(
-            PluginChunk::Started {
-                run: 7,
-                id: "redis".into(),
-                version: new.clone(),
-                task: kind.clone(),
-                retry: false,
-            },
-            1,
-        );
-        if let Some(done) = done {
-            let state = None;
-            let failure = done.err();
-            h.receive(
-                PluginChunk::Done {
-                    run: 7,
-                    id: "redis".into(),
-                    task: kind,
-                    state,
-                    failure,
-                },
-                1,
-            );
-        } else {
-            h.receive(PluginChunk::Idle, 2);
-        }
-        if let Some(list) = list {
-            h.listed(list, 3);
-        }
-        let failed = h.settle().and_then(|(_, failed)| failed);
-        assert_eq!((failed, h.own.is_some()), (expected, kept), "{name}");
-        assert!(h.settle().is_none());
-    }
+    later("ended", || activity(&app).len() == 2).await;
+    assert_eq!(m.plugins_state(), PluginsPane::default());
+    assert_eq!(m.state().section, ManageSection::default());
 }
 
 #[tokio::test(start_paused = true)]
@@ -456,7 +336,7 @@ async fn package_install_end_is_seen_while_a_plugin_runs() {
         mock.hold_plugin_run(APT, PluginStep::Install);
         start(&mock, &m, APT, "redis", PluginTask::Install).await;
         let package = || m.package_state().job.is_some_and(|j| j.done.is_some());
-        let plugin = || m.plugins_state().task.is_some_and(|t| t.tone == PluginTone::Done);
+        let plugin = || m.inspect(|s| s.running_plugin().is_none()) == Some(true);
         if package_first {
             gate.release();
             later("package", package).await;
@@ -492,7 +372,8 @@ async fn a_plugin_task_names_itself_when_it_refuses() {
     assert!(error.to_string().contains("Redis"), "{error}");
     assert!(!mock.calls().iter().any(|call| call.starts_with(method::AGENT_UNINSTALL)));
     let rows = m.plugins_state();
-    assert!(rows.install_file.blocked.unwrap().contains("Redis"));
+    let blocked = rows.rows[0].menu.iter().find(|b| b.command == PluginCommand::Uninstall).unwrap();
+    assert!(blocked.blocked.as_ref().unwrap().contains("Redis"));
     until("followed", || m.streaming(Stream::Plugin)).await;
     mock.release_plugin_run(APT);
     later("free without the section", || m.refusal(&ManageAction::Site).is_none()).await;
@@ -522,7 +403,7 @@ async fn switching_hosts_keeps_each_run() {
     m.refresh(false).wait().await;
     let pane = m.plugins_state();
     assert_eq!((pane.selected, pane.task), (None, None));
-    assert_eq!(pane.rows[1].status, PluginStatus::UpdateAvailable);
+    assert_eq!(pane.rows[0].status, PluginStatus::UpdateAvailable);
     assert_eq!(m.refusal(&ManageAction::Site), None, "the other host's task");
     mock.release_plugin_run(APT);
     tokio::time::sleep(Duration::from_secs(5)).await;
@@ -531,6 +412,7 @@ async fn switching_hosts_keeps_each_run() {
     later("first host", || m.state().status == ManageStatus::Available).await;
     m.refresh(false).wait().await;
     until("ended", || !m.streaming(Stream::Plugin)).await;
+    m.select_plugin(Some("redis".into())).wait().await;
     let ended = task(&m);
     assert_eq!((ended.id.as_str(), ended.tone, ended.has_output), ("redis", PluginTone::Done, true));
     assert!(run > 0 && activity(&app).len() == 2);
@@ -540,10 +422,8 @@ async fn switching_hosts_keeps_each_run() {
 async fn a_plugin_without_a_page_says_why() {
     let (_app, mock, m) = available(0).await;
     mock.set_plugin_scene(APT, PluginScene::Damaged);
-    m.select_section(ManageSection::Plugins);
-    m.refresh(false).wait().await;
-    m.select_plugin(Some("postgresql".into()));
-    let PluginView::Notice { title, raw, button, .. } = m.plugins_state().view else {
+    open_first(&m).await;
+    let Some(PluginView::Notice { title, raw, button, .. }) = m.plugins_state().view else {
         panic!()
     };
     assert!(title.contains("PostgreSQL") && raw.unwrap().contains("plugin.json is damaged"));
@@ -556,7 +436,7 @@ async fn a_plugin_without_a_page_says_why() {
     });
     m.refresh_plugins().wait().await;
     m.select_plugin(Some("redis".into()));
-    let PluginView::Notice { title, raw, button, .. } = m.plugins_state().view else {
+    let Some(PluginView::Notice { title, raw, button, .. }) = m.plugins_state().view else {
         panic!()
     };
     assert!(title.contains("Redis") && raw.is_none());
@@ -565,7 +445,7 @@ async fn a_plugin_without_a_page_says_why() {
     assert_eq!(m.plugins_state().selected.as_deref(), Some("redis"));
     mock.edit_plugins(APT, |list| list.retain(|p| p.id != "redis"));
     m.refresh_plugins().wait().await;
-    assert_eq!((m.plugins_state().selected, m.plugins_state().view), (None, PluginView::List));
+    assert_eq!((m.plugins_state().selected, m.plugins_state().view), (None, None));
 }
 
 #[tokio::test(start_paused = true)]
@@ -585,7 +465,7 @@ async fn a_failure_looks_the_same_after_a_restart() {
     start(&mock, &m, DNF, "redis", PluginTask::Update).await;
     later("failed", || task(&m).tone == PluginTone::Failed).await;
     let mut live = task(&m);
-    assert_eq!((m.plugins_state().view, output(&m).as_str()), (PluginView::Page, "half[31m way\n"));
+    assert_eq!((m.plugins_state().view, output(&m).as_str()), (Some(PluginView::Page), "half[31m way\n"));
     mock.restart_agent(DNF);
     mock.edit_plugins(DNF, |list| list[0].output = Some("stored".into()));
     m.refresh_plugins().wait().await;
@@ -610,11 +490,10 @@ async fn the_done_scene_has_a_banner_and_output() {
     let (app, mock, m) = available(0).await;
     let _ = app.mock.set(mock);
     assert!(app.mock_plugins(APT.to_string(), PluginScene::Done));
-    m.select_section(ManageSection::Plugins);
-    m.refresh(false).wait().await;
+    open_first(&m).await;
     until("replayed", || !m.streaming(Stream::Plugin)).await;
     let banner = task(&m);
-    assert_eq!((m.plugins_state().view, banner.tone), (PluginView::Page, PluginTone::Done));
+    assert_eq!((m.plugins_state().view, banner.tone), (Some(PluginView::Page), PluginTone::Done));
     assert!(banner.dismissable && banner.has_output && output(&m).contains("Setting up postgresql"));
 }
 
@@ -640,15 +519,12 @@ async fn a_long_action_ends_over_the_page() {
             r.source = PluginSource::File;
             list.push(p);
         });
-        m.select_section(ManageSection::Plugins);
-        m.refresh(false).wait().await;
+        open_first(&m).await;
         mock.hold_plugin_run(APT, PluginStep::Action);
         let run = mock.start_foreign_run(APT, "demo", backup());
         let title = "Back up".to_owned();
         let own = Own {
-            summary: None,
             removal: None,
-            ports: None,
             run,
             id: "demo".into(),
             task: backup(),
@@ -658,7 +534,7 @@ async fn a_long_action_ends_over_the_page() {
         };
         m.follow_own(own).await;
         later("running", || task(&m).has_output).await;
-        assert!(m.plugins_state().view == PluginView::Page && task(&m).title.contains("Back up"));
+        assert!(m.plugins_state().view == Some(PluginView::Page) && task(&m).title.contains("Back up"));
         match ends {
             "well" => assert!(mock.release_plugin_run(APT)),
             "cancelled" => m.cancel_plugin_run(run).wait().await,
@@ -700,9 +576,7 @@ async fn an_uninstallation_names_the_services_in_use() {
         target.manifest = target.manifest.replace("valkey.service", "later.service");
         list[0].target = Some(target);
     });
-    m.select_section(ManageSection::Plugins);
-    m.refresh(false).wait().await;
-    m.select_plugin(Some("redis".into()));
+    open_first(&m).await;
     assert_eq!(task(&m).steps[0].detail.as_deref(), Some("valkey.service"));
 }
 #[tokio::test(start_paused = true)]
@@ -753,7 +627,7 @@ async fn other_sections_refresh_a_listed_task_after_losing_the_stream() {
         mock.fail_plugin_views(APT, false);
         m.select_section(ManageSection::Sites);
         m.refresh(periodic).wait().await;
-        until("following", || task(&m).run.is_some()).await;
+        until("following", || m.inspect(|s| s.host_plugins().is_some_and(|h| h.run.is_some())) == Some(true)).await;
         mock.release_plugin_run(APT);
         later("free", || m.refusal(&ManageAction::Site).is_none()).await;
     }
@@ -769,7 +643,7 @@ async fn done_survives_an_unreadable_list() {
     m.cancel_plugin_run(task(&m).run.unwrap()).wait().await;
     later("ended", || activity(&app).len() == 2).await;
     assert_eq!(task(&m).tone, PluginTone::Failed);
-    assert!(m.plugins_state().issue.is_some() && !m.plugins_state().rows[1].busy);
+    assert!(m.plugins_state().issue.is_some() && m.plugins_state().rows.iter().all(|r| !r.busy));
     assert_eq!(task(&m).buttons[0].command, PluginCommand::Refresh);
     assert_eq!(m.refusal(&ManageAction::Site), None);
     mock.fail_plugin_lists(APT, false);

@@ -197,6 +197,7 @@ pub struct ManageSnapshot {
     pub service_version: u64,
     pub cron_version: u64,
     pub job_version: u64,
+    pub plugins_nav: Vec<super::PluginNav>,
     pub plugins_version: u64,
     pub plugin_page_version: u64,
     pub plugin_dialog_version: u64,

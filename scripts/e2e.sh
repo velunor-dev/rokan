@@ -12,7 +12,7 @@
 # run each prebuilt benchmark separately with --run.
 # Both plugin tests use local rokan-plugin-test images only, never pulled (CONTRIBUTING.md).
 # e2e_plugins_real runs offline on Debian 13 and 12. Only --run e2e_official_real uses distribution
-# mirrors, on both Debians, Rocky 10 and emulated Arch in parallel.
+# mirrors and the official sources of the plugins, on both Debians, Rocky 10 and emulated Arch in parallel.
 # --run e2e_tunnels_real, by hand only, joins three hosts with systemd and a firewall: Debian with ufw, Rocky with
 # firewalld, and Debian again. The app and the hosts find each other by the same names: here a name below .localhost is
 # loopback, where the SSH ports are published, there /etc/hosts leads to the address in the network. That is one of the

@@ -378,12 +378,6 @@ impl Block<'_> {
         match b {
             Services { rows, .. } => {
                 let r = &rows[idx];
-                let dot = match r.dot {
-                    ManageDot::Ok => ui::Status::Ok,
-                    ManageDot::Alert => ui::Status::Alert,
-                    ManageDot::Warn => ui::Status::Warn,
-                    ManageDot::Offline => ui::Status::Offline,
-                };
                 row = row
                     .child(cell(0, r.unit.clone()).text_ellipsis_middle().font_family(theme.terminal_family.clone()))
                     .child(
@@ -392,7 +386,7 @@ impl Block<'_> {
                             .flex()
                             .items_center()
                             .gap(px(m.spacing[0]))
-                            .when(!r.commands.is_empty(), |d| d.child(ui::status_dot("status", dot, theme)))
+                            .when(!r.commands.is_empty(), |d| d.child(ui::status_dot("status", r.dot.into(), theme)))
                             .child(r.state.clone())
                             .when_some(r.state_note.clone(), |d, n| {
                                 d.child(ui::clipped("note", n, theme).min_w_0().text_color(theme.color(TextTertiary)))
@@ -594,17 +588,10 @@ pub(super) mod tests {
     use gpui_kit::{TestAppContext, VisualTestContext, test::TestWindowExt};
     use rokan_app::backend::mock::method::MANAGE;
     pub(in crate::manage) fn selected(cx: &mut TestAppContext, host: u32) -> (Scene, &mut VisualTestContext) {
-        let (s, cx) = Scene::ready(cx, host, ManageSection::Plugins);
-        click(cx, if host == 0 { "postgresql" } else { "redis" });
-        s.wait(cx, |m| {
-            m.model.settled()
-                && m.plugins.page.as_ref().is_some_and(|page| {
-                    page.blocks.iter().all(|b| match b {
-                        Table { load, .. } | Status { load, .. } => load.loaded && !load.loading,
-                        _ => true,
-                    })
-                })
-        });
+        let (s, cx) = Scene::ready(cx, host, ManageSection::Services);
+        let id = if host == 0 { "postgresql" } else { "redis" };
+        s.select(id, cx);
+        s.wait(cx, |m| m.model.settled() && m.shows_plugin(id));
         finish_frames(cx);
         (s, cx)
     }
@@ -781,9 +768,7 @@ pub(super) mod tests {
             }
             click(cx, (id, 0usize));
             s.wait(cx, |m| m.section() == section && m.model.settled());
-            s.store.update(cx, |m, cx| m.set_section(ManageSection::Plugins, cx));
-            s.wait(cx, |m| m.plugins.page.is_some() && m.model.settled());
-            finish_frames(cx)
+            s.select("postgresql", cx)
         }
         shutdown(&s.root, cx)
     }

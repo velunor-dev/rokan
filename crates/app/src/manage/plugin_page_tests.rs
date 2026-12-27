@@ -1,11 +1,11 @@
-use super::plugin_dialog_tests::{confirm, ready, sent};
-use super::plugin_tests::{APT, DNF, World, activity, open, task};
+use super::plugin_dialog_tests::sent;
+use super::plugin_tests::{APT, DNF, World, activity, open, start, task};
 use super::*;
-use crate::backend::mock::{MockRun, PluginScene};
+use crate::backend::mock::PluginScene;
 use crate::plugins::form::{PluginForm, PluginInput};
 use crate::plugins::page::{PluginBlock, PluginLoad, PluginRowBlock};
 use crate::plugins::testing::{bundle, manifest};
-use rokan_core::collect::plugins::{PluginCause, PluginFailure, PluginFault, PluginRows, PluginSource, PluginState, PluginStep, PluginTask};
+use rokan_core::collect::plugins::{PluginFault, PluginRows, PluginSource, PluginState, PluginStep, PluginTask};
 use serde_json::{Value, json};
 
 async fn selected(index: usize) -> World {
@@ -99,13 +99,13 @@ async fn action_goes_before_waiting_queries() {
 async fn no_queries_during_a_run() {
     let (_app, mock, m) = open(0).await;
     mock.hold_plugin_run(APT, PluginStep::Install);
-    let ticket = ready(&m).await;
-    m.answer_plugin_install(ticket, true, vec![]).wait().await;
+    let before = sent(&mock, "plugin_query").len();
+    start(&mock, &m, APT, "redis", PluginTask::Install).await;
     m.refresh_plugin_page().wait().await;
-    assert!(sent(&mock, "plugin_query").is_empty());
+    assert_eq!(sent(&mock, "plugin_query").len(), before);
     later("install step", || task(&m).steps[2].mark == StepMark::Running).await;
     assert!(mock.release_plugin_run(APT));
-    later("queries after Done", || sent(&mock, "plugin_query").len() == 3).await;
+    later("queries after Done", || sent(&mock, "plugin_query").len() == before + 3).await;
 }
 
 #[tokio::test(start_paused = true)]
@@ -113,8 +113,8 @@ async fn busy_is_retried_then_shown() {
     let (_app, mock, m) = open(0).await;
     mock.plugin_rows(APT, "postgresql", "roles", Err(wire::ManageError::Busy));
     let start = tokio::time::Instant::now();
-    m.select_plugin(Some("postgresql".into())).wait().await;
-    assert_eq!(sent(&mock, "plugin_query").iter().filter(|c| c.ends_with(" roles")).count(), 4);
+    m.refresh_plugin_page().wait().await;
+    assert_eq!(sent(&mock, "plugin_query").iter().filter(|c| c.ends_with(" roles")).count(), 5);
     assert!(start.elapsed() >= Duration::from_secs(3));
     assert!(load(&m, "roles").failure.is_some());
 }
@@ -126,7 +126,7 @@ async fn a_refused_query_names_the_plugin() {
         state: Some(PluginState::UninstallFailed),
     };
     mock.plugin_rows(APT, "postgresql", "roles", Err(wire::ManageError::Plugin { fault }));
-    m.select_plugin(Some("postgresql".into())).wait().await;
+    m.refresh_plugin_page().wait().await;
     let message = load(&m, "roles").failure.unwrap().message;
     assert!(message.contains("PostgreSQL"), "{message}");
 }
@@ -268,83 +268,6 @@ async fn passwords_leave_no_trace() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn ports_open_only_for_our_finished_run() {
-    for case in ["own", "lost", "foreign", "failed", "unchecked"] {
-        let (_app, mock, m) = open(0).await;
-        if case == "foreign" {
-            mock.start_foreign_run(APT, "redis", PluginTask::Install);
-            m.refresh_plugins().wait().await;
-        } else {
-            let ticket = ready(&m).await;
-            assert!(confirm(&m).ports[0].offered);
-            if case == "lost" {
-                mock.lose_plugin_reply(APT);
-            }
-            if case == "failed" {
-                mock.script_plugin_run(
-                    APT,
-                    MockRun {
-                        failure: Some(PluginFailure {
-                            step: PluginStep::Install,
-                            cause: PluginCause::Interrupted,
-                        }),
-                        ..Default::default()
-                    },
-                );
-            }
-            let ports = if case == "unchecked" { vec![9] } else { vec![0, 0, 9] };
-            m.answer_plugin_install(ticket, true, ports).wait().await;
-        }
-        tokio::time::sleep(Duration::from_secs(20)).await;
-        m.refresh_plugins().wait().await;
-        tokio::time::sleep(Duration::from_secs(10)).await;
-        let expected = if case == "own" { vec!["apply", "confirm"] } else { vec![] };
-        assert_eq!(firewall_calls(&mock), expected, "{case}");
-    }
-}
-
-#[tokio::test(start_paused = true)]
-async fn chosen_port_that_moved_is_not_opened() {
-    let (_app, mock, m) = open(0).await;
-    let ticket = ready(&m).await;
-    mock.plugin_rows(APT, "redis", "settings", Ok(data(json!([{"port":6380}]))));
-    m.answer_plugin_install(ticket, true, vec![0]).wait().await;
-    later("moved", || m.plugins_state().notice.is_some()).await;
-    assert!(m.plugins_state().notice.unwrap().contains("6380"));
-    assert!(firewall_calls(&mock).is_empty());
-    m.open_plugin_port(0).wait().await;
-    let q = m.guard_state().question.unwrap();
-    assert!(matches!(q.change,FirewallChange::Add{rule,..} if rule==tcp_rule(6380)));
-    m.answer_firewall(q.ticket, true, false).wait().await;
-    assert_eq!(firewall_calls(&mock), ["apply", "confirm"]);
-}
-
-#[tokio::test(start_paused = true)]
-async fn revert_stops_the_remaining_ports() {
-    let (_app, mock, m) = open(0).await;
-    let dir = tempfile::tempdir().unwrap();
-    let ports = [7001, 7002].map(|port| json!({"label":{"en":"Demo"},"port":port,"protocol":"tcp"}));
-    let b = bundle(manifest(json!({"ports":ports})), &[], PluginSource::File);
-    let path = dir.path().join("demo.tar.gz");
-    std::fs::write(&path, &b.bytes).unwrap();
-    m.open_plugin_file(path.to_string_lossy().into_owned()).wait().await;
-    mock.set_reachable(APT, vec![false, false]);
-    m.answer_plugin_install(confirm(&m).ticket, true, vec![0, 1]).wait().await;
-    later("stopped", || m.plugins_state().notice.is_some()).await;
-    assert!(m.plugins_state().notice.unwrap().contains("7002"));
-    assert_eq!(firewall_calls(&mock), ["apply", "revert"]);
-    assert_eq!(task(&m).id, "demo");
-    let run = task(&m).run.unwrap();
-    m.dismiss_plugin_task(run + 1);
-    assert_eq!(task(&m).run, Some(run));
-    m.dismiss_plugin_task(run);
-    assert!(m.plugins_state().task.is_none());
-    assert!(m.plugins_state().notice.unwrap().contains("7002"));
-    m.dismiss_plugin_notice();
-    assert!(m.plugins_state().notice.is_none());
-}
-
-#[tokio::test(start_paused = true)]
 async fn log_and_service_jumps_carry_the_unit() {
     let (_app, mock, m) = selected(0).await;
     let unit = "postgresql.service".to_owned();
@@ -387,42 +310,6 @@ async fn plugin_firewall_scene_matches_the_two_services() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn changed_release_or_missing_current_cannot_open_ports() {
-    for case in ["version", "sha", "unread", "restart_after_done"] {
-        let (app, mock, m) = open(0).await;
-        mock.hold_plugin_run(APT, PluginStep::Install);
-        let ticket = ready(&m).await;
-        m.answer_plugin_install(ticket, true, vec![0]).wait().await;
-        later("held", || task(&m).steps[2].mark == StepMark::Running).await;
-        mock.fail_plugin_lists(APT, true);
-        assert!(mock.release_plugin_run(APT));
-        later("ended", || activity(&app).len() == 2).await;
-        if case == "restart_after_done" {
-            mock.restart_agent(APT);
-        }
-        if case == "unread" {
-            mock.plugin_rows(APT, "redis", "settings", Err(wire::ManageError::NotFound));
-        }
-        mock.edit_plugins(APT, |list| {
-            let r = list.iter_mut().find(|p| p.id == "redis").unwrap().current.as_mut().unwrap();
-            match case {
-                "version" => r.version = "2.0.0".into(),
-                "sha" => r.sha256 = "a".repeat(64),
-                _ => {}
-            }
-        });
-        mock.fail_plugin_lists(APT, false);
-        m.refresh_plugins().wait().await;
-        tokio::time::sleep(Duration::from_secs(5)).await;
-        if case == "restart_after_done" {
-            assert_eq!(firewall_calls(&mock), ["apply", "confirm"], "matching Done was already received");
-        } else {
-            assert!(firewall_calls(&mock).is_empty(), "{case}");
-        }
-    }
-}
-
-#[tokio::test(start_paused = true)]
 async fn periodic_guard_refresh_only_reads_firewall() {
     let (_app, mock, m) = selected(4).await;
     m.open_plugin_port(0).wait().await;
@@ -440,26 +327,6 @@ async fn periodic_guard_refresh_only_reads_firewall() {
     gate.release();
     w.wait().await;
     assert!(m.plugins_state().port_note.is_none());
-}
-
-#[tokio::test(start_paused = true)]
-async fn idle_after_an_unseen_success_grants_no_ports() {
-    let (app, mock, m) = open(0).await;
-    mock.hold_plugin_run(APT, PluginStep::Install);
-    let ticket = ready(&m).await;
-    m.answer_plugin_install(ticket, true, vec![0]).wait().await;
-    later("install", || task(&m).steps[2].mark == StepMark::Running).await;
-    mock.fail_plugin_views(APT, true);
-    mock.drop_plugin_views(APT);
-    assert!(mock.release_plugin_run(APT));
-    tokio::time::sleep(Duration::from_secs(20)).await;
-    m.refresh_plugins().wait().await;
-    mock.restart_agent(APT);
-    mock.fail_plugin_views(APT, false);
-    m.refresh_plugins().wait().await;
-    later("settled", || activity(&app).len() == 2).await;
-    assert_eq!(activity(&app)[0], ActivityKind::ManagementDone);
-    assert!(firewall_calls(&mock).is_empty());
 }
 
 #[tokio::test(start_paused = true)]
@@ -497,38 +364,6 @@ async fn opening_a_port_advances_only_after_confirmation_and_cancel_clears_busy(
 }
 
 #[tokio::test(start_paused = true)]
-async fn automatic_ports_continue_only_on_success() {
-    for fail in ["none", "error", "question"] {
-        let (_app, mock, m) = open(0).await;
-        let dir = tempfile::tempdir().unwrap();
-        let ports = [7001, 7002].map(|port| json!({"label":{"en":"Demo"},"port":port,"protocol":"udp"}));
-        let b = bundle(manifest(json!({"ports":ports})), &[], PluginSource::File);
-        let path = dir.path().join("demo.tar.gz");
-        std::fs::write(&path, &b.bytes).unwrap();
-        m.open_plugin_file(path.to_string_lossy().into_owned()).wait().await;
-        match fail {
-            "error" => mock.fail_firewall(APT, wire::ManageError::Failed { message: "error".into() }),
-            "question" => mock.fail_firewall(APT, wire::ManageError::SshLockout),
-            _ => {}
-        }
-        m.answer_plugin_install(confirm(&m).ticket, true, vec![1, 0]).wait().await;
-        tokio::time::sleep(Duration::from_secs(30)).await;
-        if fail == "none" {
-            assert_eq!(firewall_calls(&mock), ["apply", "confirm", "apply", "confirm"]);
-            assert!(m.plugins_state().notice.is_none());
-        } else {
-            if fail == "question" {
-                assert_eq!(firewall_calls(&mock), ["apply"])
-            } else {
-                assert_eq!(firewall_calls(&mock), ["apply", "confirm"])
-            }
-            assert!(m.plugins_state().notice.unwrap().contains("7002"));
-            assert_eq!(m.guard_state().question.is_some(), fail == "question");
-        }
-    }
-}
-
-#[tokio::test(start_paused = true)]
 async fn returning_to_the_section_reloads_settings_before_save() {
     let (_app, mock, m) = selected(4).await;
     m.select_section(ManageSection::Services);
@@ -538,8 +373,9 @@ async fn returning_to_the_section_reloads_settings_before_save() {
         "settings",
         Ok(data(json!([{"bind":"127.0.0.1","port":6400,"password_required":true}]))),
     );
-    m.select_section(ManageSection::Plugins);
+    let read = m.select_plugin(Some("redis".into()));
     m.request_plugin_action("access".into(), None).wait().await;
+    read.wait().await;
     let f = form(&m);
     assert_eq!(f.fields[1].text, "6400");
     let values = f
@@ -654,16 +490,17 @@ async fn a_host_serializes_queries_across_plugins() {
     mock.set_plugin_scene(APT, PluginScene::Many);
     m.refresh_plugins().wait().await;
     let gate = hold(&mock, 1);
-    let first = m.select_plugin(Some("postgresql".into()));
+    let before = sent(&mock, "plugin_query").len();
+    let first = m.select_plugin(Some("redis".into()));
     gate.entered().await;
-    let second = m.select_plugin(Some("redis".into()));
+    let second = m.select_plugin(Some("postgresql".into()));
     tokio::time::sleep(Duration::from_secs(1)).await;
-    let count = sent(&mock, "plugin_query").len();
+    let count = sent(&mock, "plugin_query").len() - before;
     gate.release();
     first.wait().await;
     second.wait().await;
     assert_eq!(count, 1);
-    assert!(load(&m, "settings").loaded);
+    assert!(load(&m, "roles").loaded);
 }
 
 #[tokio::test(start_paused = true)]
@@ -700,23 +537,6 @@ async fn manual_port_uses_the_displayed_value_during_refresh() {
     assert!(matches!(q.change,FirewallChange::Add{rule,..} if rule==tcp_rule(6380)));
 }
 
-#[tokio::test(start_paused = true)]
-async fn automatic_ports_require_their_own_firewall_read() {
-    let (_app, mock, m) = open(0).await;
-    mock.hold_plugin_run(APT, PluginStep::Install);
-    let ticket = ready(&m).await;
-    m.answer_plugin_install(ticket, true, vec![0]).wait().await;
-    later("install", || task(&m).steps[2].mark == StepMark::Running).await;
-    let gate = hold(&mock, 6);
-    assert!(mock.release_plugin_run(APT));
-    gate.entered().await;
-    mock.fail_next(method::MANAGE, crate::backend::BackendError::Unavailable);
-    gate.release();
-    tokio::time::sleep(Duration::from_secs(10)).await;
-    assert!(firewall_calls(&mock).is_empty());
-    assert!(m.plugins_state().notice.unwrap().contains("6379"));
-}
-
 fn database_service(m: &ManageModel) -> crate::plugins::page::PluginServiceRow {
     m.plugin_page()
         .unwrap()
@@ -737,27 +557,22 @@ async fn plugin_refresh_and_reentry_read_services() {
     assert_eq!(database_service(&m).commands, [ServiceAction::Start]);
     m.select_section(ManageSection::Logs);
     mock.set_plugin_scene(APT, PluginScene::Many);
-    m.select_section(ManageSection::Plugins);
-    m.refresh(false).wait().await;
+    m.select_plugin(Some("postgresql".into())).wait().await;
     assert!(database_service(&m).commands.contains(&ServiceAction::Restart));
 }
 
 #[tokio::test(start_paused = true)]
 async fn unread_system_services_are_unknown() {
-    let (_app, mock, m) = available(0).await;
-    m.select_section(ManageSection::Plugins);
+    let (_app, mock, m) = open(0).await;
     mock.fail_next(method::MANAGE, crate::backend::BackendError::Unavailable);
     m.refresh_services().await;
-    m.load_plugins(false).await;
-    m.select_plugin(Some("postgresql".into())).wait().await;
     assert_eq!(database_service(&m).state, "—");
 }
 
 #[tokio::test(start_paused = true)]
 async fn dismissing_a_notice_never_closes_an_ended_run() {
-    let (_app, _mock, m) = open(0).await;
-    let ticket = ready(&m).await;
-    m.answer_plugin_install(ticket, true, vec![]).wait().await;
+    let (_app, mock, m) = open(0).await;
+    start(&mock, &m, APT, "redis", PluginTask::Install).await;
     later("ended", || task(&m).dismissable).await;
     m.dismiss_plugin_notice();
     assert!(m.plugins_state().task.is_some());
@@ -913,7 +728,7 @@ async fn a_service_confirmation_of_a_removed_plugin_is_withdrawn() {
     m.answer_service(ticket, true).wait().await;
     assert!(m.service_state().pending.is_none());
     assert!(m.inspect(|s| s.page.service_version).unwrap() > version);
-    assert_eq!(m.plugins_state().notice, Some(crate::i18n::t("plugin-dialog-changed")));
+    assert_eq!(m.state().section, ManageSection::default());
 }
 
 #[tokio::test(start_paused = true)]

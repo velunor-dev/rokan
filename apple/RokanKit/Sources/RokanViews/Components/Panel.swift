@@ -152,7 +152,9 @@ struct ListRow: View {
     @Environment(\.truncationMode) private var truncationMode
     var time: String?
     var state: DotState?
+    var busy = false
     var symbol: Icon?
+    var image: NSImage?
     var symbolColor = ThemeColorName.textTertiary
     var animateIcon = false
     let text: String
@@ -184,10 +186,10 @@ struct ListRow: View {
                     .numeric()
                     .frame(width: theme.spacing(6) + theme.spacing(1), alignment: .leading)
             }
-            if let state { StatusDot(state: state) }
+            if busy { Spinner() } else if let state { StatusDot(state: state) }
             if let symbol {
                 let size = CGFloat(theme.metrics.iconSmall)
-                Image(icon: symbol).glyph(size)
+                Image(nsImage: image ?? .icon(symbol)).renderingMode(.template).glyph(size)
                     .hoverAct(animateIcon ? symbol : nil, size: size, color: .textTertiary, hovering: hovering, motion: motion)
                     .foregroundStyle(theme.color(symbolColor))
                     .accessibilityHidden(true)

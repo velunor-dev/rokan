@@ -26,6 +26,10 @@
 //! A Docker probe or refresh returning `None` ends polling without changing the current status.
 //! The mock uses this to stay at Connecting or Loading. Only an explicit retry probes interactively.
 //!
+//! Plugin files are named by their path below the plugins directory, with `/` on every system. One that cannot be
+//! read is listed as empty, so its plugin shows as damaged. Saving `None` deletes, and a missing file is no error.
+//! `plugin_download` gets a file of the public catalog: the request says nothing about the user or this computer.
+//!
 //! `Unapproved` names the access keys that would reach `group` although nobody agreed to that yet.
 //! `Rejected` is a server that refuses to run commands. `addresses` resolves a name on this
 //! computer, not on a server. `wants_agent_install` also asks whether the line leads to the computer
@@ -88,6 +92,7 @@ pub type GrantedKey = (access::AccessKey, Vec<Uuid>);
 pub type CountedSecret = (rokan_core::platform_secrets::PlatformSecret, u32);
 pub type EnvRead = (Zeroizing<Vec<u8>>, EnvSource);
 pub type SecretValues = Vec<(String, Zeroizing<String>)>;
+pub type PluginFile = (String, Vec<u8>);
 
 fn active_key(key: &access::AccessKey, now: i64) -> bool {
     key.revoked_at.is_none() && key.expires_at.is_none_or(|at| at > now)
@@ -485,6 +490,9 @@ pub trait Backend: Send + Sync {
     fn load_settings(&self) -> BoxFuture<'_, BResult<Option<Vec<u8>>>>;
     fn save_settings(&self, bytes: Vec<u8>) -> BoxFuture<'_, BResult<()>>;
     fn user_themes(&self) -> BoxFuture<'_, BResult<Vec<ThemeFile>>>;
+    fn plugin_files(&self) -> BoxFuture<'_, BResult<Vec<PluginFile>>>;
+    fn save_plugin_file(&self, name: String, bytes: Option<Vec<u8>>) -> BoxFuture<'_, BResult<()>>;
+    fn plugin_download(&self, name: String, limit: u64) -> BoxFuture<'_, BResult<Vec<u8>>>;
 
     fn log_known(&self) -> BResult<rokan_core::diag::Known>;
     fn connections(&self) -> BoxFuture<'_, BResult<Vec<ConnectionProfile>>>;

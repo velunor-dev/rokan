@@ -1,7 +1,9 @@
+//! follow keeps the sheets of a feature like the keys its state asks for, from the lowest to the uppermost. A key that leaves
+//! closes its sheet and those above it through close; one replaced in place by the next key goes at once.
 //! close plays the exit of a view and of every sheet pushed above it: each one that shows a ui::Modal is marked leaving, its
-//! Modal animates out and removes it when the exit ends, and one that shows none goes at once. The manage stack sync uses
+//! Modal animates out and removes it when the exit ends, and one that shows none goes at once. follow uses
 //! it whenever a key leaves, so whatever clears a sheet's store state, the user's cancel included, plays the exit.
-//! close_now drops a view and those above it at once, only for a sheet the sync replaces in place. remove drops only the
+//! close_now drops a view and those above it at once, only for a sheet follow replaces in place. remove drops only the
 //! view itself and belongs to ui::Modal's lifecycle, which calls it when a sheet's exit animation ends; it is a no-op once
 //! the view is gone, so a sheet replaced while it exits never takes its replacement along. dismiss clears the whole stack
 //! and is kept for explicit dismiss-everything paths (hiding the window, quitting); desktop/clippy.toml limits close_now,
@@ -118,6 +120,40 @@ pub(crate) fn remove(id: gpui_kit::EntityId, w: &mut Window, cx: &mut App) {
     }
 }
 pub(crate) type Then = std::rc::Rc<dyn Fn(&mut Window, &mut App)>;
+#[allow(clippy::disallowed_methods)]
+pub(crate) fn follow<K: PartialEq>(
+    stack: &mut Vec<(K, gpui_kit::EntityId)>,
+    keys: Vec<K>,
+    build: impl Fn(&K, &mut Window, &mut App) -> Option<AnyView>,
+    w: &mut Window,
+    cx: &mut App,
+) -> bool {
+    let kept = stack
+        .iter()
+        .zip(&keys)
+        .take_while(|((key, id), other)| key == *other && presented(*id, w, cx))
+        .count();
+    if let Some((_, id)) = stack.get(kept) {
+        if keys.len() > kept {
+            close_now(*id, w, cx)
+        } else {
+            close(*id, w, cx)
+        }
+        stack.truncate(kept)
+    }
+    if !root(w, cx).is_some_and(|root| can_push(root.read(cx), cx)) {
+        return false;
+    }
+    for key in keys.into_iter().skip(kept) {
+        if let Some(view) = build(&key, w, cx) {
+            let id = view.entity_id();
+            if push(view, w, cx) {
+                stack.push((key, id))
+            }
+        }
+    }
+    true
+}
 pub(crate) fn unsaved(then: Then, w: &Window, cx: &mut App) -> bool {
     let Some(root) = root(w, cx) else { return false };
     let s = root.read(cx);

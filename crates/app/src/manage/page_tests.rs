@@ -184,7 +184,7 @@ async fn page_keeps_only_supported_sections_and_isolates_the_watch() {
     assert_eq!(message.render("en"), "This file is binary and cannot be displayed.");
     assert_eq!(message.render("zh-Hans"), "此文件为二进制格式，无法显示。");
     model.watch(SHOWCASE_HOSTS[0].to_string());
-    assert_eq!(model.state().sections, [Services, Cron, Logs, Firewall, Security, Sites, Certs, Plugins]);
+    assert_eq!(model.state().sections, [Services, Cron, Logs, Firewall, Security, Sites, Certs]);
     assert!(!model.log_state().files_mode);
     assert!(model.cron_state().list.is_none() && model.log_files().is_empty());
 }

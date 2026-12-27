@@ -4,7 +4,9 @@
 //! the cause; one of an installation says what to do about the cause, or else where a retry continues.
 //! `cancelled` is also what the agent reports for a script it ended because it was stopped itself.
 
-use rokan_core::collect::plugins::{PluginCause, PluginFailure, PluginFault, PluginState, PluginStep, PluginTask, PluginUnsupported, ScriptErrorKind};
+use rokan_core::collect::plugins::{
+    PluginCause, PluginFailure, PluginFault, PluginRefusal, PluginState, PluginStep, PluginTask, PluginUnsupported, ScriptErrorKind,
+};
 use rokan_core::collect::sites::InstallFailure;
 use rokan_plugin_core::manifest::Manifest;
 
@@ -22,6 +24,7 @@ pub(crate) struct PluginReport {
 pub(crate) fn step(step: PluginStep, task: &PluginTask, lang: &str) -> String {
     let id = match step {
         PluginStep::Prepare => "plugin-error-step-prepare",
+        PluginStep::Repository => "plugin-error-step-repository",
         PluginStep::Packages if *task == PluginTask::Update => "plugin-error-step-packages-check",
         PluginStep::Packages => "plugin-error-step-packages",
         PluginStep::Install => "plugin-error-step-install",
@@ -68,12 +71,13 @@ pub(crate) fn failure(f: &PluginFailure, task: &PluginTask, current: Option<&str
             }
         },
         PluginCause::Package { failure } => match failure {
+            InstallFailure::Locked => failed(say("manage-install-failed-locked", &[], lang)),
+            _ if f.step == PluginStep::Repository => failed(say("plugin-error-source", &[], lang)),
             InstallFailure::StaleMirror => failed(say("manage-install-failed-stale", &[], lang)),
             InstallFailure::UpgradeRequired => {
                 advice = Some(say("plugin-error-upgrade-detail", &[], lang));
                 failed(say("plugin-error-upgrade", &[], lang))
             }
-            InstallFailure::Locked => failed(say("manage-install-failed-locked", &[], lang)),
             InstallFailure::Signature | InstallFailure::UntrustedKey => failed(say("manage-install-failed-signature", &[], lang)),
             InstallFailure::Other => ended("plugin-error-see-output"),
         },
@@ -113,6 +117,25 @@ pub(crate) fn failure(f: &PluginFailure, task: &PluginTask, current: Option<&str
     PluginReport { title, detail, raw }
 }
 
+fn unsupported(reason: &PluginUnsupported, m: Option<&Manifest>, lang: &str) -> String {
+    match reason {
+        PluginUnsupported::AgentVersion { needs } => say("plugin-error-needs-agent", &[("version", &line(needs))], lang),
+        PluginUnsupported::Docker => say("plugin-error-needs-docker", &[], lang),
+        PluginUnsupported::PackageManager => say("plugin-error-needs-managers", &[("managers", &managers(m, lang))], lang),
+        PluginUnsupported::Systemd => say("plugin-error-needs-systemd", &[], lang),
+    }
+}
+
+pub(crate) fn refusal(r: &PluginRefusal, m: Option<&Manifest>, lang: &str) -> String {
+    match r {
+        PluginRefusal::Unsupported { reason } => unsupported(reason, m, lang),
+        PluginRefusal::Release => say("plugin-error-refused-release", &[], lang),
+        PluginRefusal::Installed { name, version } => say("plugin-error-refused-installed", &[("name", &line(name)), ("version", &line(version))], lang),
+        PluginRefusal::Repository { path } => say("plugin-error-refused-repository", &[("path", &line(path))], lang),
+        PluginRefusal::Kept { path } => say("plugin-error-refused-kept", &[("path", &line(path))], lang),
+    }
+}
+
 pub(crate) fn fault(f: &PluginFault, id: &str, m: Option<&Manifest>, lang: &str) -> PluginText {
     let name = m.map_or_else(|| line(id), |m| crate::plugins::text::name(m, lang));
     let mut detail = None;
@@ -131,12 +154,8 @@ pub(crate) fn fault(f: &PluginFault, id: &str, m: Option<&Manifest>, lang: &str)
             detail = said(message);
             say("plugin-error-package", &[], lang)
         }
-        PluginFault::Unsupported { reason } => match reason {
-            PluginUnsupported::AgentVersion { needs } => say("plugin-error-needs-agent", &[("version", &line(needs))], lang),
-            PluginUnsupported::Docker => say("plugin-error-needs-docker", &[], lang),
-            PluginUnsupported::PackageManager => say("plugin-error-needs-managers", &[("managers", &managers(m, lang))], lang),
-            PluginUnsupported::Systemd => say("plugin-error-needs-systemd", &[], lang),
-        },
+        PluginFault::Unsupported { reason } => unsupported(reason, m, lang),
+        PluginFault::Refused { refusal: r } => refusal(r, m, lang),
         PluginFault::Older { installed } => {
             let version = m.map(|m| line(&m.version)).unwrap_or_default();
             say(
@@ -178,8 +197,9 @@ mod tests {
     use rokan_core::collect::plugins::PluginSource;
     use serde_json::json;
 
-    const STEPS: [PluginStep; 11] = [
+    const STEPS: [PluginStep; 12] = [
         PluginStep::Prepare,
+        PluginStep::Repository,
         PluginStep::Packages,
         PluginStep::Install,
         PluginStep::Services,
@@ -234,6 +254,22 @@ mod tests {
                 package(InstallFailure::Locked),
                 "安装失败：另一个软件包管理器正在运行，请稍后重试。",
                 Some("重试将从「安装系统包」继续。"),
+                None,
+            ),
+            (
+                &PluginTask::Install,
+                Repository,
+                package(InstallFailure::Locked),
+                "安装失败：另一个软件包管理器正在运行，请稍后重试。",
+                Some("重试将从「添加软件源」继续。"),
+                None,
+            ),
+            (
+                &PluginTask::Install,
+                Repository,
+                package(InstallFailure::Signature),
+                "安装失败：无法使用官方源，请查看输出。",
+                Some("重试将从「添加软件源」继续。"),
                 None,
             ),
             (
@@ -400,8 +436,8 @@ mod tests {
             (needs(PluginUnsupported::PackageManager), "此插件需要 apt 或 dnf。", None),
             (needs(PluginUnsupported::Docker), "需要安装 Docker 和 Docker Compose。", None),
             (
-                needs(PluginUnsupported::AgentVersion { needs: "0.2.0".into() }),
-                "此插件需要 agent 0.2.0 或更高版本。请更新 Rokan，主机上的 agent 将随之更新。",
+                needs(PluginUnsupported::AgentVersion { needs: "0.1.1".into() }),
+                "此插件需要 agent 0.1.1 或更高版本。请更新 Rokan，主机上的 agent 将随之更新。",
                 None,
             ),
             (
@@ -451,6 +487,21 @@ mod tests {
                 PluginUnsupported::Systemd,
             ]
             .map(|reason| PluginFault::Unsupported { reason }),
+        );
+        faults.extend(
+            [
+                PluginRefusal::Unsupported {
+                    reason: PluginUnsupported::Docker,
+                },
+                PluginRefusal::Release,
+                PluginRefusal::Installed {
+                    name: "x".into(),
+                    version: "1".into(),
+                },
+                PluginRefusal::Repository { path: "/x".into() },
+                PluginRefusal::Kept { path: "/x".into() },
+            ]
+            .map(|refusal| PluginFault::Refused { refusal }),
         );
         for kind in [
             ScriptErrorKind::Args,

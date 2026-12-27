@@ -1,6 +1,6 @@
 //! Plugin packages as this app holds them. The confirmation, its hash and the upload all come from one `Bundle`, so
 //! what is agreed to is what reaches the host. The official ones are embedded at build time from
-//! `vendor/plugins/packages/`; the app's own signature covers them.
+//! `vendor/plugins/packages/`; the app's own signature covers them. `embedded` lists them by id.
 //! The vendored library does not check `icon.svg`; the test here applies the rules of the plugin repository's
 //! docs/package.md.
 
@@ -50,9 +50,8 @@ pub(crate) fn sha256(data: &[u8]) -> String {
     hex::encode(Sha256::digest(data))
 }
 
-/// The packages embedded in this app, by id.
-pub fn official() -> &'static [Arc<Bundle>] {
-    static OFFICIAL: LazyLock<Vec<Arc<Bundle>>> = LazyLock::new(|| {
+pub(crate) fn embedded() -> &'static [Arc<Bundle>] {
+    static EMBEDDED: LazyLock<Vec<Arc<Bundle>>> = LazyLock::new(|| {
         let mut bundles: Vec<_> = PACKAGES
             .iter()
             .map(|(_, bytes)| Bundle::read(bytes.to_vec(), PluginSource::Official).expect("embedded plugin package"))
@@ -60,6 +59,13 @@ pub fn official() -> &'static [Arc<Bundle>] {
         bundles.sort_by(|a, b| a.package.manifest.id.cmp(&b.package.manifest.id));
         bundles
     });
+    &EMBEDDED
+}
+
+/// Those of them that are installed on hosts, for tests and the mock. The app takes what `Library` offers.
+#[cfg(any(test, feature = "mock"))]
+pub fn official() -> &'static [Arc<Bundle>] {
+    static OFFICIAL: LazyLock<Vec<Arc<Bundle>>> = LazyLock::new(|| embedded().iter().filter(|b| !b.package.manifest.is_local()).cloned().collect());
     &OFFICIAL
 }
 
@@ -71,12 +77,12 @@ mod tests {
 
     #[test]
     fn official_packages_are_whole() {
-        assert_eq!(crate::plugins::official().len(), PACKAGES.len());
-        assert!(official().is_sorted_by_key(|b| &b.package.manifest.id));
-        let ids: BTreeSet<_> = official().iter().map(|b| b.package.manifest.id.as_str()).collect();
+        assert_eq!(embedded().len(), PACKAGES.len());
+        assert!(embedded().is_sorted_by_key(|b| &b.package.manifest.id));
+        let ids: BTreeSet<_> = embedded().iter().map(|b| b.package.manifest.id.as_str()).collect();
         assert_eq!(ids.len(), PACKAGES.len(), "{ids:?}");
         for (name, bytes) in PACKAGES {
-            let bundle = official().iter().find(|b| *b.bytes == **bytes).unwrap();
+            let bundle = embedded().iter().find(|b| *b.bytes == **bytes).unwrap();
             let m = &bundle.package.manifest;
             assert_eq!(*name, format!("{}-{}.tar.gz", m.id, m.version));
             assert_eq!(bundle.origin, PluginSource::Official);
@@ -88,7 +94,7 @@ mod tests {
             }
         }
         let lock = include_str!("../../../../vendor/plugins/LOCK");
-        for bundle in official() {
+        for bundle in embedded() {
             assert!(lock.contains(&format!("{}  packages/{}-", bundle.sha256, bundle.package.manifest.id)));
         }
     }

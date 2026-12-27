@@ -1,23 +1,23 @@
 //! A host shares one queue across all installed releases and keeps one cache per release. Only the current page read may publish results or start the
 //! next query. A queued action checks its work ticket, listed release and row again after the in-flight reply.
 //! The dialog holds the initial display values, never the edited inputs. An uncertain write consumes the ticket.
-//! Only the terminal result of a local install can carry port choices into the firewall flow.
 //! A manual port question follows the displayed rule and expires when that rule changes.
 //! Table rows carry translated words, so another language gives every table a new version.
 
 use super::*;
-use crate::i18n::{current, list, t};
+use crate::i18n::{current, t};
 use crate::plugins::form::{self, PluginFieldIssue, PluginForm, PluginInput};
 use crate::plugins::page::{self as display, PageInput, PluginBlock, PluginLoad, PluginPage, PluginRowBlock, QueryData};
-use crate::plugins::ports::{PortState, port_name, port_state};
+use crate::plugins::ports::{moved, opening};
 use crate::plugins::text::{local, name, paragraph};
 use crate::plugins::{PluginText, say};
 use rokan_core::collect::plugins::{InstalledPlugin, PluginActionReply, PluginArgs, PluginFault, PluginRows, PluginState, PluginTask, ScriptErrorKind};
-use rokan_plugin_core::manifest::{Action, Manifest, Port, Protocol, QueryKind};
+use rokan_plugin_core::manifest::{Action, Manifest, Protocol, QueryKind};
 use std::collections::BTreeMap;
 
 pub(super) struct Cache {
     sha: String,
+    source_version: Option<String>,
     manifest: Arc<Manifest>,
     data: BTreeMap<String, QueryData>,
     load: BTreeMap<String, PluginLoad>,
@@ -91,6 +91,7 @@ impl State {
         Some(display::page(&PageInput {
             manifest: m,
             manager: self.manager().flatten(),
+            source_version: c.source_version.as_deref(),
             data: &c.data,
             load: &c.load,
             services: &self.page.rows,
@@ -107,6 +108,40 @@ impl State {
                 .map(|(_, index)| *index),
             lang: &lang,
         }))
+    }
+
+    pub(super) fn show_plugin_page(&mut self) -> Option<bool> {
+        if self.page.section != ManageSection::Plugins {
+            return None;
+        }
+        let reading = self.running_plugin().is_none();
+        let h = self.plugins.get_mut(&self.host?)?;
+        let id = h.selected.clone()?;
+        let p = h.entry(&id)?;
+        if !matches!(p.state, PluginState::Installed | PluginState::UpdateFailed) {
+            return None;
+        }
+        if !h.pages.contains_key(&id) {
+            let r = p.current.as_ref()?;
+            let manifest = crate::plugins::list::stored(r).filter(|m| m.id == id)?;
+            h.pages.insert(
+                id.clone(),
+                Cache {
+                    sha: r.sha256.clone(),
+                    source_version: r.source_version.clone(),
+                    manifest: Arc::new(manifest),
+                    data: Default::default(),
+                    load: Default::default(),
+                },
+            );
+        }
+        self.page.plugin_read = reading;
+        let c = h.pages.get_mut(&id)?;
+        for q in &c.manifest.queries {
+            c.load.entry(q.id.clone()).or_default().loading = reading;
+        }
+        self.page.plugin_page_version += 1;
+        Some(true)
     }
 
     pub(super) fn relabel_plugin_tables(&mut self) {
@@ -229,43 +264,7 @@ impl ManageModel {
     }
 
     pub fn refresh_plugin_page(&self) -> Arc<ManageWork> {
-        self.read(
-            Scope::PluginPage,
-            |s| {
-                if s.page.section != ManageSection::Plugins {
-                    return None;
-                }
-                let reading = s.running_plugin().is_none();
-                let h = s.plugins.get_mut(&s.host?)?;
-                let id = h.selected.clone()?;
-                let p = h.entry(&id)?;
-                if !matches!(p.state, PluginState::Installed | PluginState::UpdateFailed) {
-                    return None;
-                }
-                if !h.pages.contains_key(&id) {
-                    let r = p.current.as_ref()?;
-                    let manifest = crate::plugins::list::stored(r).filter(|m| m.id == id)?;
-                    h.pages.insert(
-                        id.clone(),
-                        Cache {
-                            sha: r.sha256.clone(),
-                            manifest: Arc::new(manifest),
-                            data: Default::default(),
-                            load: Default::default(),
-                        },
-                    );
-                }
-                s.page.plugin_read = reading;
-                let c = h.pages.get_mut(&id)?;
-                for q in &c.manifest.queries {
-                    let load = c.load.entry(q.id.clone()).or_default();
-                    load.loading = reading;
-                }
-                s.page.plugin_page_version += 1;
-                Some(true)
-            },
-            |m| async move { m.read_queries().await },
-        )
+        self.read(Scope::PluginPage, State::show_plugin_page, |m| async move { m.read_queries().await })
     }
 
     pub fn request_plugin_action(&self, action: String, row: Option<String>) -> Arc<ManageWork> {
@@ -504,7 +503,6 @@ impl ManageModel {
                         }
                         model
                             .follow_own(Own {
-                                summary: None,
                                 run,
                                 id: manifest.id.clone(),
                                 version: manifest.version.clone(),
@@ -512,7 +510,6 @@ impl ManageModel {
                                 target,
                                 task,
                                 removal: None,
-                                ports: None,
                             })
                             .await;
                         return;
@@ -574,37 +571,7 @@ fn action_issue(error: wire::ManageError, m: &Manifest) -> PluginText {
     }
 }
 
-#[derive(Clone, Debug)]
-pub(super) struct Ports {
-    pub sha: String,
-    pub chosen: Vec<(u32, u16, Protocol)>,
-}
-
-impl Cache {
-    fn fresh_port(&self, p: &Port) -> Option<u16> {
-        if p.current.is_none() {
-            Some(p.port)
-        } else {
-            display::current_port(p, |query| self.fresh(query))
-        }
-    }
-}
-
 impl State {
-    pub(super) fn checked_plugin_port(&self, id: &str, index: u32, sha: &str, change: &GuardedChange) -> Option<()> {
-        let c = self.cache().filter(|c| c.sha == sha && c.manifest.id == id)?;
-        let p = c.manifest.ports.get(index as usize)?;
-        let entry = self.host_plugins().filter(|h| h.issue.is_none())?.entry(id)?;
-        if entry.state != PluginState::Installed
-            || self.running_plugin().is_some()
-            || self.page.guard.control.question.is_some()
-            || c.fresh_port(p) != Some(p.port)
-        {
-            return None;
-        }
-        matches!(change,GuardedChange::Firewall{change} if self.plugin_rule(id,index).as_ref()==Some(change)).then_some(())
-    }
-
     fn plugin_port(&self, id: &str, index: u32) -> Option<(u16, Protocol)> {
         let c = self.cache().filter(|c| c.manifest.id == id)?;
         let p = c.manifest.ports.get(index as usize)?;
@@ -614,15 +581,7 @@ impl State {
 
     pub(super) fn plugin_rule(&self, id: &str, index: u32) -> Option<FirewallChange> {
         let (used, protocol) = self.plugin_port(id, index)?;
-        let fw = self.page.guard.firewall.as_ref().filter(|fw| fw.can_edit_rules)?;
-        if !matches!(port_state(fw, used, protocol).0, PortState::Closed | PortState::Unknown) {
-            return None;
-        }
-        let protocol = match protocol {
-            Protocol::Tcp => RuleProtocol::Tcp,
-            Protocol::Udp => RuleProtocol::Udp,
-        };
-        Some(guard::allow_ports(vec![used], protocol))
+        opening(self.page.guard.firewall.as_ref()?, used, protocol)
     }
 
     pub(super) fn check_plugin_question(&mut self) {
@@ -640,7 +599,7 @@ impl State {
                     && let Some(old) = rule.ports.first()
                     && old.from != used =>
             {
-                moved_port(old.from, used, protocol, &current())
+                moved(old.from, used, protocol, &current())
             }
             _ => t("manage-firewall-conflict"),
         };
@@ -711,56 +670,5 @@ impl ManageModel {
             s.page.guard.edit(|g| g.question = Some(q))
         });
         ManageWork::empty()
-    }
-}
-
-fn moved_port(port: u16, used: u16, protocol: Protocol, lang: &str) -> String {
-    say(
-        "plugin-port-moved",
-        &[("port", &port_name(port, protocol)), ("current", &port_name(used, protocol))],
-        lang,
-    )
-}
-
-impl ManageModel {
-    pub(super) async fn open_chosen(&self, id: String, ports: Ports) {
-        let mut notes = Vec::new();
-        let lang = current();
-        let mut fresh = self.load_firewall().await;
-        for (i, &(index, port, protocol)) in ports.chosen.iter().enumerate() {
-            let before = self
-                .inspect(|s| {
-                    if !fresh {
-                        return None;
-                    }
-                    let c = s.cache().filter(|c| c.sha == ports.sha && c.manifest.id == id)?;
-                    let p = c.manifest.ports.get(index as usize).filter(|p| p.port == port && p.protocol == protocol)?;
-                    let fw = s.page.guard.firewall.as_ref()?;
-                    Some((c.fresh_port(p), port_state(fw, port, protocol).0))
-                })
-                .flatten();
-            if let Some((Some(used), state)) = before {
-                if used != port {
-                    notes.push(moved_port(port, used, protocol, &lang));
-                    continue;
-                }
-                if matches!(state, PortState::Open | PortState::Limited) {
-                    continue;
-                }
-                if let Some(read) = self.apply_plugin_port(&id, index, &ports.sha).await {
-                    fresh = read;
-                    continue;
-                }
-            }
-            let left = ports.chosen[i..].iter().map(|&(_, p, proto)| port_name(p, proto)).collect::<Vec<_>>();
-            notes.push(say("plugin-port-stopped", &[("ports", &list(&left, &lang))], &lang));
-            break;
-        }
-        if !notes.is_empty() {
-            self.change(|s| {
-                s.notice(notes.join("\n"));
-                true
-            });
-        }
     }
 }

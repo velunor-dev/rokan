@@ -8,7 +8,7 @@ disallowed-methods = [
     { path = "gpui_base::Sheet::new", reason = "present sheets through ui::Modal, which owns initial focus and focus restore" },
     { path = "rokan_desktop::ui::motion::popup", reason = "sample through ui::Modal or ui::motion::popover, which animate in on first appearance" },
     { path = "rokan_desktop::sheet::remove", reason = "ui::Modal removes its own sheet when the exit ends; close through ui::SheetLife" },
-    { path = "rokan_desktop::sheet::close_now", reason = "close through ui::SheetLife or sheet::close, which play the exit; only the manage stack sync replaces a sheet in place" },
+    { path = "rokan_desktop::sheet::close_now", reason = "close through ui::SheetLife or sheet::close, which play the exit; only sheet::follow replaces a sheet in place" },
     { path = "rokan_desktop::sheet::dismiss", reason = "close one sheet through ui::SheetLife; dismiss is for explicit dismiss-everything paths" },
     { path = "gpui_base::Button::new", reason = "build buttons through ui::button, ui::icon_button or ui::control, which own the focus ring, label, press and tooltip" },
     { path = "gpui::InteractiveElement::focus_visible", reason = "ring a focused control through ui::focus_ring or another ui builder, which show it only after Tab" },

@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use super::*;
 use crate::desktop::{DesktopSettings, PictureReply, UseReply};
 use crate::latency::{LatencyHistory, LatencyState};
-use crate::plugins::{InstalledPlugin, PluginActionReply, PluginChunk, PluginRows, PluginStarted};
+use crate::plugins::{InstalledPlugin, PluginActionReply, PluginChunk, PluginOptions, PluginRows, PluginStarted};
 use crate::route::RouteUpdate;
 use crate::sites::{CertStored, IncludeResult, InstallChunk, IssueState, SiteApplied, SiteDetail, SiteFile, SiteOverview};
 use crate::stats::{SiteStats, StatsError};
@@ -81,7 +81,8 @@ fn replies_may_gain_fields() {
         "key": KEY, "link": "up", "down": null, "handshake": 1, "rtt": 1, "traffic": traffic,
         "rules": [{"id": 1, "active": 1, "refused": 0, "received": 1, "sent": 1, "fault": null}]
     });
-    let release = json!({"version": "1.0.0", "source": "file", "sha256": "a", "manifest": "{}", "files": {"server.js": "b"}, "scripts_ok": true});
+    let release =
+        json!({"version": "1.0.0", "source": "file", "sha256": "a", "manifest": "{}", "files": {"server.js": "b"}, "scripts_ok": true, "source_version": null});
     let failure = json!({"step": "install", "cause": {"cause": "script", "kind": "fail", "message": "m"}});
     let counts = json!([{"key": {"value": {"text": "/"}}, "count": 1, "bytes": 1}]);
     let covered = [
@@ -319,6 +320,11 @@ fn replies_may_gain_fields() {
             }]),
             &[],
         ),
+        reply::<PluginOptions>(
+            &["manage.plugin_check"],
+            json!({"options": [{"source_version": "8.10", "refusal": {"refusal": "installed", "name": "a", "version": "1"}}]}),
+            &[],
+        ),
         reply::<PluginStarted>(
             &["manage.plugin_install", "manage.plugin_retry", "manage.plugin_uninstall"],
             json!({"run": 1}),
@@ -402,6 +408,10 @@ fn errors_and_desktop_replies_may_gain_fields() {
         (json!({"error": "in_use", "sites": []}), &[]),
         (json!({"error": "listen", "port": 1, "fault": "failed"}), &[]),
         (json!({"error": "plugin", "fault": "older", "installed": "1.0.0"}), &[]),
+        (
+            json!({"error": "plugin", "fault": "refused", "refusal": {"refusal": "kept", "path": "/a"}}),
+            &[],
+        ),
     ] {
         let decodes = |body: &Value| matches!(ManageReply::<()>::decode(&serde_json::to_vec(body).unwrap()), Ok(ManageReply::Error(_)));
         assert_eq!(refusing(&error, decodes), closed, "{error}");

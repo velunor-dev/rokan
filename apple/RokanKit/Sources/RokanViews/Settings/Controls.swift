@@ -19,12 +19,12 @@ struct Choice<Value: Hashable>: Hashable {
     var spoken: String?
     var icon: Icon?
     var leadingIcon: Icon?
-    var leadingImage: NSImage?
     var actionIcon: Icon?
     var badge: Int?
     var font: NSFont?
     var help: String?
     var mark: TabMark?
+    var group: String?
 }
 
 @MainActor @Observable final class SettingsRows {

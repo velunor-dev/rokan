@@ -14,6 +14,7 @@ pub(crate) enum Goal {
     Forward(HostForwardKey),
     Service(String),
     Change(FirewallChange),
+    Plugin(String),
 }
 
 pub(crate) struct ForwardPage {
@@ -32,6 +33,7 @@ impl Goal {
         match self {
             Self::Forward(_) | Self::Change(_) => ManageSection::Firewall,
             Self::Service(_) => ManageSection::Services,
+            Self::Plugin(_) => ManageSection::Plugins,
         }
     }
 }
@@ -56,6 +58,7 @@ impl State {
                 self.page.service_target = Some(name);
                 self.page.select(row);
             }
+            Goal::Plugin(id) => self.open_plugin(id),
         }
         true
     }

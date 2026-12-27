@@ -69,6 +69,18 @@ impl Outlined<base::Checkbox> {
     }
 }
 
+pub(crate) fn row_checkbox(label: String, checked: bool, blocked: bool, content: gpui_kit::Div, t: &Theme) -> Outlined<base::Checkbox> {
+    let mut check = checkbox(label, checked, false, ButtonState::Normal, t);
+    check.control = check
+        .control
+        .disabled(blocked)
+        .size_full()
+        .justify_start()
+        .gap(px(t.metrics.spacing[1]))
+        .child(content);
+    check
+}
+
 pub(crate) fn detail_checkbox(label: String, detail: String, checked: bool, state: ButtonState, t: &Theme) -> Outlined<base::Checkbox> {
     let m = &t.metrics;
     let mut check = checkbox(label.clone(), checked, false, state, t);

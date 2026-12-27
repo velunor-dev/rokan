@@ -69,6 +69,7 @@ pub mod sessions;
 pub mod settings;
 pub mod shortcuts;
 mod sort;
+mod talk;
 #[cfg(test)]
 mod testing;
 pub mod text;

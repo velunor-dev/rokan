@@ -1,3 +1,4 @@
+// The commands of a plugin stand in a group of their own. They can only be filled in, never run from here.
 import RokanCore
 import RokanKit
 import SwiftUI
@@ -5,7 +6,7 @@ import SwiftUI
 struct QuickGroups<Row: View>: View {
     let groups: [QuickGroup]
     var move: ((String, String) -> Void)?
-    @ViewBuilder let row: (QuickCommand, String) -> Row
+    @ViewBuilder let row: (QuickCommand, QuickGroup) -> Row
     @Environment(SettingsStore.self) private var settings
     @State private var collapsed: Set<String> = []
 
@@ -20,6 +21,10 @@ struct QuickGroups<Row: View>: View {
                     DisclosureCaret(open: !closed, size: CGFloat(theme.metrics.iconSmall))
                     Text(group.title).lineLimit(1).rokanTooltip(group.title, when: .truncated)
                     Text(String(group.items.count)).numeric()
+                    if group.plugin {
+                        Spacer(minLength: 0)
+                        Text(L("ui-plugins-from")).fixedSize()
+                    }
                 }
                 .groupLabel(theme)
                 .padding(.horizontal, theme.spacing(2))
@@ -32,10 +37,10 @@ struct QuickGroups<Row: View>: View {
                 if let move {
                     DragRows(items: group.items, id: \.id, move: { from, to in
                         move(group.items[from].id, group.items[to].id)
-                    }) { index, item in row(item, group.title).modifier(ExpansionRow(index: index)) }
+                    }) { index, item in row(item, group).modifier(ExpansionRow(index: index)) }
                 } else {
                     ForEach(group.items.indexed, id: \.element.id) { index, item in
-                        row(item, group.title).modifier(ExpansionRow(index: index))
+                        row(item, group).modifier(ExpansionRow(index: index))
                     }
                 }
             }
@@ -88,7 +93,7 @@ struct CommandPanel: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         if groups.isEmpty { Text(L("ui-quick-no-results")).padding(theme.spacing(2)) }
-                        QuickGroups(groups: groups) { item, _ in row(item) }
+                        QuickGroups(groups: groups) { row($0, runs: !$1.plugin) }
                     }
                     .overlayScrollers()
                 }
@@ -109,7 +114,7 @@ struct CommandPanel: View {
         }
     }
 
-    private func row(_ item: QuickCommand) -> some View {
+    private func row(_ item: QuickCommand, runs: Bool) -> some View {
         let over = hovering == item.id || focused == item.id || focused == "fill-\(item.id)" || focused == "execute-\(item.id)"
         return HStack(spacing: over ? theme.spacing(1) : 0) {
             Button { perform(item, item.click) } label: {
@@ -132,8 +137,10 @@ struct CommandPanel: View {
             HStack(spacing: theme.spacing(1)) {
                 Button(L("ui-quick-fill")) { perform(item, .fill) }
                     .focused($focused, equals: "fill-\(item.id)")
-                Button { perform(item, .execute) } label: { Label(L("ui-batch-execute"), icon: .play) }
-                    .focused($focused, equals: "execute-\(item.id)")
+                if runs {
+                    Button { perform(item, .execute) } label: { Label(L("ui-batch-execute"), icon: .play) }
+                        .focused($focused, equals: "execute-\(item.id)")
+                }
             }
             .fixedSize()
             .rowActions(over)
@@ -145,10 +152,12 @@ struct CommandPanel: View {
         .onHover { hovering = $0 ? item.id : nil }
         .rokanContextMenu(item.name) {
             MenuEntry(title: L("ui-quick-fill"), icon: .cursorText) { perform(item, .fill) }
-            MenuEntry(title: L("ui-batch-execute"), icon: .play) { perform(item, .execute) }
+            if runs { MenuEntry(title: L("ui-batch-execute"), icon: .play) { perform(item, .execute) } }
         }
-        .accessibilityAction(named: Text(L("ui-quick-fill"))) { perform(item, .fill) }
-        .accessibilityAction(named: Text(L("ui-batch-execute"))) { perform(item, .execute) }
+        .accessibilityActions {
+            Button(L("ui-quick-fill")) { perform(item, .fill) }
+            if runs { Button(L("ui-batch-execute")) { perform(item, .execute) } }
+        }
     }
 
     private func perform(_ item: QuickCommand, _ click: QuickClick) {

@@ -51,7 +51,7 @@ private final class EmptyContainers: Containers, @unchecked Sendable {
         let host = TestStatusHost()
         defer { host.close(); fixture.model.shutdown() }
         let id = Fixture.Showcase.hosts[0]
-        let store = ManageStore(EmptyManage(unsafeFromHandle: fixture.app.manage().uniffiCloneHandle()), bridge: fixture.bridge)
+        let store = ManageStore(EmptyManage(unsafeFromHandle: fixture.app.manage().uniffiCloneHandle()), installer: fixture.app.plugins(), bridge: fixture.bridge)
         stores.sessions.connect(connection: id)
         store.watch(id)
         try await fixture.waitUntil(seconds: 8) { store.snapshot.status == .available }

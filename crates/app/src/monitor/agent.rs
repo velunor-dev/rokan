@@ -630,7 +630,7 @@ impl Inner {
         let busy = || app_error(&Text::new("monitor-agent-busy"));
         let id = Uuid::parse_str(connection).map_err(|_| busy())?;
         let app = self.core.app.get().and_then(std::sync::Weak::upgrade);
-        if let Some(reason) = app.and_then(|app| app.manage().plugin_task_on(id)) {
+        if let Some(reason) = app.and_then(|app| app.manage().plugin_task_on(id).or_else(|| app.plugins().task_on(id))) {
             return Err(app_error(&reason));
         }
         {

@@ -37,7 +37,7 @@ impl Bar {
         }
     }
 }
-pub(super) struct Apply(pub String, pub QuickClick);
+pub(crate) struct Apply(pub String, pub QuickClick);
 impl gpui_kit::EventEmitter<Apply> for Store {}
 impl TerminalPage {
     pub(super) fn forget_bar(&mut self, w: &mut Window, cx: &mut Context<Self>) {

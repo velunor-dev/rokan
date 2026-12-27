@@ -37,7 +37,7 @@
 
 use super::form::{ENTRY, Outcome, Plan, TARGET};
 use super::list::{Kind, idle};
-use super::state::{BUSY, Halt, PAUSE, Patience, Talk, busy, deaf, unsure};
+use super::state::{Halt, Talk, deaf};
 use super::undo::{Fate, Keep, Owner, Pass, Servers, Undo, opening, passage};
 use super::{Failure, Inner, Open, Stage};
 use crate::activity::Event;
@@ -46,6 +46,7 @@ use crate::manage::{Cause, FirewallOutcome, FirewallView, Refused, StepMark, rul
 use crate::monitor;
 use crate::plugins::ports::{PortState, port_name, port_state};
 use crate::route::Tasks;
+use crate::talk::{self, BUSY, PAUSE, Patience, busy, unsure};
 use rokan_core::collect::manage::{FirewallEntry, ManageError, ManageRequest, Rule, RuleProtocol};
 use rokan_core::collect::sites::InstallFailure;
 use rokan_core::collect::tunnel::{
@@ -262,7 +263,7 @@ impl Talk {
         let updated = {
             let mut state = inner.lock();
             let open = state.open.as_mut().filter(|open| open.serial == self.dialog)?;
-            (inner.core.unlocked() == self.generation).then(|| update(open))
+            (inner.core.unlocked() == self.hosts.generation).then(|| update(open))
         };
         inner.changed();
         updated
@@ -329,8 +330,8 @@ impl Run {
             }
             Err(halt) => halt,
         };
-        let cancelled = talk.stopped();
-        let (reason, detail) = if cancelled { Halt::Stopped } else { halt }.explain(&inner);
+        let cancelled = talk.hosts.stopped();
+        let (reason, detail) = if cancelled { talk::Halt::Stopped.into() } else { halt }.explain(&inner);
         talk.progress(|progress| {
             progress.fail(reason.clone());
             progress.undoing = true;
@@ -341,7 +342,7 @@ impl Run {
                 deadline: None,
             });
         });
-        self.talk.stop = None;
+        self.talk.hosts.stop = None;
         let undo = std::mem::take(&mut self.undo);
         let left = self.talk.take_back(&self.servers(), undo, true, |_, _| {}).await.sentences;
         let before = self.talk.update(|open| std::mem::take(&mut open.left)).unwrap_or_default();
@@ -477,7 +478,7 @@ impl Run {
             if Instant::now() >= until {
                 return Err(Halt::Told(Text::new(silent).arg("name", Arg::Str(self.name(side)))));
             }
-            self.talk.pause(PAUSE).await?;
+            self.talk.hosts.pause(PAUSE).await?;
             state = self.look(side).await?;
         }
     }
@@ -685,9 +686,9 @@ impl Run {
                 return self.sound(side, state);
             }
             if let Some(refused) = attempt.doubt.take() {
-                return Err(Halt::Refused(host, refused));
+                return Err(talk::Halt::Refused(host, refused).into());
             }
-            let line = self.talk.line(host).await?;
+            let line = self.talk.hosts.line(host).await?;
             if !attempt.entered {
                 attempt.entered = true;
                 let rules = rule.iter().filter(|rule| !holds(before.as_ref(), rule)).cloned().collect();
@@ -703,7 +704,11 @@ impl Run {
                 peer,
                 address: self.plan.wire.as_ref().map(|wire| wire.addresses[side]),
             };
-            let answer = self.talk.guarded(host, line, async |guarded| guarded.write::<TunnelState>(request).await).await;
+            let answer = self
+                .talk
+                .hosts
+                .guarded(host, line, async |guarded| guarded.write::<TunnelState>(request).await)
+                .await;
             match answer {
                 Ok(state) => return self.sound(side, state),
                 Err(refused) => self.again(&mut attempt, host, line, refused).await?,
@@ -726,7 +731,7 @@ impl Run {
         let change = pass.addition();
         let mut attempt = Attempt::default();
         loop {
-            let view = self.talk.firewall(host).await?;
+            let view = self.talk.hosts.firewall(host).await?;
             let present = match &pass {
                 Pass::Rule(rule) => listed(&view, rule),
                 Pass::Forward(forward) => view.forwards.contains(forward),
@@ -751,15 +756,15 @@ impl Run {
                     }
                 }
                 if let Some(refused) = attempt.doubt.take() {
-                    return Err(Halt::Refused(host, refused));
+                    return Err(talk::Halt::Refused(host, refused).into());
                 }
             }
-            let line = self.talk.line(host).await?;
+            let line = self.talk.hosts.line(host).await?;
             let begun = match view.pending {
                 Some(pending) if attempt.entered && pending.change == change => Ok(pending),
                 Some(_) => Err(blocked()),
                 None => {
-                    let link = self.talk.link(host).await?;
+                    let link = self.talk.hosts.link(host).await?;
                     if !attempt.entered {
                         attempt.entered = true;
                         self.undo.push(Undo::Port {
@@ -769,7 +774,10 @@ impl Run {
                         });
                     }
                     let change = change.clone();
-                    self.talk.guarded(host, line, async |guarded| guarded.begin(change, link, false).await).await
+                    self.talk
+                        .hosts
+                        .guarded(host, line, async |guarded| guarded.begin(change, link, false).await)
+                        .await
                 }
             };
             let pending = match begun {
@@ -785,8 +793,8 @@ impl Run {
             let until = Instant::now() + Duration::from_secs(pending.seconds.into());
             let proved = loop {
                 let pending = pending.clone();
-                match self.talk.guarded(host, line, async |guarded| guarded.prove(pending, None).await).await {
-                    Err(refused) if busy(&refused) && Instant::now() < until => self.talk.pause(PAUSE).await?,
+                match self.talk.hosts.guarded(host, line, async |guarded| guarded.prove(pending, None).await).await {
+                    Err(refused) if busy(&refused) && Instant::now() < until => self.talk.hosts.pause(PAUSE).await?,
                     proved => break proved,
                 }
             };
@@ -796,7 +804,7 @@ impl Run {
                     self.undo.pop();
                     return Err(Halt::Reverted(host, other_changes));
                 }
-                Err(refused) if matches!(refused.cause, Cause::Agent(_)) => return Err(Halt::Refused(host, refused)),
+                Err(refused) if matches!(refused.cause, Cause::Agent(_)) => return Err(talk::Halt::Refused(host, refused).into()),
                 Err(refused) => self.again(&mut attempt, host, line, refused).await?,
             }
         }
@@ -807,7 +815,7 @@ impl Run {
     async fn again(&mut self, attempt: &mut Attempt, host: Uuid, line: Line, refused: Refused) -> Result<(), Halt> {
         if unsure(&refused) {
             attempt.kept = true;
-            if !self.talk.cut(host, line, &refused).await {
+            if !self.talk.hosts.cut(host, line, &refused).await {
                 attempt.doubt = Some(refused);
                 return Ok(());
             }
@@ -819,7 +827,7 @@ impl Run {
         if busy(&refused) && attempt.patience().busy(&refused).await || refusal && attempt.patience().turn() {
             return Ok(());
         }
-        Err(Halt::Refused(host, refused))
+        Err(talk::Halt::Refused(host, refused).into())
     }
 
     async fn wait(&self, caller: usize) -> Result<Option<u32>, Halt> {
@@ -844,7 +852,7 @@ impl Run {
                 return Ok(status.rtt);
             }
             self.talk.progress(Progress::waiting);
-            self.talk.pause(POLL).await?;
+            self.talk.hosts.pause(POLL).await?;
         }
     }
 }

@@ -494,7 +494,7 @@ pub(crate) mod tests {
         for id in calls {
             assert!(en.contains_key(id), "{id} is not in en.ftl");
         }
-        let drawn = ["ui-", "plugin-view-", "win-setup-", "desktop-", "ai-desktop"];
+        let drawn = ["ui-", "plugin-view-", "plugin-list-from-file", "win-setup-", "desktop-", "ai-desktop"];
         for id in en.keys().filter(|id| !drawn.iter().any(|prefix| id.starts_with(prefix))) {
             assert!(literals.contains(id.as_str()), "{id} is never referenced");
         }

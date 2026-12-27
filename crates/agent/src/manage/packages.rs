@@ -126,12 +126,16 @@ pub(super) fn classify(installer: Installer, output: &str) -> InstallFailure {
             Installer::Pacman if line.contains("target not found") || line.contains("failed retrieving file") && not_found => return StaleMirror,
             Installer::Pacman if line.starts_with("error:") && !line.contains("failed to commit transaction") => return Other,
             Installer::Apt if line.contains("could not get lock") => return Locked,
-            Installer::Apt if has(&["no_pubkey", "expkeysig", "badsig"]) => return Signature,
+            Installer::Apt if has(&["no_pubkey", "expkeysig", "badsig", "signature verification failed"]) => return Signature,
             Installer::Apt if line.contains("unable to locate package") => return StaleMirror,
             Installer::Apt if line.starts_with("e:") && !has(&["is not signed", "some index files failed to download", "failed to fetch", "signatures"]) => {
                 return Other;
             }
-            Installer::Dnf if line.contains("gpg check failed") || line.contains("public key for ") && line.contains("is not installed") => return Signature,
+            Installer::Dnf
+                if has(&["gpg check failed", "gpg signature verification error"]) || line.contains("public key for ") && line.contains("is not installed") =>
+            {
+                return Signature;
+            }
             Installer::Dnf if line.starts_with("error:") => return Other,
             _ => {}
         }
@@ -230,9 +234,14 @@ impl<'a> Commands<'a> {
         Ok(text)
     }
 
-    pub(super) fn apt_update(&mut self) -> Result<(), InstallFailure> {
+    pub(super) fn apt_update(&mut self, source: Option<&std::path::Path>) -> Result<(), InstallFailure> {
+        let list = source.map(|path| format!("Dir::Etc::sourcelist={}", path.display()));
+        let mut args = vec!["update"];
+        if let Some(list) = &list {
+            args.extend(["-o", list, "-o", "Dir::Etc::sourceparts=-", "-o", "APT::Get::List-Cleanup=0"]);
+        }
         let offset = self.output.offset();
-        if let Err(failure) = self.execute(Program::AptGet, &["update", "--error-on=any"]) {
+        if let Err(failure) = self.execute(Program::AptGet, &[&args[..], &["--error-on=any"]].concat()) {
             let text = self.output.since(offset).to_ascii_lowercase();
             if !text.contains("--error-on")
                 || !["not understood", "unknown option", "unrecognized option", "unsupported option"]
@@ -241,7 +250,7 @@ impl<'a> Commands<'a> {
             {
                 return Err(failure);
             }
-            self.execute(Program::AptGet, &["update"])?;
+            self.execute(Program::AptGet, &args)?;
         }
         let text = self.output.since(offset);
         if text.contains("W: Failed to fetch") || text.contains("Some index files failed to download") {
@@ -297,7 +306,7 @@ impl<'a> Commands<'a> {
     fn check(&mut self, name: &str) -> Result<PackageVersion, InstallFailure> {
         match self.installer {
             Installer::Apt => {
-                self.apt_update()?;
+                self.apt_update(None)?;
                 let policy = self.query(Program::AptCache, &["policy", name])?.ok_or(InstallFailure::Other)?;
                 parse_apt_policy(&policy).ok_or(InstallFailure::Other)
             }
@@ -335,7 +344,7 @@ impl<'a> Commands<'a> {
         use Program::*;
         match (self.installer, action) {
             (Installer::Apt, PackageAction::Update) => {
-                self.apt_update()?;
+                self.apt_update(None)?;
                 self.execute(AptGet, &[&APT_INSTALL[..], &["--only-upgrade", name]].concat())?;
             }
             (Installer::Dnf, PackageAction::Update) => {
@@ -346,7 +355,7 @@ impl<'a> Commands<'a> {
             }
             (Installer::Apt, _) => {
                 if matches!(package, Package::Nginx | Package::WireGuard) {
-                    self.apt_update()?;
+                    self.apt_update(None)?;
                 }
                 let mut args = [&APT_INSTALL[..], &[name]].concat();
                 if matches!(package, Package::Fail2ban { .. }) {

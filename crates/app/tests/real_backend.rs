@@ -379,6 +379,25 @@ async fn unreadable_theme_listed_without_bytes() {
     assert!(matches!(backend.user_themes().await, Err(BackendError::ThemesUnreadable(path)) if path == themes));
 }
 
+#[tokio::test]
+async fn plugin_files_are_replaced_listed_and_deleted_below_their_directory() {
+    let env = Env::new();
+    let backend = env.backend();
+    backend.lock_data_dir().await.unwrap();
+    assert_eq!(backend.plugin_files().await.unwrap(), []);
+    let (a, b) = ("local/file/a.tar.gz".to_owned(), "local/official/b.tar.gz".to_owned());
+    for (name, bytes) in [(&a, "old"), (&a, "new"), (&b, "b")] {
+        backend.save_plugin_file(name.clone(), Some(bytes.into())).await.unwrap();
+    }
+    let mut files = backend.plugin_files().await.unwrap();
+    files.sort();
+    assert_eq!(files, [(a.clone(), b"new".to_vec()), (b.clone(), b"b".to_vec())]);
+    for _ in 0..2 {
+        backend.save_plugin_file(a.clone(), None).await.unwrap();
+    }
+    assert_eq!(backend.plugin_files().await.unwrap(), [(b, b"b".to_vec())]);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn keystore_failure_unlocks_the_data_dir() {
     let env = Env::new();
@@ -634,7 +653,7 @@ mod probe {
     use rokan_app::backend::real::RealBackend;
     use rokan_app::backend::{
         AgentFault, AgentInfo, BResult, Backend, BoxFuture, FilesLink, ForwardLink, ImportSource, Inspection, Keep, KeychainWrite, LocalEntry, MonitorError,
-        MonitorLink, OpenState, PinLink, SessionEvents, SourceProbe, TerminalLink, ThemeFile, TransferEvents, TransferLink,
+        MonitorLink, OpenState, PinLink, PluginFile, SessionEvents, SourceProbe, TerminalLink, ThemeFile, TransferEvents, TransferLink,
     };
     use rokan_core::cloud::CloudError;
     use rokan_core::commands::Command;
@@ -762,6 +781,9 @@ mod probe {
             fn load_settings(&self) -> BoxFuture<'_, BResult<Option<Vec<u8>>>>;
             fn save_settings(&self, bytes: Vec<u8>) -> BoxFuture<'_, BResult<()>>;
             fn user_themes(&self) -> BoxFuture<'_, BResult<Vec<ThemeFile>>>;
+            fn plugin_files(&self) -> BoxFuture<'_, BResult<Vec<PluginFile>>>;
+            fn save_plugin_file(&self, name: String, bytes: Option<Vec<u8>>) -> BoxFuture<'_, BResult<()>>;
+            fn plugin_download(&self, name: String, limit: u64) -> BoxFuture<'_, BResult<Vec<u8>>>;
             fn log_known(&self) -> BResult<rokan_core::diag::Known>;
             fn connections(&self) -> BoxFuture<'_, BResult<Vec<ConnectionProfile>>>;
             fn connection(&self, id: Uuid) -> BoxFuture<'_, BResult<Option<ConnectionProfile>>>;

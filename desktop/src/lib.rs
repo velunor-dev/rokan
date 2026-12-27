@@ -28,6 +28,7 @@ pub mod monitor;
 mod notices;
 pub mod os;
 pub mod overview;
+pub mod plugins;
 pub mod probe;
 pub mod processes;
 mod quit;

@@ -1,4 +1,5 @@
-// The compact sidebar keeps its size at every interface scale and density, like the rail it stands in.
+// The sidebar lists the sections of the management page, then the plugins of a Linux host. Installing one starts on the
+// plugins page.
 import RokanCore
 import RokanKit
 import SwiftUI
@@ -85,20 +86,10 @@ struct ManagePresentation: ViewModifier {
     }
 }
 
-private enum Rail {
-    static let cell = CGSize(width: 36, height: 32)
-    static let line: CGFloat = 28
-    static let edge: CGFloat = 8
-    static let gap: CGFloat = 4
-    static let status: CGFloat = 5
-    static let alert: CGFloat = 6
-}
-
 struct ManageSidebar: View {
     var compact = false
-    @FocusState private var focused: ManageStore.Section?
-    @State private var hovered: ManageStore.Section?
     @ControlMotion private var motion
+    @Environment(AppModel.self) private var app
     @Environment(ManageStore.self) private var store
     @Environment(HostsStore.self) private var hosts
     @Environment(SettingsStore.self) private var settings
@@ -150,81 +141,89 @@ struct ManageSidebar: View {
         VStack(spacing: 0) {
             if compact {
                 picker.padding(.top, Rail.edge)
-                theme.color(.separator).frame(width: Rail.line, height: 1).padding(.vertical, Rail.gap)
+                RailLine()
+                ScrollView {
+                    RailGroups(groups: [sections] + (linux ? [plugins + [add]] : []))
+                        .frame(maxWidth: .infinity)
+                }
+                .scrollIndicators(.hidden)
+                .scrollBounceBehavior(.basedOnSize)
+                .modifier(ManageChoices(enabled: selected))
+                dockControls.padding(.bottom, Rail.edge)
             } else {
                 SidebarTop { picker }.padding(.bottom, theme.spacing(3))
-            }
-            VStack(spacing: compact ? 2 : 0) {
-                ForEach(store.sections, id: \.self) { section in
-                    sectionButton(section, active: selected && store.section == section)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(sections, id: \.identifier) { button($0, compactMeta: true) }
+                        if linux {
+                            SectionTitle(title: L("plugin-view-section")) {
+                                IconButton(symbol: .plus, label: add.title, size: .inline, action: add.action, identifier: "manage-plugins-add")
+                            }
+                            ForEach(plugins, id: \.identifier) { button($0, compactMeta: false) }
+                            if plugins.isEmpty { button(add, compactMeta: false) }
+                        }
+                    }
+                    .slidingSelection((sections + plugins).first(where: \.selected)?.identifier)
+                    .overlayScrollers(fade: .background)
                 }
+                .scrollIndicators(.automatic)
+                .modifier(ManageChoices(enabled: selected))
+                .padding([.horizontal, .bottom], theme.spacing(1))
             }
-            .slidingSelection(store.section)
-            .disabled(!selected)
-            .opacity(selected ? 1 : Double(theme.metrics.disabledOpacity))
-            .padding([.horizontal, .bottom], compact ? 0 : theme.spacing(1))
-            Spacer(minLength: 0)
-            if compact { dockControls.padding(.bottom, Rail.edge) }
         }
     }
 
-    private func sectionButton(_ section: ManageStore.Section, active: Bool) -> some View {
+    private var linux: Bool { store.snapshot.status == .available && store.snapshot.system == .linux }
+
+    private var sections: [RailItem] {
+        store.sections.map { section in
+            let count = store.count(for: section)
+            return RailItem(identifier: "manage-\(section)", title: section.title, icon: section.symbol, animated: true, detail: count,
+                            mark: count != nil && store.alertCount(for: section) ? .statusWarn : nil,
+                            selected: !store.snapshot.connection.isEmpty && store.section == section) { store.section = section }
+        }
+    }
+
+    private var plugins: [RailItem] {
+        store.snapshot.pluginsNav.map { plugin in
+            RailItem(identifier: "manage-plugin-\(plugin.id)", title: plugin.name, icon: .puzzle, image: PluginIcons.image(plugin.icon),
+                     detail: plugin.mark, mark: plugin.alert ? .statusAlert : nil, busy: plugin.busy,
+                     selected: plugin.selected) { store.selectPlugin(plugin.id) }
+        }
+    }
+
+    private var add: RailItem {
+        RailItem(identifier: "manage-plugins-install", title: L("plugin-task-label-install") + "…", icon: .plus) {
+            app.openPlugins(for: store.snapshot.connection)
+        }
+    }
+
+    private func button(_ item: RailItem, compactMeta: Bool) -> some View {
         let theme = settings.theme
-        let count = store.count(for: section)
-        let button = Button { store.section = section } label: {
-            if compact {
-                let tint: ThemeColorName = active ? .textEmphasis : .textSecondary
-                Image(icon: section.symbol).glyph(16)
-                    .foregroundStyle(theme.color(tint))
-                    .hoverAct(section == .plugins ? nil : section.symbol, size: 16, color: tint, hovering: hovered == section, motion: motion)
-                    .frame(width: Rail.cell.width, height: Rail.cell.height)
-                    .overlay(alignment: .topTrailing) {
-                        if store.alertCount(for: section) && count != nil {
-                            Circle().fill(theme.color(.statusWarn)).frame(width: Rail.alert, height: Rail.alert).padding(Rail.alert)
-                        }
-                    }
-                    .contentShape(Rectangle())
-            } else {
-                ListRow(symbol: section.symbol, animateIcon: section != .plugins, text: section.title, meta: count, compactMeta: true, alertMeta: store.alertCount(for: section))
-            }
+        let radius = CGFloat(theme.metrics.radius)
+        return Button(action: item.action) {
+            ListRow(symbol: item.icon, image: item.image, animateIcon: item.animated, text: item.title, meta: item.busy ? nil : item.detail,
+                    compactMeta: compactMeta, alertMeta: item.mark != nil)
+                .overlay(alignment: .trailing) { if item.busy { Spinner().padding(.trailing, theme.spacing(2)) } }
         }
         .buttonStyle(.plain)
-        .animation(motion.hover, value: active)
+        .animation(motion.hover, value: item.selected)
         .background {
-            if active {
-                RoundedRectangle(cornerRadius: CGFloat(theme.metrics.radius))
-                    .fill(theme.color(.selectionNav))
-                    .raised(.selected, radius: CGFloat(theme.metrics.radius))
-                    .selectionShape()
+            if item.selected {
+                RoundedRectangle(cornerRadius: radius).fill(theme.color(.selectionNav)).raised(.selected, radius: radius).selectionShape()
             }
         }
-        .accessibilityAddTraits(active ? .isSelected : [])
-        .accessibilityIdentifier("manage-\(section)")
-        return Group {
-            if compact {
-                let label = count.map { "\(section.title) · \($0)" } ?? section.title
-                button
-                    .onHover { inside in
-                        if inside { hovered = section }
-                        else if hovered == section { hovered = nil }
-                    }
-                    .focusable()
-                    .focused($focused, equals: section)
-                    .onKeyPress(keys: [.upArrow, .downArrow, .return]) { key in
-                        if key.key == .return {
-                            store.section = section
-                        } else if let index = store.sections.firstIndex(of: section) {
-                            let next = index + (key.key == .upArrow ? -1 : 1)
-                            if store.sections.indices.contains(next) { focused = store.sections[next] }
-                        }
-                        return .handled
-                    }
-                    .accessibilityLabel(label)
-                    .rokanTooltip(label)
-            } else {
-                button
-            }
-        }
+        .accessibilityAddTraits(item.selected ? .isSelected : [])
+        .accessibilityIdentifier(item.identifier)
+    }
+}
+
+private struct ManageChoices: ViewModifier {
+    let enabled: Bool
+    @Environment(SettingsStore.self) private var settings
+
+    func body(content: Content) -> some View {
+        content.disabled(!enabled).opacity(enabled ? 1 : Double(settings.theme.metrics.disabledOpacity))
     }
 }
 
@@ -257,7 +256,7 @@ struct ManagePage: View {
                     case .security: SecurityPage()
                     case .sites: SitesPage()
                     case .certs: CertsPage()
-                    case .plugins: PluginsPage()
+                    case .plugins: HostPluginPage()
                     }
                 }
                 .modifier(ContentEntrance(id: store.section))
@@ -364,6 +363,7 @@ struct ManageInspector: View {
 struct ManageToolbar<Filters: View, Actions: View>: View {
     @Environment(ManageStore.self) private var store
     @Environment(SettingsStore.self) private var settings
+    var title: String?
     @ViewBuilder let filters: () -> Filters
     @ViewBuilder let actions: () -> Actions
 
@@ -380,7 +380,7 @@ struct ManageToolbar<Filters: View, Actions: View>: View {
                     else { store.hideStats() }
                 }.fixedSize()
             } else {
-                Text(mac && store.section == .logs ? L("ui-manage-log-files") : store.section.title)
+                Text(title ?? (mac && store.section == .logs ? L("ui-manage-log-files") : store.section.title))
                     .font(Font(theme.font(.title))).accessibilityAddTraits(.isHeader)
             }
             filters()

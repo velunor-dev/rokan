@@ -273,8 +273,8 @@ private extension StoreScene {
         #expect(s.fixture.app.mockPlugins(connection: a, scene: .running))
         s.stores.manage.watch(a)
         try await s.fixture.waitUntil(seconds: 8) { s.stores.manage.snapshot.status == .available }
-        s.stores.manage.section = .plugins
         await s.stores.manage.refresh()
+        await s.stores.manage.wait(s.stores.manage.selectPlugin("postgresql"))
         let read = { ["route-card-out", "route-card-back"].map { s.element($0).map(AX.name) ?? "" } }
         for _ in 0..<2 {
             try await s.open(.host(connection: a))

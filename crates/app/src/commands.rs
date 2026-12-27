@@ -15,7 +15,7 @@ use crate::errors::error_text;
 use crate::hosts::{SearchKind, SearchResult};
 use crate::i18n::{self, Arg, Text};
 use crate::sessions::Sessions;
-use crate::settings::QuickClick;
+use crate::settings::{QuickClick, QuickCommand};
 use crate::text::TextQuery;
 use rokan_core::commands::Command;
 use rokan_core::vault::open::VaultError;
@@ -181,7 +181,11 @@ impl Commands {
         let matcher = TextQuery::new(query);
         let detail = Text::new("search-command-detail").render(&i18n::current());
         let core = &self.inner.core;
-        let quick = core.snapshot(|| core.settings.quick_commands(), Vec::clear);
+        let all = || {
+            let plugins = core.settings.plugin_groups().into_iter().flat_map(|group| group.items);
+            core.settings.quick_commands().into_iter().chain(plugins).collect()
+        };
+        let quick: Vec<QuickCommand> = core.snapshot(all, Vec::clear);
         let quick = quick
             .into_iter()
             .filter(|item| item.matches(&matcher))

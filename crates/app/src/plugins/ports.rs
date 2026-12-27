@@ -4,14 +4,15 @@
 //! With ufw, what allows after a refusal for some addresses, a rule or the default policy, makes the state `Unknown`:
 //! who is let in would take comparing networks.
 //! A port that no listed rule covers is `Unknown` too while there are rules this app cannot read.
+//! `opening` is the rule that opens a port, if one is missing and this app may add it.
 //! A `limit` rule lets connections through at a limited rate, so it counts as allowing.
 
-use rokan_core::collect::manage::{Direction, FirewallEntry, FirewallKind, Rule, RuleAction, RuleProtocol};
+use rokan_core::collect::manage::{Direction, FirewallChange, FirewallEntry, FirewallKind, Rule, RuleAction, RuleProtocol};
 use rokan_plugin_core::manifest::Protocol;
 
 use super::say;
 use super::text::line;
-use crate::manage::FirewallView;
+use crate::manage::{FirewallView, allow_ports};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PortState {
@@ -26,10 +27,7 @@ pub(crate) fn port_state(view: &FirewallView, port: u16, protocol: Protocol) -> 
     if view.kind.is_none() || !view.enabled {
         return (PortState::NoFirewall, None);
     }
-    let protocol = match protocol {
-        Protocol::Tcp => RuleProtocol::Tcp,
-        Protocol::Udp => RuleProtocol::Udp,
-    };
+    let protocol = rule_protocol(protocol);
     let refuses = |rule: &Rule| matches!(rule.action, RuleAction::Deny | RuleAction::Reject | RuleAction::Drop);
     let mut rules: Vec<_> = view
         .entries
@@ -66,6 +64,26 @@ pub(crate) fn port_state(view: &FirewallView, port: u16, protocol: Protocol) -> 
         _ if view.incoming == Some(RuleAction::Allow) => (if refused { PortState::Unknown } else { PortState::Open }, None),
         Some(entry) => (PortState::Limited, Some(entry.clone())),
         None => (if unread { PortState::Unknown } else { PortState::Closed }, None),
+    }
+}
+
+pub(crate) fn opening(view: &FirewallView, port: u16, protocol: Protocol) -> Option<FirewallChange> {
+    let shut = view.can_edit_rules && matches!(port_state(view, port, protocol).0, PortState::Closed | PortState::Unknown);
+    shut.then(|| allow_ports(vec![port], rule_protocol(protocol)))
+}
+
+pub(crate) fn moved(port: u16, used: u16, protocol: Protocol, lang: &str) -> String {
+    say(
+        "plugin-port-moved",
+        &[("port", &port_name(port, protocol)), ("current", &port_name(used, protocol))],
+        lang,
+    )
+}
+
+fn rule_protocol(protocol: Protocol) -> RuleProtocol {
+    match protocol {
+        Protocol::Tcp => RuleProtocol::Tcp,
+        Protocol::Udp => RuleProtocol::Udp,
     }
 }
 

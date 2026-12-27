@@ -1,6 +1,6 @@
 //! Work belongs to the connection. It starts through `write`, stays in `State::work` or in the
 //! job state until it ends, and reports its result whichever page is open. A page only decides
-//! whether to show the output. A plugin upload is bound to its work ticket even on the same connection.
+//! whether to show the output.
 //! A plugin task (`ManageAction::Plugin`) installs, updates, removes or retries a plugin or is a long action of it,
 //! `PluginAction` is a short one. A numbered run takes over the work at handoff. Otherwise releasing it resumes the
 //! currently selected page.
@@ -137,10 +137,6 @@ impl State {
         self.work.retain(|w| w.id != id);
         let ended = self.work.len() != before;
         self.work_version += u64::from(ended);
-        if self.page.owns_upload(id) {
-            self.page.plugin_upload = None;
-            self.plugins_changed();
-        }
         ended
     }
 }
@@ -186,7 +182,6 @@ impl ManageModel {
             return ManageWork::empty();
         }
         s.page.issue = None;
-        let upload = s.page.owns_upload(id);
         s.work.push(Work { id, action });
         s.work_version += 1;
         drop(s);
@@ -194,22 +189,13 @@ impl ManageModel {
             inner: self.inner.clone(),
             bound: Some((a, id, Scope::Connection)),
         };
-        let scope = if upload { Scope::PluginUpload } else { Scope::Connection };
         let run = run(Self {
             inner: self.inner.clone(),
-            bound: Some((a, id, scope)),
+            bound: Some((a, id, Scope::Connection)),
         });
         let task = self.inner.core.spawn(async move {
             run.await;
-            let mut refresh = false;
-            end.inner.release(a, |s| {
-                let ended = s.end_work(id);
-                refresh = ended && upload;
-                ended
-            });
-            if refresh {
-                end.refresh_plugin_page().wait().await;
-            }
+            end.inner.release(a, |s| s.end_work(id));
         });
         self.inner.core.notify(ModelId::Manage);
         ManageWork::started(id, task)

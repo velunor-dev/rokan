@@ -45,6 +45,7 @@ use crate::forwards::parse_port;
 use crate::i18n::{self, Arg, Text};
 use crate::manage::{Goal, ManageSystem, check_forward};
 use crate::route::{Reach, Reason, Tasks, reach};
+use crate::talk;
 use rokan_core::collect::manage::{FirewallChange, FirewallKind, Forward, Listener, Rule, RuleProtocol};
 use rokan_core::collect::network::Network;
 use rokan_core::collect::sites::Installer;
@@ -459,9 +460,13 @@ impl Inner {
     pub(super) fn talk(self: &Arc<Self>, open: &Open) -> Talk {
         Talk {
             inner: self.clone(),
-            generation: self.core.unlocked(),
             dialog: open.serial,
-            stop: Some(open.stop.subscribe()),
+            hosts: talk::Talk {
+                core: self.core.clone(),
+                monitor: self.monitor.clone(),
+                generation: self.core.unlocked(),
+                stop: Some(open.stop.subscribe()),
+            },
         }
     }
 

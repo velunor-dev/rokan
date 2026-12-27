@@ -1,3 +1,4 @@
+// The user's own quick commands. Those of plugins come and go with them, so they are not listed here.
 import RokanCore
 import RokanKit
 import SwiftUI
@@ -12,9 +13,10 @@ struct QuickCommandsSection: View {
     @State private var busy = false
     @State private var hovering: String?
     private var theme: Theme { settings.theme }
+    private var groups: [QuickGroup] { settings.quickGroups.filter { !$0.plugin } }
 
     var body: some View {
-        let groups = settings.quickGroups
+        let groups = self.groups
         VStack(alignment: .leading, spacing: theme.spacing(5)) {
             HStack {
                 Text(L("ui-quick")).font(Font(theme.font(.dialogTitle))).accessibilityAddTraits(.isHeader)
@@ -55,7 +57,7 @@ struct QuickCommandsSection: View {
     }
 
     private func saved(_ id: String) -> QuickCommand? {
-        settings.quickGroups.lazy.flatMap(\.items).first { $0.id == id }
+        groups.lazy.flatMap(\.items).first { $0.id == id }
     }
 
     private func add() {
@@ -79,7 +81,8 @@ struct QuickCommandsSection: View {
         .padding(.leading, CGFloat(theme.metrics.h36)).padding(.trailing, CGFloat(theme.metrics.h56) + theme.spacing(2))
     }
 
-    private func row(_ item: QuickCommand, group: String) -> some View {
+    private func row(_ item: QuickCommand, group: QuickGroup) -> some View {
+        let group = group.title
         let selected = item.id == draft?.id
         return columns(item.name, item.command, group, L(item.click == .fill ? "ui-quick-fill" : "ui-quick-direct"))
             .frame(height: CGFloat(theme.metrics.h32))

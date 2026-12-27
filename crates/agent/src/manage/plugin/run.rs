@@ -11,7 +11,14 @@ use serde_json::Value;
 
 use crate::manage::{Manager, packages};
 
-pub(crate) fn host_ctx(manager: &Manager, manifest: &Manifest, package_dir: &Path, data_dir: &Path, old_version: Option<&str>) -> Ctx {
+pub(crate) fn host_ctx(
+    manager: &Manager,
+    manifest: &Manifest,
+    package_dir: &Path,
+    data_dir: &Path,
+    old_version: Option<&str>,
+    source_version: Option<&str>,
+) -> Ctx {
     let release = crate::source::text(&manager.etc, "os-release")
         .and_then(|bytes| String::from_utf8(bytes).ok())
         .unwrap_or_default();
@@ -24,6 +31,7 @@ pub(crate) fn host_ctx(manager: &Manager, manifest: &Manifest, package_dir: &Pat
         old_version: old_version.map(Into::into),
         package_dir: package_dir.into(),
         package_manager: package_manager(manager).map(Into::into),
+        source_version: source_version.map(Into::into),
         version: manifest.version.clone(),
     }
 }

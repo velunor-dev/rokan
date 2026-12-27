@@ -5192,7 +5192,6 @@ plugin-confirm-update = Обновить
 plugin-confirm-counting = { $action } ({ $seconds })
 plugin-confirm-wait = Подтвердить можно через { $seconds } с
 plugin-confirm-no-scripts = Не содержит сценариев
-plugin-confirm-host = Хост
 plugin-confirm-version = Версия
 plugin-confirm-author = Автор
 plugin-confirm-source = Источник
@@ -5202,14 +5201,11 @@ plugin-confirm-local = Локальный файл
 plugin-confirm-warn-local = Из локального файла, не проверен Rokan, на свой риск
 plugin-confirm-warn-local-detail = Автор, разрешения и описания указаны самим плагином. Rokan их не проверял.
 plugin-confirm-warn-root = Содержит сценарии, которые выполняются от имени root
-plugin-confirm-warn-root-detail = Сценарии выполняются на «{ $host }», и Rokan не ограничивает их действия. Выполняется содержимое файлов ниже, каждый из них можно просмотреть.
+plugin-confirm-warn-root-detail = Сценарии выполняются на выбранных хостах, и Rokan не ограничивает их действия.
 plugin-confirm-will-install = Этот плагин будет
 plugin-confirm-will-update = Это обновление будет
 plugin-confirm-packages = Устанавливать системные пакеты
-plugin-confirm-packages-check = Проверять системные пакеты
-plugin-confirm-packages-missing = установка, если отсутствуют
 plugin-confirm-services = Включать и запускать службы
-plugin-confirm-update-script = Выполнять сценарий обновления
 plugin-confirm-network = Загружать данные из сети
 plugin-confirm-docker = Использовать Docker
 plugin-confirm-system-files = Изменять системные файлы конфигурации
@@ -5240,6 +5236,30 @@ plugin-confirm-ports-off = Межсетевой экран отключён, о�
 plugin-confirm-ports-read-only = Сейчас правила межсетевого экрана изменить нельзя. Порты можно открыть на странице плагина после установки.
 plugin-confirm-port-open = Открыт
 plugin-confirm-port-limited = Открыт для { $source }
+plugin-confirm-install-on =
+    { $n ->
+        [one] Установить на { $n } хост
+        [few] Установить на { $n } хоста
+        [many] Установить на { $n } хостов
+       *[other] Установить на { $n } хоста
+    }
+plugin-confirm-update-on =
+    { $n ->
+        [one] Обновить { $n } хост
+        [few] Обновить { $n } хоста
+        [many] Обновить { $n } хостов
+       *[other] Обновить { $n } хоста
+    }
+plugin-confirm-repository = Добавлять источник пакетов
+plugin-confirm-repository-key = ключ подписи входит в плагин
+plugin-confirm-new-key = Заменять ключ источника
+plugin-confirm-new-key-hosts = хосты с официальным источником
+plugin-confirm-theme = Добавлять цветовые темы
+plugin-confirm-command = Добавлять быструю команду
+plugin-confirm-script = Выполнять сценарий
+plugin-confirm-role-key = Открытый ключ источника пакетов
+plugin-confirm-role-theme = Цветовая тема
+plugin-confirm-files-offered = Только для чтения. Содержимое совпадает с пакетом, который предлагает Rokan.
 
 plugin-list-checking = Проверка
 plugin-list-not-installed = Не установлен
@@ -5248,7 +5268,6 @@ plugin-list-available = Можно обновить до { $version }
 plugin-list-unsupported = Не поддерживается на этом хосте
 plugin-list-needs-managers = Нужен { $managers }
 plugin-list-needs-docker = Нужны Docker и Docker Compose
-plugin-list-needs-agent = Нужен агент { $version } или новее
 plugin-list-needs-systemd = Нужен systemd
 plugin-list-or-two = { $a } или { $b }
 plugin-list-or-three = { $a }, { $b } или { $c }
@@ -5267,7 +5286,11 @@ plugin-list-version-unknown = Версия плагина неизвестна
 plugin-list-files = Просмотреть файлы плагина
 plugin-list-uninstall = Удалить
 plugin-list-force-remove = Удалить принудительно
+plugin-choice-official = { $version } · официальный источник
+plugin-choice-system = Из системы
+plugin-list-update = Есть обновление
 plugin-error-step-prepare = Подготовка
+plugin-error-step-repository = Добавление источника пакетов
 plugin-error-step-packages = Установка системных пакетов
 plugin-error-step-packages-check = Проверка системных пакетов
 plugin-error-step-install = Выполнение сценария установки
@@ -5323,6 +5346,7 @@ plugin-error-timeout = Сценарий выполнялся более 30 ми�
 plugin-error-timeout-short = Сценарий выполнялся более 30 секунд и был остановлен.
 plugin-error-stopped = Отменено, или агент был остановлен.
 plugin-error-system = Операция на хосте завершилась ошибкой.
+plugin-error-source = Не удалось использовать официальный источник. Проверьте вывод.
 plugin-error-official = Идентификатор «{ $id }» принадлежит официальному плагину. Локальный файл не может заменить официальный плагин.
 plugin-error-older = Установлен { $name } { $installed }, а версия этого файла — { $version }. Установить более низкую версию нельзя.
 plugin-error-package = Этот файл не является пакетом плагина.
@@ -5330,6 +5354,10 @@ plugin-error-needs-managers = Этому плагину нужен { $managers }
 plugin-error-needs-docker = Нужно установить Docker и Docker Compose.
 plugin-error-needs-agent = Этому плагину нужен агент { $version } или новее. Обновите Rokan, вместе с ним обновится и агент на хосте.
 plugin-error-needs-systemd = Этому плагину нужен systemd.
+plugin-error-refused-release = В официальном источнике нет этой версии для системы этого хоста.
+plugin-error-refused-installed = Уже установлен { $name } { $version }, это не выбранная версия.
+plugin-error-refused-repository = Этот источник пакетов уже настроен в { $path }.
+plugin-error-refused-kept = Файл { $path } остался от прежней установки. Выберите версию, которая была установлена тогда.
 plugin-error-scripts = Плагин содержит сценарии, но их выполнение от имени root не подтверждено.
 plugin-error-state =
     { $state ->
@@ -5412,15 +5440,10 @@ plugin-task-label-uninstall = Удаление плагина
 plugin-task-label-action = Действие плагина
 plugin-refused = Агент отклонил эту операцию с плагином
 plugin-list-from-file = Установить из файла
-plugin-list-count = Установлено: { $n }
-plugin-list-none = Плагины не установлены
-plugin-list-note-official = Официальные плагины поставляются с Rokan. Новые версии появляются после обновления Rokan.
-plugin-list-note-file = Другие плагины можно добавить командой «Установить из файла» в меню «Другие действия».
 plugin-notice-damaged = Запись об установке { $name } повреждена
 plugin-notice-damaged-detail = Не удаётся прочитать состояние или файлы этого плагина на хосте, поэтому его нельзя использовать, повторить или обновить. После удаления регистрации плагин можно установить снова. { $name } и его данные не затрагиваются.
 plugin-notice-newer = Для { $name } нужна более новая версия Rokan
 plugin-notice-newer-detail = Этот плагин установлен более новой версией Rokan, и эта версия не может его прочитать. Обновите Rokan, чтобы продолжить работу с ним, или удалите его.
-plugin-task-uploading = Пакет плагина передаётся на хост. Задача начнётся после завершения передачи.
 plugin-confirm-files-installed = Только для чтения. Содержимое совпадает с версией, установленной на хосте.
 plugin-uninstall-title = Удалить { $name }?
 plugin-uninstall-message = Плагин и его страница будут удалены с хоста «{ $host }». Перечисленное ниже выполняется, только если отмечено.
@@ -5454,17 +5477,72 @@ agent-uninstall-plugins-unknown = Не удалось прочитать спи�
 plugin-confirm-id = ID плагина
 plugin-confirm-replaces = Заменит установленный плагин «{ $name }» ({ $author })
 plugin-confirm-new-services = Новые службы
-plugin-dialog-manager = Менеджер пакетов хоста пока неизвестен. Обновите список и повторите попытку.
 
 plugin-page-gone = Плагин или строка изменились. Форма закрыта.
 plugin-page-unknown = Результат неизвестен. Перед повтором проверьте текущее состояние.
 plugin-port-moved = Порт { $port } не открыт. Служба теперь использует { $current }.
 plugin-port-stopped = Автоматическое открытие остановлено. Проверьте порты в межсетевом экране: { $ports }.
 plugin-port-note = Изменение касается только межсетевого экрана и не затрагивает плагин.
+plugin-home-host = Хост
+plugin-home-local = Этот компьютер
+plugin-home-hosts =
+    { $n ->
+        [one] { $n } хост
+        [few] { $n } хоста
+        [many] { $n } хостов
+       *[other] { $n } хоста
+    }
+plugin-home-progress = { $task } · { $done } из { $total }
+plugin-home-failed = Ошибок: { $n }
+plugin-home-updating = Обновление
+plugin-home-removing = Удаление
+plugin-home-uploading = Передача пакета
+plugin-home-install-on = Установить на хосты
+plugin-home-offline =
+    { $n ->
+        [one] Ещё { $n } хост не подключён и не показан
+        [few] Ещё { $n } хоста не подключены и не показаны
+        [many] Ещё { $n } хостов не подключены и не показаны
+       *[other] Ещё { $n } хоста не подключены и не показаны
+    }
+plugin-home-unread = Не удалось прочитать плагины на { $names }, они не показаны
+plugin-home-when-official = при выборе официального источника
+plugin-home-services = Управлять службами
+plugin-home-ports = Использовать порты
+plugin-home-root = Выполнять сценарии от root
+plugin-home-here = На этом компьютере
+plugin-home-run-code = Выполняет код
+plugin-home-use-network = Использует сеть
+plugin-home-yes = Да
+plugin-home-no = Нет
+plugin-home-supports = Поддерживает
+plugin-home-checked = Каталог плагинов проверен: { $time }
+plugin-home-check-failed = Не удалось обновить каталог плагинов.
+plugin-home-check-shown = Показан каталог от { $time }.
+plugin-home-check-embedded = Показаны плагины, поставляемые с Rokan.
+plugin-home-empty = Нет плагинов
+plugin-home-no-match = Нет подходящих плагинов
+plugin-target-install = Установить на
+plugin-target-update = Обновить
+plugin-target-count = Выбрано: { $n }
+plugin-target-offline = Не подключён
+plugin-target-no-agent = Агент не установлен
+plugin-target-old-agent = Требуется обновление агента
+plugin-target-busy = Занят
+plugin-target-unread = Не удалось прочитать
+plugin-target-no-source = Нет официального источника
+plugin-target-no-version = В официальном источнике нет { $version }
+plugin-target-has = Уже есть { $name } { $version }
+plugin-target-repository = Источник пакетов уже есть
+plugin-target-keep = Выберите { $version }
+plugin-target-keep-any = Выберите прежнюю версию
+plugin-version-label = Версия { $name }
+plugin-version-hint = После установки основную версию изменить нельзя. Дополнительные версии обновляются вместе с системой.
+plugin-remove = Удалить
+plugin-remove-title = Удалить { $name }?
+plugin-remove-message = В разделе «Внешний вид» используется тема { $theme } из этого плагина. После удаления будет использоваться тема по умолчанию.
 
 plugin-view-section = Плагины
-plugin-view-list = Список
-plugin-view-tab-more = Другие плагины
 plugin-view-more = Другие действия
 plugin-view-name = Название
 plugin-view-summary = Описание
@@ -5750,14 +5828,14 @@ tunnel-slow = Прошло { $seconds } с, но { $from } не подключи
 tunnel-slow-hint = Проверьте группу безопасности у провайдера { $name }. Нужно разрешить:
 tunnel-keep-waiting = Продолжить ожидание
 tunnel-cancel = Отменить и вернуть
-tunnel-cancelled = Отменено
+talk-cancelled = Отменено
 tunnel-failed = Не удалось добавить.
 tunnel-failed-restored = Не удалось добавить. Оба хоста возвращены в прежнее состояние.
 tunnel-reapplied = Перенаправление порта применено снова.
 tunnel-done = Перенаправление порта добавлено.
 tunnel-left = { $name } не восстановлен, осталось: { $what }.
-tunnel-no-connection = Управляющее соединение с { $name } недоступно.
-tunnel-timeout = Время операции на { $name } истекло.
+talk-no-connection = Управляющее соединение с { $name } недоступно.
+talk-timeout = Время операции на { $name } истекло.
 tunnel-kept-unknown = Не удалось подтвердить, удалены ли настройки на { $name }.
 tunnel-left-unknown = Не удалось подтвердить, восстановлен ли { $name }.
 tunnel-left-used = На { $name } остаётся: { $what }. Это используют другие настройки.
@@ -5767,9 +5845,9 @@ tunnel-left-rule = правило межсетевого экрана { $port }
 tunnel-left-forward = проброс порта { $port }
 tunnel-left-tunnel = туннель к { $name }
 tunnel-changed = Состояние хостов изменилось, операция остановлена.
-tunnel-lost = Подключение к { $name } потеряно и не восстановилось за 30 секунд.
+talk-lost = Подключение к { $name } потеряно и не восстановилось за 30 секунд.
 tunnel-reverted = После изменения межсетевого экрана не удалось установить новое подключение SSH к { $name }. Изменение отменено.
-tunnel-busy = Агент на { $name } занят другим изменением.
+talk-busy = Агент на { $name } занят другим изменением.
 tunnel-not-applied = Не удалось изменить туннель на { $name }.
 tunnel-relaunch = Изменяется перенаправление порта между двумя хостами. Перезапуск прервёт изменение.
 tray-tunnels-count = изменяемых перенаправлений портов: { $n }
@@ -6253,3 +6331,14 @@ desktop-ai-stopped = Остановлено пользователем этог�
 desktop-ai-allow = Разрешить снова
 desktop-setting-failed = Не удалось изменить настройки рабочего стола «{ $host }» — { $reason }
 win-manage-install-note = В Windows агент позволяет следить за хостом, просматривать процессы и службы и видеть рабочий стол.
+
+ui-nav-plugins = Плагины
+ui-plugins-search = Поиск плагинов
+ui-plugins-all = Все плагины
+ui-plugins-place = Где работает
+ui-plugins-about = Описание
+ui-plugins-facts = Сведения
+ui-plugins-themes = Цветовые темы
+ui-plugins-from = Из плагина
+ui-plugins-open-host = Открыть страницу плагина на этом хосте
+ui-plugins-updates-count = Есть обновления: { $n }

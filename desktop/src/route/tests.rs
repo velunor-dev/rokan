@@ -16,7 +16,7 @@ use rokan_app::{
     app::App as Core,
     backend::mock::{MockAgentMode, MockRouteScene, MockScenario, PluginScene},
     forwards::ForwardKindView,
-    manage::{ManageSection, ManageStatus},
+    manage::ManageStatus,
     sessions::SessionStatus,
 };
 
@@ -560,7 +560,7 @@ fn a_refused_update_shows_on_the_card_of_its_side_in_its_own_dialog(cx: &mut Tes
     let manage = s.core.manage();
     manage.watch(web.clone());
     wait_until(cx, |_| manage.state().status == ManageStatus::Available);
-    manage.select_section(ManageSection::Plugins);
+    manage.select_plugin(Some("postgresql".into()));
     block_on(manage.refresh(false).wait());
     let spoken = |cx: &mut VisualTestContext| [0usize, 1].map(|i| cx.update(|w, _| w.find(("route-side", i)).label().unwrap().to_owned()));
     for _ in 0..2 {

@@ -290,6 +290,7 @@ fn defaults(ui_scale: u32) -> SettingsSnapshot {
             name: "dark".into(),
             title: i18n::t("theme-builtin-dark"),
             valid: true,
+            group: None,
         }],
         ui_font: String::new(),
         reduce_motion: ReduceMotion::System,

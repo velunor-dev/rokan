@@ -31,12 +31,7 @@ impl Row {
             expiry: cert_expiry(c.status, c.days, false).into(),
             source: c.source.clone().into(),
             issuer: c.issuer.clone().into(),
-            dot: match cert_dot(c) {
-                ManageDot::Ok => ui::Status::Ok,
-                ManageDot::Warn => ui::Status::Warn,
-                ManageDot::Alert => ui::Status::Alert,
-                ManageDot::Offline => ui::Status::Offline,
-            },
+            dot: cert_dot(c).into(),
         }
     }
     fn color(&self) -> crate::theme::ThemeColorName {

@@ -1,4 +1,5 @@
 //! Mirrors CommandPanel.swift. Reordering never crosses a group boundary.
+//! The group of a plugin is read-only: its commands cannot be moved, and are only ever filled in.
 use super::{command_bar::Apply, page::*};
 use gpui_kit::{
     SharedString,
@@ -66,7 +67,7 @@ impl Commands {
         })
         .detach()
     }
-    fn row(&self, item: &QuickCommand, list: &ui::DragList<Drag>, disabled: bool, cx: &Context<Self>) -> impl IntoElement + use<> {
+    fn row(&self, item: &QuickCommand, list: Option<&ui::DragList<Drag>>, disabled: bool, cx: &Context<Self>) -> AnyElement {
         let theme = self.store.read(cx).theme();
         let m = &theme.metrics;
         let apply = |click| {
@@ -75,8 +76,6 @@ impl Commands {
             move |_: &gpui_kit::ClickEvent, _: &mut Window, cx: &mut App| store.update(cx, |_, cx| cx.emit(Apply(line.clone(), click)))
         };
         let id = item.id.clone();
-        let group = item.group.clone();
-        let drag = list.item(Drag { group, id: id.clone() });
         let actions = div()
             .absolute()
             .right_0()
@@ -92,16 +91,18 @@ impl Commands {
                     .on_click(apply(QuickClick::Fill))
                     .build(theme),
             )
-            .child(
-                ui::button(t("ui-batch-execute"), ui::ButtonKind::Secondary, ui::ControlSize::Compact)
-                    .icon(Glyph::Play)
-                    .disabled(disabled)
-                    .on_click(apply(QuickClick::Execute))
-                    .build(theme),
-            );
+            .when(list.is_some(), |e| {
+                e.child(
+                    ui::button(t("ui-batch-execute"), ui::ButtonKind::Secondary, ui::ControlSize::Compact)
+                        .icon(Glyph::Play)
+                        .disabled(disabled)
+                        .on_click(apply(QuickClick::Execute))
+                        .build(theme),
+                )
+            });
         let row = div()
             .relative()
-            .id(SharedString::from(id))
+            .id(SharedString::from(id.clone()))
             .child(ui::RowHover)
             .h(px(m.h48))
             .hover(|s| s.bg(theme.color(HoverRow)))
@@ -133,8 +134,11 @@ impl Commands {
                     ),
             )
             .child(ui::hover_actions(actions, false, theme));
+        let Some(list) = list else { return row.into_any_element() };
+        let group = item.group.clone();
+        let drag = list.item(Drag { group, id });
         let row = drag.handle(row);
-        drag.row(row)
+        drag.row(row).into_any_element()
     }
 }
 fn manage(w: &mut Window, cx: &mut App) {
@@ -236,8 +240,10 @@ impl Render for Commands {
                 let closed = self.collapsed.contains(&group.name);
                 let name = group.name.clone();
                 let group_id = SharedString::from(format!("quick-{name}"));
+                let selector = group_id.clone();
                 let header = ui::disclosure(group_id.clone(), group.title.clone(), !closed)
                     .build(theme)
+                    .debug_selector(move || selector.to_string())
                     .w_full()
                     .h(px(m.h28))
                     .justify_start()
@@ -247,6 +253,11 @@ impl Render for Commands {
                     .font_features(ui::numeric())
                     .child(group.title.clone())
                     .child(group.items.len().to_string())
+                    .when(group.plugin, |e| {
+                        let from = t("ui-plugins-from");
+                        e.aria_description(from.clone())
+                            .child(div().ml_auto().font_weight(gpui_kit::FontWeight::NORMAL).child(from))
+                    })
                     .on_click(cx.listener(move |s, _, _, cx| {
                         if !s.collapsed.remove(&name) {
                             s.collapsed.insert(name.clone());
@@ -259,7 +270,8 @@ impl Render for Commands {
                     theme,
                     cx.listener(|p, (from, to): &(Drag, Drag), _, cx| p.reorder(from, &to.group, &to.id, cx)),
                 );
-                let children = group.items.iter().map(|row| self.row(row, &drag, disabled, cx)).collect::<Vec<_>>();
+                let drag = (!group.plugin).then_some(&drag);
+                let children = group.items.iter().map(|row| self.row(row, drag, disabled, cx)).collect::<Vec<_>>();
                 (group_id, header, closed, children)
             })
             .collect::<Vec<_>>();
@@ -319,7 +331,7 @@ fn fill_over_execute_sends_only_fill(cx: &mut gpui_kit::TestAppContext) {
                     click: QuickClick::Execute,
                     modified: 0,
                 };
-                div().w(px(420.)).child(panel.row(&item, &drag, false, cx))
+                div().w(px(420.)).child(panel.row(&item, Some(&drag), false, cx))
             })
         }
     }

@@ -53,9 +53,11 @@ use crate::i18n::{self, LanguageChoice, Text};
 use crate::import::Import;
 use crate::keys::Keys;
 use crate::latency::Latency;
-use crate::manage::ManageModel;
+use crate::manage::{Goal, ManageModel, ManageSection};
 use crate::monitor::Monitor;
 use crate::pins::Pins;
+use crate::plugins::library::Library;
+use crate::plugins::model::Plugins;
 use crate::processes::Processes;
 use crate::prompts::Prompts;
 use crate::recents::Recents;
@@ -65,7 +67,7 @@ use crate::sessions::{Busy, Sessions};
 use crate::settings::{SettingsModel, Store};
 use crate::transfers::Transfers;
 use crate::tray::Tray;
-use crate::tunnels::Tunnels;
+use crate::tunnels::{ManageJump, Tunnels};
 use crate::windows_setup::WindowsSetup;
 use rokan_core::vault::kdf::RootKey;
 use rokan_core::vault::open::VaultError;
@@ -135,6 +137,7 @@ pub enum ModelId {
     Route,
     Latency,
     Tunnels,
+    Plugins,
     Desktops,
     Costs,
     WindowsSetup,
@@ -266,6 +269,7 @@ pub enum AppPage {
     Transfers,
     Containers,
     Manage,
+    Plugins,
     Forwards,
     Ai,
     Costs,
@@ -475,6 +479,8 @@ pub struct App {
     desktops: Arc<Desktops>,
     tunnels: Arc<Tunnels>,
     manage: Arc<ManageModel>,
+    pub(crate) library: Arc<Library>,
+    plugins: Arc<Plugins>,
     commands: Arc<Commands>,
     costs: Arc<Costs>,
     files: Arc<Files>,
@@ -506,6 +512,7 @@ pub(crate) struct Core {
     pub(crate) dns_wake: Arc<tokio::sync::Notify>,
     pub(crate) latency_wake: Arc<tokio::sync::Notify>,
     pub(crate) tunnel_wake: Arc<tokio::sync::Notify>,
+    pub(crate) plugin_wake: Arc<tokio::sync::Notify>,
     pub(crate) desktop_wake: watch::Sender<()>,
     pub(crate) cert_watch: Mutex<crate::cert_watch::CertWatch>,
     pub(crate) in_flight: Tracker,
@@ -584,6 +591,7 @@ impl App {
             dns_wake: Arc::default(),
             latency_wake: Arc::default(),
             tunnel_wake: Arc::default(),
+            plugin_wake: Arc::default(),
             desktop_wake: watch::Sender::default(),
             cert_watch: Mutex::default(),
             settings: Store::new(backend.clone(), &handle, busy.clone()),
@@ -651,7 +659,9 @@ impl App {
         ));
         files.attach_sessions(&sessions);
         let batches = Arc::new(Batches::new(core.clone(), hosts.clone()));
-        let manage = Arc::new(ManageModel::new(core.clone(), hosts.clone(), monitor.clone()));
+        let library = Arc::new(Library::new(core.clone(), sessions.clone()));
+        let manage = Arc::new(ManageModel::new(core.clone(), hosts.clone(), monitor.clone(), library.clone()));
+        let plugins = Arc::new(Plugins::new(core.clone(), hosts.clone(), monitor.clone(), manage.clone(), library.clone()));
         let tunnels = Arc::new(Tunnels::new(core.clone(), hosts.clone(), monitor.clone(), manage.clone()));
         let app = Arc::new(App {
             notices: Mutex::default(),
@@ -685,6 +695,8 @@ impl App {
             tunnels,
             manage,
             containers: Arc::new(Containers::new(core.clone(), hosts.clone(), sessions.clone(), monitor.clone())),
+            library,
+            plugins,
             commands: Arc::new(Commands::new(core.clone(), sessions.clone())),
             costs: Arc::new(Costs::new(core.clone(), hosts.clone())),
             prompts,
@@ -704,6 +716,7 @@ impl App {
         app.latency.start();
         app.desktops.start();
         app.tunnels.start_polling();
+        app.plugins.start();
         app.costs.start();
         app.manage.start_dns();
         app.core.app.set(Arc::downgrade(&app)).unwrap();
@@ -754,6 +767,7 @@ impl App {
         self.latency.close();
         self.desktops.close();
         self.tunnels.stop();
+        self.plugins.stop();
         self.manage.unwatch();
         self.pins.close();
         self.transfers.close_all();
@@ -965,6 +979,28 @@ impl App {
         self.tunnels.clone()
     }
 
+    pub fn plugins(&self) -> Arc<Plugins> {
+        self.plugins.clone()
+    }
+
+    /// Has the management page of this host open with the page of the plugin. The client follows the jump.
+    pub fn open_host_plugin(&self, host: String, id: String) -> Option<ManageJump> {
+        let host = uuid::Uuid::parse_str(&host).ok()?;
+        self.manage.aim(host, Goal::Plugin(id));
+        Some(ManageJump {
+            connection: host.to_string(),
+            section: ManageSection::Plugins,
+        })
+    }
+
+    /// Opens the plugins page to install on this host.
+    pub fn open_plugins(&self, host: String) {
+        if let Ok(host) = uuid::Uuid::parse_str(&host) {
+            self.plugins.come_from(host);
+        }
+        self.navigate(AppPage::Plugins);
+    }
+
     pub fn monitor(&self) -> Arc<Monitor> {
         self.monitor.clone()
     }
@@ -1023,6 +1059,7 @@ impl App {
     pub async fn lock(&self) {
         let manage = self.manage.clone();
         let (route, latency, tunnels) = (self.route.clone(), self.latency.clone(), self.tunnels.clone());
+        let plugins = self.plugins.clone();
         let containers = self.containers.clone();
         let batches = self.batches.clone();
         let (commands, editor, import, files) = (self.commands.clone(), self.editor.clone(), self.import.clone(), self.files.clone());
@@ -1036,6 +1073,7 @@ impl App {
             route.close();
             latency.close();
             tunnels.stop();
+            plugins.stop();
             manage.unwatch();
             manage.forget_all_plugins();
             commands.forget();
@@ -1206,6 +1244,12 @@ impl Core {
         }
         if models.iter().any(|model| matches!(model, ModelId::Manage | ModelId::App)) {
             self.tunnel_wake.notify_one();
+        }
+        if models
+            .iter()
+            .any(|model| matches!(model, ModelId::Monitor | ModelId::App | ModelId::Hosts | ModelId::Manage))
+        {
+            self.plugin_wake.notify_one();
         }
         let mut models = models.to_vec();
         if models.iter().any(|model| matches!(model, ModelId::Hosts | ModelId::Settings))
@@ -1656,6 +1700,7 @@ mod tests {
                 method::FINISH_RESTORE,
                 method::LOAD_SETTINGS,
                 method::USER_THEMES,
+                method::PLUGIN_FILES,
                 method::OPEN_VAULT,
                 method::QUICK_COMMANDS,
                 method::COSTS

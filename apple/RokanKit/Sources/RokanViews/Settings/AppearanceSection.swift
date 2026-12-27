@@ -9,6 +9,7 @@ struct ThemeItem: Hashable, Sendable {
     let name: String
     let title: String
     let enabled: Bool
+    let group: String?
 }
 
 struct AppearanceSection: View {
@@ -21,7 +22,8 @@ struct AppearanceSection: View {
             ThemeItem(
                 name: option.name,
                 title: option.valid ? option.title : "\(option.title) · \(L("ui-theme-invalid"))",
-                enabled: option.valid
+                enabled: option.valid,
+                group: option.group
             )
         }
         let selectable = items.contains { $0.name == snapshot.theme && $0.enabled }
@@ -55,7 +57,7 @@ struct AppearanceSection: View {
                 SettingRow(titleID: "ui-theme", hintID: "ui-theme-hint", error: themeStatus.error) {
                     Dropdown(
                         titleID: "ui-theme", identifier: "theme",
-                        choices: items.map { Choice(value: $0.name, title: $0.title, identifier: "theme-\($0.name)", enabled: $0.enabled) },
+                        choices: items.map { Choice(value: $0.name, title: $0.title, identifier: "theme-\($0.name)", enabled: $0.enabled, group: $0.group) },
                         selected: selected
                     ) { name in
                         themeStatus.run { try await settings.setTheme(name) }

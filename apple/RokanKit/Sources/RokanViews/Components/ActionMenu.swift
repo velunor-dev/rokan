@@ -50,7 +50,6 @@ final class ActionItem: NSMenuItem {
 struct MenuEntry {
     let title: String
     let icon: Icon?
-    var image: NSImage?
     private(set) var isHeader = false
     let checked: Bool
     var shortcut: String?
@@ -79,11 +78,10 @@ struct MenuEntry {
         self.action = action
     }
 
-    init(title: String, icon: Icon, image: NSImage? = nil, shortcut: String? = nil, enabled: Bool = true, danger: Bool = false, identifier: String = "",
+    init(title: String, icon: Icon, shortcut: String? = nil, enabled: Bool = true, danger: Bool = false, identifier: String = "",
          hint: String? = nil, children: [MenuEntry] = [], action: @escaping @MainActor () -> Void) {
         self.init(title: title, icon: icon, checked: false, shortcut: shortcut, enabled: enabled, danger: danger, identifier: identifier,
                   hint: hint, indent: 0, children: children, action: action)
-        self.image = image
     }
 
     static func choice(title: String, checked: Bool, enabled: Bool = true, identifier: String = "", hint: String? = nil, keepsOpen: Bool = false,

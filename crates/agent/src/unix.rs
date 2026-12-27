@@ -229,6 +229,7 @@ fn ask(layout: &Layout, request: Request, deadline: Instant) -> io::Result<Optio
 /// `dir/plugin.json` and the checks a host makes, the managed services stopped first when asked, `ctx` as this host
 /// gives it (`/etc/os-release`). Returns the log entries and `{"ok": …}` or `{"error": {"kind", "message"}}`.
 #[doc(hidden)]
+#[allow(clippy::too_many_arguments)]
 pub fn plugin_contract_call(
     engine: &Path,
     dir: &Path,
@@ -236,6 +237,7 @@ pub fn plugin_contract_call(
     function: &str,
     args: Option<serde_json::Value>,
     old_version: Option<String>,
+    source_version: Option<String>,
     stop_services: bool,
 ) -> (Vec<String>, serde_json::Value) {
     use rokan_plugin_core::call::{self, Function, Kind};
@@ -253,9 +255,9 @@ pub fn plugin_contract_call(
         let function = Function::parse(function).map_err(invalid)?;
         call::check_call(&manifest, &function, args.as_ref()).map_err(invalid)?;
         call::check_options(&function, old_version.as_deref(), stop_services).map_err(invalid)?;
-        let ctx = manage::plugin::run::host_ctx(&manager, &manifest, dir, data, old_version.as_deref());
+        let ctx = manage::plugin::run::host_ctx(&manager, &manifest, dir, data, old_version.as_deref(), source_version.as_deref());
         if stop_services {
-            call::stop_services(&manifest, ctx.package_manager.as_deref(), &mut |line| logs.push(line))?;
+            call::stop_services(&manifest, &ctx, &mut |line| logs.push(line))?;
         }
         manage::plugin::run::call(engine, &manifest, ctx, &function, args, &|| false, &mut |line| logs.push(line))
     })();

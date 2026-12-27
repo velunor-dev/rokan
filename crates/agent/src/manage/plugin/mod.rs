@@ -11,6 +11,7 @@
 pub(crate) mod audit;
 pub(crate) mod packages;
 pub(crate) mod run;
+pub(crate) mod source;
 pub(crate) mod store;
 pub(crate) mod task;
 

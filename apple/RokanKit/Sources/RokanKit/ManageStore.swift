@@ -33,6 +33,7 @@ extension CronHistory: Identifiable { public var id: UInt64 { ticket } }
     public typealias Job = ScheduleJob
 
     let model: ManageModel
+    let installer: Plugins
     public private(set) var plugins: PluginsState
     var generation = 0
     private var localIssue: Issue?
@@ -212,8 +213,9 @@ extension CronHistory: Identifiable { public var id: UInt64 { ticket } }
     public var earlier: Bool { logs.earlier }
     public private(set) var matches: [String]?
 
-    init(_ model: ManageModel, bridge: Bridge) {
+    init(_ model: ManageModel, installer: Plugins, bridge: Bridge) {
         self.model = model
+        self.installer = installer
         plugins = PluginsState(model)
         packages = model.packageState()
         renewals = model.renewalState()

@@ -1,4 +1,5 @@
 //! Mirrors QuickCommandsSection.swift and CommandPanel.swift. Drops never cross groups.
+//! The groups of plugins are not listed: they come and go with the plugin and cannot be edited.
 use super::*;
 use base::input::TextareaState;
 use rokan_app::{
@@ -156,7 +157,7 @@ impl SettingsView {
             name_input = name_input.error(t("ui-quick-name-required"))
         }
 
-        let named = self.store.read(cx).quick_groups().iter().filter(|g| !g.name.is_empty());
+        let named = self.store.read(cx).quick_groups().iter().filter(|g| !g.plugin && !g.name.is_empty());
         let entries = std::iter::once((String::new(), t("ui-group-none")))
             .chain(named.map(|g| (g.name.clone(), g.title.clone())))
             .map(|(name, title)| {
@@ -332,8 +333,9 @@ impl SettingsView {
 
     fn quick(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Div {
         let store = self.store.read(cx);
-        let groups = store.quick_groups().len();
-        let total: usize = store.quick_groups().iter().map(|g| g.items.len()).sum();
+        let own = store.quick_groups().iter().enumerate().filter(|(_, group)| !group.plugin);
+        let total: usize = own.clone().map(|(_, group)| group.items.len()).sum();
+        let groups: Vec<_> = own.map(|(i, _)| i).collect();
         let error = store.core().settings().quick_commands_error();
         let disabled = self.quick_busy || error.is_some();
         let theme = store.theme();
@@ -355,7 +357,7 @@ impl SettingsView {
                         theme,
                     )),
             );
-        for i in 0..groups {
+        for i in groups {
             let group = &self.store.read(cx).quick_groups()[i];
             let (key, count) = (group.name.clone(), group.items.len());
             let folded = self.folded.contains(&key);

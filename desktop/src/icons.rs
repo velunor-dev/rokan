@@ -1,7 +1,10 @@
+//! A plugin's icon is known by its content, because the window caches what a path has drawn and an update can change it.
 use gpui_kit::{AssetSource, Hsla, Pixels, Result, SharedString, Styled as _, svg};
 use rokan_app::icons::Icon;
 use std::borrow::Cow;
-use std::sync::LazyLock;
+use std::collections::BTreeMap;
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+use std::sync::{LazyLock, Mutex};
 
 static PATHS: LazyLock<[SharedString; Icon::ALL.len()]> = LazyLock::new(|| Icon::ALL.map(|icon| format!("icons/{}.svg", icon.file()).into()));
 
@@ -16,16 +19,14 @@ pub static ACTS: LazyLock<[Vec<Layer>; Icon::ALL.len()]> = LazyLock::new(|| {
     })
 });
 
+static PLUGINS: Mutex<BTreeMap<SharedString, String>> = Mutex::new(BTreeMap::new());
+
 pub struct Assets;
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
-        if let Some(id) = path.strip_prefix("plugins/").and_then(|p| p.strip_suffix(".svg")) {
-            return Ok(rokan_app::plugins::official()
-                .iter()
-                .find(|b| b.package.manifest.id == id)
-                .and_then(|b| b.package.files.iter().find(|f| f.path == "icon.svg"))
-                .map(|f| Cow::Borrowed(f.data.as_slice())));
+        if path.starts_with("plugins/") {
+            return Ok(PLUGINS.lock().unwrap().get(path).map(|svg| Cow::Owned(svg.clone().into_bytes())));
         }
         if let Some(name) = path.strip_prefix("distributions/") {
             return Ok(distribution(name).map(|(_, _, bytes)| Cow::Borrowed(bytes)));
@@ -43,6 +44,14 @@ impl AssetSource for Assets {
     fn list(&self, path: &str) -> Result<Vec<SharedString>> {
         Ok(PATHS.iter().filter(|p| p.starts_with(path)).cloned().collect())
     }
+}
+
+pub fn plugin(svg: &str) -> SharedString {
+    let mut hash = DefaultHasher::new();
+    svg.hash(&mut hash);
+    let path = SharedString::from(format!("plugins/{:x}.svg", hash.finish()));
+    PLUGINS.lock().unwrap().entry(path.clone()).or_insert_with(|| svg.to_owned());
+    path
 }
 
 pub fn icon(icon: Icon, size: Pixels, color: Hsla) -> gpui_kit::Svg {

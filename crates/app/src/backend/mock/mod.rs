@@ -47,7 +47,7 @@ use rokan_core::vault::recovery;
 use rokan_term::session::{OutboundRx, Terminal};
 use ssh_key::public::KeyData;
 use ssh_key::{HashAlg, PublicKey};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::future::{Future, ready};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -100,7 +100,9 @@ pub use forwards::*;
 pub use latency::*;
 pub use latency_scene::MockLatencyScene;
 pub use monitor::*;
-pub use plugins::{MockRun, PluginScene};
+#[cfg(feature = "mock")]
+pub(crate) use plugins::next_redis;
+pub use plugins::{MockPluginsScene, MockRun, PluginScene};
 pub use route::*;
 pub use showcase::*;
 pub use terminal::*;
@@ -448,6 +450,8 @@ struct State {
     transfer_limit: u64,
     themes: Vec<ThemeFile>,
     themes_unreadable: bool,
+    plugin_files: BTreeMap<String, Vec<u8>>,
+    catalog: BTreeMap<String, Vec<u8>>,
     serial: u128,
     connections: Vec<ConnectionProfile>,
     passwords: HashSet<Uuid>,
@@ -631,6 +635,18 @@ impl MockBackend {
 
     pub fn set_user_themes(&self, themes: Vec<ThemeFile>) {
         self.lock().themes = themes;
+    }
+
+    pub fn set_plugin_file(&self, name: &str, bytes: Vec<u8>) {
+        self.lock().plugin_files.insert(name.into(), bytes);
+    }
+
+    pub fn set_catalog(&self, files: impl IntoIterator<Item = (String, Vec<u8>)>) {
+        self.lock().catalog = files.into_iter().collect();
+    }
+
+    pub fn plugin_file(&self, name: &str) -> Option<Vec<u8>> {
+        self.lock().plugin_files.get(name).cloned()
     }
 
     fn call(&self, op: &'static str, detail: Option<String>) -> Call<'_> {

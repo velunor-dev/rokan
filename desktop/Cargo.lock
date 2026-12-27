@@ -6896,6 +6896,7 @@ dependencies = [
  "rokan-term",
  "rokan-tools",
  "rokan-tools-proto",
+ "rokan-update",
  "rokan-winsec",
  "rustls",
  "serde",

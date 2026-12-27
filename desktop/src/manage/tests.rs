@@ -64,6 +64,11 @@ impl Scene {
         assert_eq!(self.core.state().page, AppPage::Manage, "{hidden} {page:?}");
         assert!(self.shell.read_with(cx, |s, _| s.sheet.is_some()));
     }
+    pub(super) fn select(&self, id: &str, cx: &mut VisualTestContext) {
+        self.store.update(cx, |m, cx| m.started(m.model.select_plugin(Some(id.into())), cx));
+        self.wait(cx, |m| m.plugin().is_some_and(|p| p.id == id) && m.model.settled());
+        crate::shot::finish_frames(cx)
+    }
     pub(super) fn wait(&self, cx: &mut TestAppContext, f: impl Fn(&ManageStore) -> bool) {
         wait_until(cx, |cx| self.store.read_with(cx, |m, _| f(m)));
     }
@@ -87,14 +92,13 @@ fn manage_page_routes_and_watches(cx: &mut TestAppContext) {
 fn every_section_builds_an_accessibility_tree(cx: &mut TestAppContext) {
     let (s, cx) = Scene::ready(cx, 0, Services);
     cx.simulate_accessibility_activation();
-    for section in [Services, Cron, Logs, Firewall, Security, Sites, Certs, Plugins] {
+    for section in [Services, Cron, Logs, Firewall, Security, Sites, Certs] {
         s.store.update(cx, |m, cx| m.set_section(section, cx));
         s.wait(cx, |m| m.model.settled());
         crate::shot::finish_frames(cx);
-        if section == Plugins {
-            assert!(cx.debug_bounds("plugins-list").is_some());
-        }
     }
+    s.select("postgresql", cx);
+    assert!(cx.debug_bounds("plugins-page").is_some());
     shutdown(&s.root, cx)
 }
 #[gpui_kit::test]
@@ -117,10 +121,9 @@ fn management_page_loads_and_releases_the_watch(cx: &mut TestAppContext) {
 fn manage_page_static_no_frames(cx: &mut TestAppContext) {
     let (s, cx) = Scene::ready(cx, 0, Services);
     assert_static(cx);
-    s.store.update(cx, |m, cx| m.set_section(Plugins, cx));
-    s.wait(cx, |m| m.model.settled());
+    s.select("postgresql", cx);
+    s.wait(cx, |m| m.shows_plugin("postgresql"));
     crate::shot::finish_frames(cx);
-    assert!(cx.debug_bounds("plugins-list").is_some());
     assert_static(cx);
     shutdown(&s.root, cx)
 }

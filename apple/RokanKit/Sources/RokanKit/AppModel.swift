@@ -22,6 +22,11 @@ import RokanCore
         updatePage(page, selected: true)
     }
 
+    public func openPlugins(for host: String) {
+        app.openPlugins(host: host)
+        updatePage(.plugins, selected: true)
+    }
+
     private func updatePage(_ page: AppPage, selected: Bool) {
         guard page != currentPage else { return }
         pageWasSelected = selected
@@ -66,6 +71,10 @@ import RokanCore
         }
     }
 
+    public func hostPlugin(_ host: String, _ id: String) -> ManageJump? {
+        app.openHostPlugin(host: host, id: id)
+    }
+
     public func refreshBatches() {
         let runs = batches.runs()
         if runs != batchRuns { batchRuns = runs }
@@ -83,7 +92,7 @@ import RokanCore
         tunnels = TunnelStore(app.tunnels(), bridge: bridge)
         windowsSetup = WindowsSetupStore(app.windowsSetup(), bridge: bridge)
         desktops = DesktopsStore(app.desktops(), bridge: bridge)
-        manage = ManageStore(app.manage(), bridge: bridge)
+        manage = ManageStore(app.manage(), installer: app.plugins(), bridge: bridge)
         ai = AiStore(app: app, bridge: bridge)
         batches = app.batches()
         let state = app.state()
@@ -270,6 +279,7 @@ import RokanCore
     public let containers: ContainersStore
     public let processes: ProcessesStore
     public let costs: CostsStore
+    public let plugins: PluginsStore
 
     public init(
         app: RokanCore.App, model: AppModel, bridge: Bridge, importer: (any ImportProtocol)? = nil,
@@ -298,5 +308,6 @@ import RokanCore
         model.onLock { [containers] in containers.clearWindow() }
         processes = ProcessesStore(processes: app.processes(), bridge: bridge)
         costs = CostsStore(costs: app.costs(), bridge: bridge)
+        plugins = PluginsStore(plugins: app.plugins(), bridge: bridge)
     }
 }

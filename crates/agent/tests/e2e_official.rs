@@ -1,4 +1,7 @@
-//! scripts/e2e.sh --run e2e_official_real gives each system its own host with access to distribution mirrors.
+//! scripts/e2e.sh --run e2e_official_real gives each system its own host with access to distribution mirrors and, except
+//! Arch, to the plugins' official package sources. On each, the packages of the system come first; what they leave is
+//! purged, and the same checks run with `VERSIONS` from the official source, after an attempt with another key. Without
+//! signed metadata (Redis on dnf) that attempt gets past the refresh and has to fail at the package.
 //! Arch runs under emulation without systemd. The systemctl fixture runs the real servers and tracks enablement,
 //! but daemon-reload does nothing, and of the drop-in it applies UMask alone. This cannot prove that systemd reads the
 //! drop-in, starts the services at boot or captures their journal entries.
@@ -9,12 +12,16 @@ use plugin_host::Host;
 use rokan_collect::manage::ManageError;
 use rokan_collect::plugins::*;
 use rokan_collect::sites::InstallFailure;
+use rokan_plugin_core::package;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::fs;
 
 const REDIS_PASSWORD: &str = "e2e-secret-redis";
 const FIRST: &str = "e2e-secret-first";
 const SECOND: &str = "e2e-secret-second";
+const VERSIONS: [(&str, &str); 2] = [("postgresql", "18"), ("redis", "8.10")];
+const SOURCES: &str = "find /etc/apt /etc/yum.repos.d /etc/pki /usr/share/keyrings -name '*rokan-*' 2>/dev/null | sort";
 
 fn official(id: &str) -> Vec<u8> {
     let packages = fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../../vendor/plugins/packages")).unwrap();
@@ -29,6 +36,50 @@ fn official(id: &str) -> Vec<u8> {
         .collect();
     assert_eq!(files.len(), 1, "expected one official package for {id}, found {files:?}");
     fs::read(&files[0]).unwrap()
+}
+
+fn with_foreign_key(id: &str, manager: &str, besides: Option<&str>) -> Vec<u8> {
+    let of = |id: &str| {
+        let p = package::read(&official(id)).unwrap();
+        let key = p.manifest.repository(manager).unwrap().key.clone();
+        (p, key)
+    };
+    let (mut p, key) = of(id);
+    let (other, foreign) = of(if id == "redis" { "postgresql" } else { "redis" });
+    let foreign = other.files.into_iter().find(|f| f.path == foreign).unwrap();
+    let own = &mut p.files.iter_mut().find(|f| f.path == key).unwrap().data;
+    let Some(version) = besides else {
+        *own = foreign.data;
+        return package::write(&p.manifest_json, &p.files);
+    };
+    own.extend(foreign.data);
+    let mut manifest: Value = serde_json::from_slice(&p.manifest_json).unwrap();
+    manifest["version"] = version.into();
+    package::write(manifest.to_string().as_bytes(), &p.files)
+}
+
+fn options(h: &Host, id: &str) -> Vec<PluginOption> {
+    let p = package::read(&official(id)).unwrap();
+    let text = |bytes: &[u8]| String::from_utf8(bytes.to_vec()).unwrap();
+    let keys: BTreeMap<_, _> = p
+        .manifest
+        .sources
+        .iter()
+        .map(|s| (&s.key, p.files.iter().find(|f| f.path == s.key).unwrap()))
+        .collect();
+    let keys: BTreeMap<_, _> = keys.into_iter().map(|(path, f)| (path, text(&f.data))).collect();
+    let body = json!({ "manifest": text(&p.manifest_json), "keys": keys });
+    let reply: PluginOptions = h.ask("manage.plugin_check", body).unwrap();
+    reply.options
+}
+
+fn missing(h: &Host, manager: &str, package: &str) {
+    let query = match manager {
+        "apt" => format!("dpkg-query -W -f '${{db:Status-Abbrev}}' {package} 2>/dev/null | grep -v ^.[cn] || true"),
+        "dnf" => format!("rpm -q {package} | grep -v 'is not installed' || true"),
+        _ => format!("pacman -Q {package} 2>/dev/null || true"),
+    };
+    assert_eq!(h.sh(&query), "", "{package}");
 }
 
 fn rows(h: &Host, query: &str) -> Vec<Value> {
@@ -130,17 +181,17 @@ fn redis(h: &Host, unit: &str, cli: &str, log: &str, arch: bool) {
     valkey_files(h, arch);
 }
 
-fn postgresql(h: &Host, debian: bool) {
+fn postgresql(h: &Host, debian: bool, unit: &str, source: Option<&str>) {
     let version = h.sh("runuser -u postgres -- psql -Atc 'show server_version_num'");
     let major = version.parse::<u32>().unwrap() / 10000;
-    assert!(major > 0);
+    assert!(major > 0 && source.is_none_or(|v| v == major.to_string()));
     let units = rows(h, "units");
     if debian {
         assert_eq!(units, [json!({"unit":format!("postgresql@{major}-main.service")})]);
         assert_eq!(one(h, "logs"), json!({"source":format!("/var/log/postgresql/postgresql-{major}-main.log")}));
     } else {
         assert!(units.is_empty());
-        assert_eq!(one(h, "logs"), json!({"source":"postgresql.service"}));
+        assert_eq!(one(h, "logs"), json!({ "source": unit }));
     }
     let check = |created| {
         let dbs = rows(h, "databases");
@@ -191,81 +242,173 @@ fn no_passwords(h: &Host) {
     ));
 }
 
+fn round(h: &Host, id: &str, image: &str, source: Option<&str>) {
+    use PluginStep::*;
+    let (debian, arch) = (matches!(image, "12" | "13"), image == "arch");
+    let manager = match image {
+        "12" | "13" => "apt",
+        "rocky10" => "dnf",
+        "arch" => "pacman",
+        _ => panic!("{image}"),
+    };
+    let (package, unit, cli, log) = match (id, manager, source) {
+        ("postgresql", "dnf", Some(v)) => (format!("postgresql{v}-server"), format!("postgresql-{v}.service"), "", ""),
+        ("postgresql", "dnf", None) => ("postgresql-server".into(), "postgresql.service".into(), "", ""),
+        ("postgresql", _, Some(v)) => (format!("postgresql-{v}"), "postgresql.service".into(), "", ""),
+        ("postgresql", _, None) => ("postgresql".into(), "postgresql.service".into(), "", ""),
+        (_, "apt", _) => (
+            "redis-server".into(),
+            "redis-server.service".into(),
+            "redis-cli",
+            "/var/log/redis/redis-server.log",
+        ),
+        (_, "dnf", Some(_)) => ("redis".into(), "redis.service".into(), "redis-cli", "/var/log/redis/redis-server.log"),
+        (_, "dnf", None) => ("valkey".into(), "valkey.service".into(), "valkey-cli", "/var/log/valkey/valkey.log"),
+        _ => ("valkey".into(), "valkey.service".into(), "valkey-cli", "valkey.service"),
+    };
+    println!("== {id}: install {package} {}", source.unwrap_or("of the system"));
+    let bytes = official(id);
+    let mut expected = vec![Prepare, Repository, Packages, Install, Services];
+    if source.is_none() {
+        expected.remove(1);
+    } else {
+        let open = options(h, id).into_iter().find(|o| o.source_version.as_deref() == source).unwrap();
+        assert_eq!(open.refusal, None);
+        h.install_version(&with_foreign_key(id, manager, None), source).unwrap();
+        let (steps, state, failure) = h.done();
+        let failure = failure.unwrap();
+        println!("== {id}: another key: {failure:?}");
+        assert_eq!(state, Some(PluginState::InstallFailed));
+        assert_eq!(
+            failure.cause,
+            PluginCause::Package {
+                failure: InstallFailure::Signature
+            }
+        );
+        if id == "redis" && manager == "dnf" {
+            assert_eq!(steps, [Prepare, Repository, Packages]);
+        } else {
+            assert_eq!(steps, [Prepare, Repository]);
+            assert_eq!(h.sh(SOURCES), "");
+        }
+        missing(h, manager, &package);
+    }
+    if arch && id == "postgresql" && h.holds("pacman -Qu") {
+        h.install(&bytes).unwrap();
+        let (steps, state, failure) = h.done();
+        assert_eq!(steps, [Prepare, Packages]);
+        assert_eq!(state, Some(PluginState::InstallFailed));
+        assert_eq!(
+            failure.unwrap().cause,
+            PluginCause::Package {
+                failure: InstallFailure::UpgradeRequired
+            }
+        );
+        println!("== partial upgrade refused, upgrading Arch");
+        h.sh("pacman -Su --noconfirm");
+        h.retry().unwrap();
+        expected.remove(0);
+    } else {
+        h.install_version(&bytes, source).unwrap();
+    }
+    assert_eq!(h.succeeds(Some(PluginState::Installed)), expected);
+    let plugin = h.plugin();
+    assert_eq!(plugin.id, id);
+    let mut added = vec![package.clone()];
+    if debian && let ("postgresql", Some(v)) = (id, source) {
+        added.push(format!("postgresql-{v}-jit"));
+    }
+    assert_eq!(plugin.added, added);
+    let current = plugin.current.unwrap();
+    assert!(current.scripts_ok && current.source == PluginSource::Official && !current.version.is_empty());
+    assert_eq!(current.source_version.as_deref(), source);
+    let files = h.sh(SOURCES);
+    let count = match (source, debian) {
+        (None, _) => 0,
+        (_, true) => 3,
+        (_, false) => 2,
+    };
+    assert_eq!(files.lines().count(), count, "{files}");
+    assert_eq!(h.sh(&format!("systemctl is-active {unit}; systemctl is-enabled {unit}")), "active\nenabled");
+    println!("== {id}: queries and actions");
+    if id == "redis" {
+        redis(h, &unit, cli, log, arch);
+    } else {
+        postgresql(h, debian, &unit, source);
+    }
+    no_passwords(h);
+    println!("== {id}: uninstall");
+    h.uninstall([true; 3]).unwrap();
+    assert_eq!(h.succeeds(None), [StopServices, Uninstall, RemovePackages, Remove]);
+    assert_eq!(h.sh(SOURCES), "");
+    valkey_files(h, false);
+    if arch && id == "redis" {
+        assert_eq!(h.sh("stat -c '%a %U:%G' /etc/valkey"), "755 root:valkey");
+    }
+    assert!(h.ask::<Vec<InstalledPlugin>>("manage.plugin_list", Value::Null).unwrap().is_empty());
+    let load = h.sh(&format!("systemctl show -p LoadState --value {unit}"));
+    if arch || load != "not-found" {
+        assert_eq!(h.sh(&format!("systemctl is-active {unit} || test $? = 3")), "inactive");
+        assert_eq!(h.sh(&format!("systemctl is-enabled {unit} || test $? = 1")), "disabled");
+    }
+    added.iter().for_each(|package| missing(h, manager, package));
+    no_passwords(h);
+}
+
+fn a_replaced_key_is_forgotten(h: &Host, version: &str) {
+    use PluginStep::*;
+    let keys = || h.sh("rpm -q gpg-pubkey --qf '%{VERSION}\\n' | sort");
+    h.install_version(&with_foreign_key("redis", "dnf", Some("1.0.0")), Some(version)).unwrap();
+    h.succeeds(Some(PluginState::Installed));
+    let before = keys();
+    h.install(&official("redis")).unwrap();
+    assert_eq!(h.succeeds(Some(PluginState::Installed)), [Prepare, Repository, Packages, Update, Switch]);
+    let after = keys();
+    println!("== redis: keys before {before:?} and after {after:?}");
+    for key in ["08b40d20", "b9738825"] {
+        assert!(before.contains(key) && !after.contains(key));
+    }
+    assert!(after.contains("e9392ab4"));
+    h.uninstall([true; 3]).unwrap();
+    h.succeeds(None);
+    assert_eq!(h.sh(SOURCES), "");
+}
+
+fn refused_as_installed(h: &Host, id: &str, version: &str) {
+    let option = options(h, id).into_iter().find(|o| o.source_version.as_deref() == Some(version)).unwrap();
+    assert!(matches!(option.refusal, Some(PluginRefusal::Installed { .. })), "{option:?}");
+    println!("== {id}: {version} beside the packages of the system: {option:?}");
+}
+
 #[test]
 #[ignore = "scripts/e2e.sh --run e2e_official_real"]
 fn e2e_official_real() {
-    use PluginStep::*;
     let image = std::env::var("ROKAN_E2E_IMAGE").unwrap();
-    let debian = matches!(image.as_str(), "12" | "13");
-    let arch = image == "arch";
-    let (cache, cli, log) = match image.as_str() {
-        "12" | "13" => ("redis-server", "redis-cli", "/var/log/redis/redis-server.log"),
-        "rocky10" => ("valkey", "valkey-cli", "/var/log/valkey/valkey.log"),
-        "arch" => ("valkey", "valkey-cli", "valkey.service"),
-        _ => panic!("{image}"),
-    };
-    let pg = if image == "rocky10" { "postgresql-server" } else { "postgresql" };
-    for (id, package, unit) in [("postgresql", pg, "postgresql.service".into()), ("redis", cache, format!("{cache}.service"))] {
-        println!("== {id}: install {package}");
+    if matches!(image.as_str(), "12" | "13") {
+        Host::new("", PluginSource::Official).sh("apt-get update && apt-get -y install ca-certificates");
+    }
+    for (id, version) in VERSIONS {
         let h = Host::new(id, PluginSource::Official);
-        let bytes = official(id);
-        let mut expected = &[Prepare, Packages, Install, Services][..];
-        if arch && id == "postgresql" && h.holds("pacman -Qu") {
-            h.install(&bytes).unwrap();
-            let (steps, state, failure) = h.done();
-            assert_eq!(steps, [Prepare, Packages]);
-            assert_eq!(state, Some(PluginState::InstallFailed));
-            assert_eq!(
-                failure.unwrap().cause,
-                PluginCause::Package {
-                    failure: InstallFailure::UpgradeRequired
+        round(&h, id, &image, None);
+        match image.as_str() {
+            "arch" => continue,
+            "rocky10" => {
+                if id == "postgresql" {
+                    h.sh("dnf -y -q remove 'postgresql*'; dnf -y -q install postgresql18-server");
+                    refused_as_installed(&h, id, version);
                 }
-            );
-            println!("== partial upgrade refused, upgrading Arch");
-            h.sh("pacman -Su --noconfirm");
-            h.retry().unwrap();
-            expected = &expected[1..];
-        } else {
-            h.install(&bytes).unwrap();
+                h.sh("dnf -y -q remove 'postgresql*' 'valkey*'; rm -rf /var/lib/pgsql")
+            }
+            _ => {
+                if id == "postgresql" {
+                    refused_as_installed(&h, id, version);
+                }
+                h.sh("DEBIAN_FRONTEND=noninteractive apt-get -y purge 'postgresql*' 'redis*' libpq5; rm -rf /var/lib/postgresql /etc/postgresql")
+            }
+        };
+        round(&h, id, &image, Some(version));
+        if (id, image.as_str()) == ("redis", "rocky10") {
+            a_replaced_key_is_forgotten(&h, version);
         }
-        assert_eq!(h.succeeds(Some(PluginState::Installed)), expected);
-        let plugin = h.plugin();
-        assert_eq!(plugin.id, id);
-        assert_eq!(plugin.added, [package]);
-        let current = plugin.current.unwrap();
-        assert!(current.scripts_ok && current.source == PluginSource::Official && !current.version.is_empty());
-        assert_eq!(h.sh(&format!("systemctl is-active {unit}; systemctl is-enabled {unit}")), "active\nenabled");
-        println!("== {id}: queries and actions");
-        if id == "redis" {
-            redis(&h, &unit, cli, log, arch);
-        } else {
-            postgresql(&h, debian);
-        }
-        no_passwords(&h);
-        println!("== {id}: uninstall");
-        h.uninstall([true; 3]).unwrap();
-        assert_eq!(h.succeeds(None), [StopServices, Uninstall, RemovePackages, Remove]);
-        valkey_files(&h, false);
-        if arch && id == "redis" {
-            assert_eq!(h.sh("stat -c '%a %U:%G' /etc/valkey"), "755 root:valkey");
-        }
-        assert!(h.ask::<Vec<InstalledPlugin>>("manage.plugin_list", Value::Null).unwrap().is_empty());
-        let load = h.sh(&format!("systemctl show -p LoadState --value {unit}"));
-        if arch || load != "not-found" {
-            assert_eq!(h.sh(&format!("systemctl is-active {unit} || test $? = 3")), "inactive");
-            assert_eq!(h.sh(&format!("systemctl is-enabled {unit} || test $? = 1")), "disabled");
-        }
-        if debian {
-            let status = h.sh(&format!("dpkg-query -W -f '${{db:Status-Abbrev}}' {package} 2>/dev/null || test $? = 1"));
-            assert!(matches!(status.as_str(), "" | "rc"), "{package}: {status}");
-        } else {
-            let (query, missing) = if arch {
-                ("pacman -Q", format!("error: package '{package}' was not found"))
-            } else {
-                ("rpm -q", format!("package {package} is not installed"))
-            };
-            assert_eq!(h.sh(&format!("LC_ALL=C {query} {package} 2>&1 || test $? = 1")), missing);
-        }
-        no_passwords(&h);
     }
 }

@@ -138,6 +138,7 @@ import Testing
         #expect(AX.find("manage-services", in: scene.frame) == nil)
         #expect(AX.find("manage-sites", in: scene.frame) == nil)
         #expect(AX.find("manage-cron", in: scene.frame) != nil)
+        #expect(AX.find("manage-plugins-add", in: scene.frame) == nil)
         #expect(AX.texts(in: scene.frame).contains(L("manage-mac-unsupported")))
         AX.press(try #require(AX.find("manage-logs", in: scene.frame)))
         try #require(await loaded { store.section == .logs && store.path != nil })
@@ -154,10 +155,11 @@ import Testing
         scene.stores.sessions.connect(connection: linux)
         store.watch(linux)
         try #require(await loaded { !store.journal.isEmpty })
-        #expect(store.sections == [.services, .cron, .logs, .firewall, .security, .sites, .certs, .plugins])
+        #expect(store.sections == [.services, .cron, .logs, .firewall, .security, .sites, .certs])
         #expect(!store.filesMode)
         #expect(AX.find("manage-services", in: scene.frame) != nil)
         #expect(AX.find("manage-journal", in: scene.frame) != nil)
+        #expect(AX.find("manage-plugins-add", in: scene.frame) != nil)
         #expect(!AX.texts(in: scene.frame).contains(L("manage-mac-unsupported")))
     }
 

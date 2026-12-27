@@ -217,16 +217,18 @@ impl SettingsView {
                     format!("{} · {}", o.title, t("ui-theme-invalid"))
                 })
                 .disabled(!o.valid)
+                .group(o.group.clone())
             })
             .collect();
         let selected = p.themes.iter().position(|o| o.valid && o.name == *current).unwrap_or_default();
-        let picker = ui::dropdown(
+        let mut picker = ui::dropdown(
             t("ui-theme"),
             choices,
             selected,
             theme,
             cx.listener(|s, i: &usize, _, cx| s.set_theme(s.store.read(cx).settings().themes[*i].name.clone(), cx)),
         );
+        picker.sample = self.theme_menu.clone();
         let mut hint = t("ui-ui-scale-hint");
         let keys = store
             .shortcuts()

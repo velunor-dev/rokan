@@ -59,10 +59,14 @@ public struct Theme: Equatable, Sendable {
         elevation = snapshot.elevation
         if case .family(let name) = snapshot.fonts.ui { uiFamily = name } else { uiFamily = nil }
         colors = Dictionary(uniqueKeysWithValues: snapshot.colors.map { color in
-            let rgb = UInt32(color.hex.dropFirst(), radix: 16)!
-            let channel = { (shift: UInt32) in CGFloat((rgb >> shift) & 0xFF) / 255 }
-            return (color.name, NSColor(srgbRed: channel(16), green: channel(8), blue: channel(0), alpha: CGFloat(color.alpha)))
+            (color.name, Self.color(hex: color.hex, alpha: CGFloat(color.alpha)))
         })
+    }
+
+    public static func color(hex: String, alpha: CGFloat = 1) -> NSColor {
+        let rgb = UInt32(hex.dropFirst(), radix: 16)!
+        let channel = { (shift: UInt32) in CGFloat((rgb >> shift) & 0xFF) / 255 }
+        return NSColor(srgbRed: channel(16), green: channel(8), blue: channel(0), alpha: alpha)
     }
 
     public func nsColor(_ name: ThemeColorName) -> NSColor {

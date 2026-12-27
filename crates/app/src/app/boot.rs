@@ -1,6 +1,6 @@
 //! Boot, retry and orphan recovery. Claim a generation on entry to Starting and publish only
 //! while it is current. Finish staged restores under the directory lock before reading settings
-//! or opening the vault. Retry reuses loaded settings. Unreadable themes allow fallback.
+//! or opening the vault. Retry reuses loaded settings. Unreadable themes or plugins allow fallback.
 //! Check recovery words under `ops` before claiming the orphan so a mismatch leaves boot
 //! untouched. A failed reset or recovery that consumed the orphan must reacquire the lock.
 //!
@@ -325,8 +325,12 @@ impl Core {
                 Err(e) => return Boot::Failed(error_text(&e)),
             };
             let themes = self.backend.user_themes().await;
+            let plugins = match self.app.get().and_then(std::sync::Weak::upgrade).map(|app| app.library.clone()) {
+                Some(library) => library.load().await,
+                None => Vec::new(),
+            };
             let system = self.system.lock().unwrap().clone();
-            self.speak(|| self.settings.load(bytes, themes, &system));
+            self.speak(|| self.settings.load(bytes, themes, plugins, &system));
             let servers = self.settings.servers();
             if servers.mcp_enabled || servers.cli_enabled {
                 let _ = self.settings.apply_servers().await;

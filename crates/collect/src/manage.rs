@@ -72,11 +72,11 @@ pub struct JournalFilter {
 }
 
 macro_rules! management_requests {
-    ($($name:literal => $variant:ident $( { $($field:ident: $ty:ty),+ } )?,)*) => {
+    ($($name:literal => $variant:ident $( { $($(#[$attr:meta])* $field:ident: $ty:ty),+ } )?,)*) => {
         #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
         #[serde(untagged)]
         pub enum ManageRequest {
-            $( $variant $( { $($field: $ty),+ } )?, )*
+            $( $variant $( { $($(#[$attr])* $field: $ty),+ } )?, )*
         }
 
         #[cfg(test)]
@@ -181,7 +181,8 @@ management_requests! {
     "manage.package_view" => PackageView,
     "manage.selinux_allow"        => SelinuxAllow,
     "manage.plugin_list" => PluginList,
-    "manage.plugin_install" => PluginInstall { path: String, sha256: String, source: PluginSource, scripts_ok: bool, expected_sha256: Option<String> },
+    "manage.plugin_check" => PluginCheck { manifest: String, keys: std::collections::BTreeMap<String, String> },
+    "manage.plugin_install" => PluginInstall { path: String, sha256: String, source: PluginSource, scripts_ok: bool, expected_sha256: Option<String>, #[serde(skip_serializing_if = "Option::is_none")] source_version: Option<String> },
     "manage.plugin_retry" => PluginRetry { id: String },
     "manage.plugin_uninstall" => PluginUninstall { id: String, stop_services: bool, remove_packages: bool, remove_data: bool, force: bool },
     "manage.plugin_query" => PluginQuery { id: String, query: String },

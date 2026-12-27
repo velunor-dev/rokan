@@ -6,12 +6,7 @@ use common::{ManageRow, ManageSearch, ManageToolbar};
 use gpui_kit::{SharedString, UniformListScrollHandle};
 
 fn dot(row: &Service) -> ui::Status {
-    match service_dot(row) {
-        ManageDot::Ok => ui::Status::Ok,
-        ManageDot::Alert => ui::Status::Alert,
-        ManageDot::Warn => ui::Status::Warn,
-        ManageDot::Offline => ui::Status::Offline,
-    }
+    service_dot(row).into()
 }
 struct Labels {
     unit: SharedString,

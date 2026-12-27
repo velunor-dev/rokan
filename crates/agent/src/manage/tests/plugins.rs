@@ -11,7 +11,7 @@ use rokan_collect::plugins::*;
 use rokan_plugin_core::call::Function;
 use rokan_plugin_core::manifest::Manifest;
 use rokan_plugin_core::package::{self, Entry};
-use serde_json::Value;
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::os::unix::fs::MetadataExt;
@@ -45,7 +45,7 @@ fn a_script_call_carries_this_hosts_ctx_and_the_contract_time_limits() {
     let manifest = Manifest::from_json(MANIFEST.as_bytes()).unwrap();
     let data = f.dir.path().join("data");
     for function in [Function::Install, Function::Query("keys".into())] {
-        let ctx = run::host_ctx(manager, &manifest, f.dir.path(), &data, None);
+        let ctx = run::host_ctx(manager, &manifest, f.dir.path(), &data, None, None);
         run::call(&manager.plugins.engine, &manifest, ctx, &function, None, &|| false, &mut |_| {}).unwrap();
     }
     let sent = requests(&f);
@@ -70,7 +70,7 @@ fn a_cancelled_call_never_starts_the_engine() {
     plugins(&mut f, engine);
     let manager = &f.server.manager;
     let manifest = Manifest::from_json(MANIFEST.as_bytes()).unwrap();
-    let ctx = run::host_ctx(manager, &manifest, f.dir.path(), f.dir.path(), None);
+    let ctx = run::host_ctx(manager, &manifest, f.dir.path(), f.dir.path(), None, None);
     let error = run::call(&manager.plugins.engine, &manifest, ctx, &Function::Install, None, &|| true, &mut |_| {}).unwrap_err();
     assert_eq!(error.kind, rokan_plugin_core::call::Kind::Cancelled);
     assert!(requests(&f).is_empty());
@@ -88,19 +88,22 @@ fn ctx_skips_an_os_release_that_is_not_a_small_regular_file() {
     let manager = f.server.manager.clone();
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let ctx = run::host_ctx(&manager, &manifest, Path::new("/"), Path::new("/"), None);
+        let ctx = run::host_ctx(&manager, &manifest, Path::new("/"), Path::new("/"), None, None);
         tx.send((ctx.distro, ctx.distro_version)).unwrap();
     });
     assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), (None, None));
     fs::remove_file(&release).unwrap();
     fs::write(&release, format!("ID=debian\nVERSION_ID=13\n{}", "#".repeat(128 * 1024))).unwrap();
     let manifest = Manifest::from_json(MANIFEST.as_bytes()).unwrap();
-    let ctx = run::host_ctx(&f.server.manager, &manifest, Path::new("/"), Path::new("/"), None);
+    let ctx = run::host_ctx(&f.server.manager, &manifest, Path::new("/"), Path::new("/"), None, None);
     assert_eq!((ctx.distro, ctx.distro_version), (None, None));
 }
 
 fn manifest(id: &str, version: &str, extra: &str) -> String {
-    format!(r#"{{"api":1,"id":"{id}","version":"{version}","name":{{"en":"Demo"}},"summary":{{"en":"Demo"}},"author":"Rokan","agent":"0.1.0"{extra}}}"#)
+    format!(
+        r#"{{"api":1,"id":"{id}","version":"{version}","name":{{"en":"Demo"}},"summary":{{"en":"Demo"}},"author":"Rokan","agent":"0.1.0",
+"ports":[{{"port":6379,"protocol":"tcp","label":{{"en":"Demo"}}}}]{extra}}}"#
+    )
 }
 
 fn entry(path: &str, executable: bool, data: &[u8]) -> Entry {
@@ -167,7 +170,7 @@ fn admit_as(f: &Fixture, caller: &Caller, path: &str, sha256: &str, source: Plug
     let m = &f.server.manager;
     let package = store::receive(m, caller, path, sha256)?;
     let expected = store::take(&m.plugins, &package.manifest.id)?.and_then(|r| r.stored.current.or(r.stored.target));
-    let admitted = store::register(m, package, sha256, source, scripts_ok, expected.as_ref().map(|r| r.sha256.as_str()))?;
+    let admitted = store::register(m, package, sha256, source, scripts_ok, expected.as_ref().map(|r| r.sha256.as_str()), None)?;
     store::save(&m.plugins, &admitted.stored).inspect_err(|_| admitted.change.undo(&m.plugins))?;
     Ok(admitted)
 }
@@ -504,6 +507,7 @@ fn admission_unpacks_registers_and_decides_install_or_update() {
         sha256: sha(bytes),
         files: BTreeMap::from([("server.js".into(), sha(&files[0].data)), ("ui.js".into(), sha(b"ui"))]),
         scripts_ok: true,
+        source_version: None,
     };
     let expected = Stored {
         format: 1,
@@ -891,6 +895,7 @@ fn list_reports_manifest_files_and_output() {
         manifest: manifest("demo", "1.0.0", ""),
         files: BTreeMap::from([("server.js".into(), sha(b"s")), ("ui.js".into(), sha(b"u"))]),
         scripts_ok: true,
+        source_version: None,
     };
     let list = store::list(&p).unwrap();
     assert_eq!(list.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), ["demo", "other"]);
@@ -1181,6 +1186,7 @@ fn release_of(version: &str, source: PluginSource, sha: char, files: &[(&str, ch
         sha256: sha.to_string().repeat(64),
         files: files.iter().map(|(name, c)| (name.to_string(), c.to_string().repeat(64))).collect(),
         scripts_ok,
+        source_version: None,
     }
 }
 
@@ -1192,7 +1198,10 @@ fn state_json_is_fixed_text() {
         format: 1,
         id: "redis".into(),
         current: Some(release_of("1.0.0", PluginSource::Official, 'a', &[("server.js", 'b')], true)),
-        target: Some(release_of("1.1.0", PluginSource::File, 'c', &[("ui.js", 'e')], false)),
+        target: Some(store::StoredRelease {
+            source_version: Some("8.10".into()),
+            ..release_of("1.1.0", PluginSource::File, 'c', &[("ui.js", 'e')], false)
+        }),
         state: PluginState::UninstallFailed,
         step: Some(PluginStep::StopServices),
         failure: Some(PluginFailure {
@@ -1217,8 +1226,8 @@ fn state_json_is_fixed_text() {
         format!(
             concat!(
                 r#"{{"format":1,"id":"redis","#,
-                r#""current":{{"version":"1.0.0","source":"official","sha256":"{a}","files":{{"server.js":"{b}"}},"scripts_ok":true}},"#,
-                r#""target":{{"version":"1.1.0","source":"file","sha256":"{c}","files":{{"ui.js":"{e}"}},"scripts_ok":false}},"#,
+                r#""current":{{"version":"1.0.0","source":"official","sha256":"{a}","files":{{"server.js":"{b}"}},"scripts_ok":true,"source_version":null}},"#,
+                r#""target":{{"version":"1.1.0","source":"file","sha256":"{c}","files":{{"ui.js":"{e}"}},"scripts_ok":false,"source_version":"8.10"}},"#,
                 r#""state":"uninstall_failed","step":"stop_services","#,
                 r#""failure":{{"step":"stop_services","cause":{{"cause":"service","unit":"redis-server.service","message":"Job failed"}}}},"#,
                 r#""adopted":true,"added":["redis-server"],"#,
@@ -1235,6 +1244,35 @@ fn state_json_is_fixed_text() {
         plant(&p, "redis", r);
     }
     assert_eq!(loaded(&p, "redis").unwrap(), Some(s));
+}
+
+#[test]
+fn a_state_of_agent_0_1_0_is_read_and_loses_nothing() {
+    let f = host();
+    let p = f.server.manager.plugins.clone();
+    let current = release_of("1.0.2", PluginSource::Official, 'a', &[("server.js", 'b')], true);
+    plant(&p, "redis", &current);
+    let old = json!({
+        "format": 1, "id": "redis",
+        "current": {
+            "version": "1.0.2", "source": "official", "sha256": "a".repeat(64), "files": {"server.js": "b".repeat(64)}, "scripts_ok": true
+        },
+        "target": null, "state": "installed", "step": null, "failure": null, "adopted": false, "added": ["redis-server"], "uninstall": null
+    });
+    fs::create_dir_all(p.data.join("redis")).unwrap();
+    fs::set_permissions(p.data.join("redis"), fs::Permissions::from_mode(0o700)).unwrap();
+    let path = p.data.join("redis/state.json");
+    fs::write(&path, old.to_string()).unwrap();
+    let read = stored(&f, "redis");
+    assert_eq!(
+        (read.current.as_ref(), read.added.as_slice()),
+        (Some(&current), &["redis-server".to_owned()][..])
+    );
+    assert_eq!(store::list(&p).unwrap()[0].current.as_ref().unwrap().source_version, None);
+    store::save(&p, &read).unwrap();
+    let mut written: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(written["current"].as_object_mut().unwrap().remove("source_version"), Some(Value::Null));
+    assert_eq!(written, old);
 }
 
 #[test]

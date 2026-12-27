@@ -16,8 +16,6 @@ pub(crate) fn setup(page: ShotPage, shell: &Entity<Shell>, w: &mut Window, cx: &
         | ManagePluginsStopped
         | ManagePluginsMemory
         | ManagePluginsAccess
-        | ManagePluginsUpdate
-        | ManagePluginsRefused
         | ManagePluginsUpdateFailed
         | ManagePluginsUninstallFailed
         | ManagePluginsForce

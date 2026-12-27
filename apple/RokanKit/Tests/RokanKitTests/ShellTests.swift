@@ -199,8 +199,8 @@ import Testing
             let visible = ids.filter { AX.find($0, in: scene.frame) != nil }
             #expect(!visible.isEmpty && visible.count < ids.count)
             #expect(visible == Array(ids.prefix(visible.count)))
-            let icons = try ["nav-transfers", "nav-ai", "topbar-notifications", "nav-settings"].map { try #require(AX.frame($0, in: scene.frame)) }
-            #expect(zip(icons, icons.dropFirst()).allSatisfy { $0.maxX <= $1.minX } && icons[3].maxX <= scene.frame.frame.maxX, "\(icons)")
+            let icons = try ["nav-transfers", "nav-ai", "nav-plugins", "topbar-notifications", "nav-settings"].map { try #require(AX.frame($0, in: scene.frame)) }
+            #expect(zip(icons, icons.dropFirst()).allSatisfy { $0.maxX <= $1.minX } && icons[4].maxX <= scene.frame.frame.maxX, "\(icons)")
             scene.fixture.model.page = .forwards
             try await scene.until { AX.find("nav-more", in: scene.frame).map(AX.selected) == true }
             #expect(AX.find("nav-more", in: scene.frame).map(AX.value) == "Port Forwarding")
@@ -236,7 +236,7 @@ import Testing
             let items = [
                 ("topbar-local-terminal", "Local Terminal"), ("layout-toggle-leading", "Sidebar, expanded"),
                 ("layout-toggle-bottom", "Bottom panel, expanded"), ("layout-toggle-trailing", "Details, expanded"),
-                ("nav-transfers", "Transfers"), ("nav-ai", "AI"), ("topbar-notifications", "Notifications"), ("nav-settings", "Settings"),
+                ("nav-transfers", "Transfers"), ("nav-ai", "AI"), ("nav-plugins", "Plugins"), ("topbar-notifications", "Notifications"), ("nav-settings", "Settings"),
             ]
             try await s.until { items.allSatisfy { AX.find($0.0, in: s.frame) != nil } }
             let frames = try items.map { try #require(AX.frame($0.0, in: s.frame)) }

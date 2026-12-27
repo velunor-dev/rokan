@@ -3,6 +3,10 @@
 //! reserve `system` for locale selection and retain valid language tags without translations.
 //! Quick commands belong in the encrypted vault.
 //!
+//! The plugins of this computer add themes and read-only quick commands. A saved theme that is not here stays saved and
+//! the built-in one is shown: the settings may come from a computer that has the plugin. Only `removed`, the plugin the
+//! user has just removed here, changes the choice. The `group` of a theme is the name of its plugin.
+//!
 //! Edit and enqueue under one store lock, including partial table and limit updates. Apply
 //! language and engine rate changes under that lock. Notify and await persistence outside it.
 //! `MODELS` are all that show text of Rokan and are read again in another language. Register each
@@ -29,6 +33,8 @@ use crate::hosts::ColumnDef;
 use crate::i18n::{self, LanguageChoice, LanguageOption, Text};
 use crate::layout::{LayoutEdit, PageLayout, PanelSlot, filled_in};
 use crate::pins::{LIMIT, PinMetric, PinStyle, valid_metrics, valid_order};
+use crate::plugins::official::Bundle;
+use crate::plugins::text;
 use crate::sessions::{Busy, Sessions, Working};
 use crate::shortcuts::{self, Keys, Modifier, Overrides, Shortcut, ShortcutAction, ShortcutCheck};
 use crate::theme::{self, Density, FontRole, Fonts, Theme, ThemeSnapshot};
@@ -104,7 +110,7 @@ const PORTABLE: [&str; 36] = [
     "layouts",
     "shortcuts",
 ];
-pub(crate) const MODELS: [ModelId; 29] = [
+pub(crate) const MODELS: [ModelId; 30] = [
     ModelId::Ai,
     ModelId::App,
     ModelId::Hosts,
@@ -130,6 +136,7 @@ pub(crate) const MODELS: [ModelId; 29] = [
     ModelId::Tray,
     ModelId::Containers,
     ModelId::Manage,
+    ModelId::Plugins,
     ModelId::Cloud,
     ModelId::Costs,
     ModelId::Route,
@@ -209,6 +216,7 @@ pub struct ThemeOption {
     pub name: String,
     pub title: String,
     pub valid: bool,
+    pub group: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -444,6 +452,7 @@ pub(crate) struct State {
     quick_error: bool,
     themes: Vec<Theme>,
     themes_error: Option<Text>,
+    plugins: Vec<Arc<Bundle>>,
     boot: Vec<Uuid>,
     recorded: u64,
     recovery_pending: Option<String>,
@@ -582,6 +591,7 @@ impl SettingsModel {
                     name: theme.name.clone(),
                     title: if i == 0 { i18n::t("theme-builtin-dark") } else { theme.title.clone() },
                     valid: theme.valid,
+                    group: state.plugin_of(&theme.name).map(|b| text::name(&b.package.manifest, &i18n::current())),
                 })
                 .collect(),
             ui_font: state.prefs.ui_font.clone().unwrap_or_default(),
@@ -1216,6 +1226,7 @@ impl Store {
             quick_error: true,
             themes: vec![Theme::builtin()],
             themes_error: None,
+            plugins: Vec::new(),
             boot: Vec::new(),
             recorded: 0,
             recovery_pending: None,
@@ -1293,7 +1304,7 @@ impl Store {
         self.state.lock().unwrap().loaded
     }
 
-    pub(crate) fn load(&self, bytes: Option<Vec<u8>>, files: BResult<Vec<ThemeFile>>, system: &SystemInfo) {
+    pub(crate) fn load(&self, bytes: Option<Vec<u8>>, files: BResult<Vec<ThemeFile>>, plugins: Vec<Arc<Bundle>>, system: &SystemInfo) {
         let (files, themes_error) = match files {
             Ok(files) => (files, None),
             Err(e) => (Vec::new(), Some(error_text(&e))),
@@ -1304,7 +1315,8 @@ impl Store {
             .filter(|file| file.name != builtin.name)
             .map(|file| Theme::parse(&file.name, file.bytes.as_deref().unwrap_or_default(), &builtin.colors))
             .collect();
-        let themes = std::iter::once(builtin).chain(users).collect();
+        let mut themes: Vec<Theme> = std::iter::once(builtin).chain(users).collect();
+        add_themes(&mut themes, &plugins);
         let prefs = Prefs::read(bytes.as_deref());
         let mut state = self.state.lock().unwrap();
         let _language = i18n::set_language(&prefs.language, &system.locale);
@@ -1324,7 +1336,49 @@ impl Store {
             prefs,
             themes,
             themes_error,
+            plugins,
         };
+    }
+
+    pub(crate) fn theme_name(&self) -> String {
+        self.state.lock().unwrap().theme().name.clone()
+    }
+
+    pub(crate) fn use_plugins(&self, plugins: Vec<Arc<Bundle>>, removed: Option<&str>) -> Option<Written> {
+        let mut state = self.state.lock().unwrap();
+        state.themes.retain(|theme| !theme.name.contains('/'));
+        add_themes(&mut state.themes, &plugins);
+        state.plugins = plugins;
+        let chosen = state.prefs.theme.split_once('/').map(|(plugin, _)| plugin);
+        if !state.loaded || state.closed || chosen.is_none() || chosen != removed {
+            return None;
+        }
+        state.prefs.theme = state.themes[0].name.clone();
+        Some(self.queue(&state))
+    }
+
+    pub(crate) fn plugin_groups(&self) -> Vec<QuickGroup> {
+        let lang = i18n::current();
+        let state = self.state.lock().unwrap();
+        let group = |b: &Arc<Bundle>| {
+            let m = &b.package.manifest;
+            let title = text::name(m, &lang);
+            let items = m.commands.iter().enumerate().map(|(i, c)| QuickCommand {
+                id: format!("{}/{i}", m.id),
+                name: text::local(&c.name, &lang),
+                command: c.command.clone(),
+                group: title.clone(),
+                click: QuickClick::Fill,
+                modified: 0,
+            });
+            QuickGroup {
+                name: format!("plugin:{}", m.id),
+                items: items.collect(),
+                title,
+                plugin: true,
+            }
+        };
+        state.plugins.iter().map(group).filter(|group| !group.items.is_empty()).collect()
     }
 
     pub(crate) fn palette(&self) -> Palette {
@@ -1683,7 +1737,17 @@ pub(crate) async fn wait(written: Written) -> Result<(), AppError> {
     written.await.unwrap_or(Err(BackendError::Unavailable)).map_err(|e| failed(&e))
 }
 
+fn add_themes(themes: &mut Vec<Theme>, plugins: &[Arc<Bundle>]) {
+    let base = themes[0].colors;
+    themes.extend(plugins.iter().flat_map(|b| Theme::of_plugin(b, &base)));
+}
+
 impl State {
+    fn plugin_of(&self, theme: &str) -> Option<&Arc<Bundle>> {
+        let (id, _) = theme.split_once('/')?;
+        self.plugins.iter().find(|b| b.package.manifest.id == id)
+    }
+
     fn theme(&self) -> &Theme {
         self.themes
             .iter()

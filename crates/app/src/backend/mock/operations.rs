@@ -3,7 +3,7 @@ use super::import::passphrase;
 use super::*;
 use crate::app::{RootAccess, RootChangeOutcome};
 use crate::backend::real::write_atomically;
-use crate::backend::{Backend, CountedSecret, DesktopLink, EnvRead, GrantedKey, ImportSource, SecretValues, SourceProbe};
+use crate::backend::{Backend, CountedSecret, DesktopLink, EnvRead, GrantedKey, ImportSource, PluginFile, SecretValues, SourceProbe};
 use crate::costs::lookup as domain;
 use crate::{
     ai::{EnvSource, InstallResult, SecretGrant},
@@ -593,6 +593,31 @@ impl Backend for MockBackend {
                 return Err(BackendError::ThemesUnreadable(PathBuf::from(THEMES_DIR)));
             }
             Ok(state.themes.clone())
+        })
+    }
+
+    fn plugin_files(&self) -> BoxFuture<'_, BResult<Vec<PluginFile>>> {
+        self.run(method::PLUGIN_FILES, |state| {
+            state.locked()?;
+            Ok(state.plugin_files.clone().into_iter().collect())
+        })
+    }
+
+    fn save_plugin_file(&self, name: String, bytes: Option<Vec<u8>>) -> BoxFuture<'_, BResult<()>> {
+        self.run(method::SAVE_PLUGIN_FILE, |state| {
+            state.locked()?;
+            match bytes {
+                Some(bytes) => state.plugin_files.insert(name, bytes),
+                None => state.plugin_files.remove(&name),
+            };
+            Ok(())
+        })
+    }
+
+    fn plugin_download(&self, name: String, limit: u64) -> BoxFuture<'_, BResult<Vec<u8>>> {
+        self.run_with(method::PLUGIN_DOWNLOAD, Some(format!("{} {name}", method::PLUGIN_DOWNLOAD)), move |state| {
+            let file = state.catalog.get(&name).filter(|file| file.len() as u64 <= limit);
+            file.cloned().ok_or(BackendError::Unavailable)
         })
     }
 

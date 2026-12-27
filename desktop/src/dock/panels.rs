@@ -94,6 +94,10 @@ pub fn catalogue(page: AppPage, store: Entity<Store>, cx: &mut App) -> Vec<Panel
             crate::costs::panel("costs-filter", store.clone(), cx),
             crate::costs::panel("cost-detail", store.clone(), cx),
         ],
+        Plugins => vec![
+            crate::plugins::panel("plugins-filter", store.clone(), cx),
+            crate::plugins::panel("plugins-detail", store.clone(), cx),
+        ],
         Settings => vec![],
     }
 }
@@ -109,6 +113,7 @@ pub fn pulses(page: AppPage) -> &'static [ModelId] {
         AppPage::Containers => &[Containers],
         AppPage::Ai => &[Ai],
         AppPage::Costs => &[Costs],
+        AppPage::Plugins => &[Plugins],
         _ => &[],
     }
 }

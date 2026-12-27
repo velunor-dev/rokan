@@ -34,7 +34,7 @@ fn the_js_subcommand_runs_one_call() {
     let request = Request {
         dir: package.clone(),
         function: "actions.run".into(),
-        ctx: Ctx::new(&manifest, package, data, None),
+        ctx: Ctx::new(&manifest, package, data, None, None),
         args: None,
         seconds: 30,
     };
@@ -115,6 +115,7 @@ fn contract_cases() {
                 call["call"].as_str().unwrap(),
                 (!call["args"].is_null()).then(|| call["args"].clone()),
                 call["old_version"].as_str().map(str::to_owned),
+                call["source_version"].as_str().map(str::to_owned),
                 call["stop_services"] == true,
             );
             let elapsed = started.elapsed().as_secs_f64();

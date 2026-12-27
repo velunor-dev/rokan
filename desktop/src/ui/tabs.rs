@@ -26,6 +26,7 @@ pub struct Choice {
     pub(crate) brief: Option<SharedString>,
     pub(crate) spoken: Option<String>,
     pub(crate) help: Option<String>,
+    pub(crate) group: Option<String>,
     pub detail: Option<SharedString>,
     pub enabled: bool,
     pub hovered: bool,
@@ -42,6 +43,7 @@ impl Choice {
             brief: None,
             spoken: None,
             help: None,
+            group: None,
             detail: None,
             icon: None,
             titled: true,
@@ -61,6 +63,10 @@ impl Choice {
     }
     pub fn help(mut self, help: impl Into<String>) -> Self {
         self.help = Some(help.into());
+        self
+    }
+    pub(crate) fn group(mut self, name: Option<String>) -> Self {
+        self.group = name;
         self
     }
     pub fn icon(mut self, glyph: Glyph) -> Self {

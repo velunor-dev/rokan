@@ -1,4 +1,6 @@
-//! Sparkle signs every byte preceding the trailing comment, including any newline.
+//! Sparkle signs every byte preceding the trailing comment, including any newline. The plugin catalog has the same
+//! format around JSON and a key of its own. `verify_strict` also refuses weak keys, all zeros among them, for which
+//! anyone can make a signature.
 
 use crate::UpdateError::{self, Feed, Length, Signature};
 use base64::{Engine, prelude::BASE64_STANDARD as BASE64};

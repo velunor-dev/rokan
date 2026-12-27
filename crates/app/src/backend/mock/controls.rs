@@ -367,6 +367,26 @@ impl App {
         })
     }
 
+    /// The hosts and the catalog of the boards of the plugins page. `mock_overview` connects the hosts.
+    pub async fn mock_plugins_page(&self, scene: MockPluginsScene) -> bool {
+        let Some(mock) = self.mock.get() else { return false };
+        mock.set_plugins_page(scene);
+        let failed = scene == MockPluginsScene::Failures;
+        self.library.sample(vec![super::next_redis()], crate::update::now(), failed);
+        self.core.load_host_info().await;
+        let offered = self.library.offered();
+        let Some(theme) = offered.into_iter().find(|b| b.package.manifest.id == "catppuccin") else {
+            return false;
+        };
+        self.library.install(theme).await.is_ok() && self.hosts().reload().await.is_ok() && self.forwards().reload().await.is_ok()
+    }
+
+    /// Starts an installation on the hosts without the dialog and its countdown.
+    pub fn mock_plugins_install(&self, id: String, hosts: Vec<String>) {
+        let hosts: Vec<_> = hosts.iter().filter_map(|host| Uuid::parse_str(host).ok()).collect();
+        self.plugins().sample_install(&id, &hosts);
+    }
+
     pub fn mock_plugin_release(&self, connection: String) -> bool {
         self.mock_connection(&connection).is_some_and(|(mock, id)| mock.release_plugin_run(id))
     }

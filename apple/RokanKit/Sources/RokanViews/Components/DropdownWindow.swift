@@ -18,7 +18,7 @@ import SwiftUI
 extension DropdownRequest {
     @MainActor func height(_ theme: Theme) -> CGFloat {
         guard popover == nil, panel == nil else { return .infinity }
-        return CGFloat(menu?.entries.count ?? min(choices.count, 12)) * CGFloat(theme.metrics.h28) + 2 * theme.spacing(0)
+        return CGFloat(menu?.entries.count ?? min(choices.lines, 12)) * CGFloat(theme.metrics.h28) + 2 * theme.spacing(0)
     }
 }
 

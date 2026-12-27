@@ -34,6 +34,7 @@ use crate::latency::LatencyValue;
 use crate::manage::{Goal, ManageModel, ManageSection, OrderFailure, OrderStep};
 use crate::monitor::{Monitor, MonitorSlot};
 use crate::route::{Installs, Reason, RouteEntry, Tasks};
+use crate::talk::ready;
 use flow::Progress;
 use form::{Draft, Plan, Slot};
 pub use graph::*;
@@ -76,13 +77,6 @@ mod undo;
 mod view;
 #[cfg(test)]
 mod wireguard_tests;
-
-pub(crate) fn ready(monitor: &Monitor, id: Uuid) -> Result<Line, Reason> {
-    if monitor.windows(id) {
-        return Err(Reason::Unsupported);
-    }
-    crate::route::ready(monitor, id)
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]

@@ -62,7 +62,7 @@ pub use clock::Clock;
 pub use context_area::*;
 pub use dialog::*;
 pub use drag::*;
-pub use dropdown::*;
+pub(crate) use dropdown::*;
 pub use empty_state::*;
 pub use error_text::*;
 pub use fact_sections::*;

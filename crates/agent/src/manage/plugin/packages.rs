@@ -17,7 +17,16 @@
 //! not installed by the plugin. A crash
 //! during the run records nothing, so those packages stay on the host when the plugin is uninstalled. Updates
 //! request installation of missing packages declared by the target release and upgrade nothing.
+//! For a version from an official source, what would be installed is asked first and has to be of that version. The
+//! system can have a package of the same name, and gets nothing when the source has lost the version or its file is gone.
+//! For dnf only our repository is asked, unless the plugin was adopted and has none.
+//! apt also installs recommended packages, and one that depends on a declared package (PostgreSQL's `-jit`) would keep it
+//! from being removed. So for software from an official source, those that this command brought, that a pattern in `take`
+//! names and that depend on a declared package join `added`. One that was there before, or that the user installs later,
+//! does not, and the removal is refused as ever.
 //! `apt-get install` refuses removals and treats dotted names literally.
+//! `version` leaves out the epoch and the suffix of the distribution. `matching` says of each package whether it depends
+//! on one of `names`.
 //! dnf skips weak dependencies: a recommended subpackage such as valkey-rdma requires the exact version of valkey,
 //! so `rpm -e` would refuse to remove the declared package.
 //! Removal touches only `added` packages that are installed now, and never takes anything else with it:
@@ -41,7 +50,7 @@ use super::store::Stored;
 use crate::exec::{self, Program};
 use crate::manage::Manager;
 use crate::manage::job::Output;
-use crate::manage::packages::{APT_INSTALL, Commands};
+use crate::manage::packages::{APT_INSTALL, Commands, parse_apt_policy};
 
 fn apt_status(stdout: &[u8]) -> Option<bool> {
     if stdout.is_empty() || !stdout.len().is_multiple_of(3) {
@@ -95,6 +104,82 @@ pub(crate) fn installed(manager: &Manager, installer: Installer, name: &str, out
     })
 }
 
+pub(crate) fn version(manager: &Manager, installer: Installer, name: &str, output: &Output) -> Result<Option<String>, InstallFailure> {
+    if !installed(manager, installer, name, output)? {
+        return Ok(None);
+    }
+    let (program, args): (_, &[&str]) = match installer {
+        Installer::Apt => (Program::DpkgQuery, &["-W", "-f=${Version}\\n", name]),
+        Installer::Dnf => (Program::Rpm, &["-q", "--qf", "%{VERSION}\\n", name]),
+        Installer::Pacman => (Program::Pacman, &["-Q", name]),
+    };
+    let args: Vec<&OsStr> = args.iter().map(OsStr::new).collect();
+    let out = exec::run(program, &args, manager.limits.clone()).ok().filter(|out| out.status.success());
+    let text = out.and_then(|out| String::from_utf8(out.stdout).ok()).unwrap_or_default();
+    let version = text.lines().next().and_then(|line| line.split_whitespace().last()).map(upstream);
+    version.map(|version| Some(version.into())).ok_or_else(|| {
+        output.append(format!("Cannot tell the version of {name}.\n").as_bytes());
+        InstallFailure::Other
+    })
+}
+
+pub(crate) fn signers(manager: &Manager, name: &str) -> Vec<String> {
+    const FORMAT: &str = "%{RSAHEADER:pgpsig}\\n%{DSAHEADER:pgpsig}\\n%{SIGPGP:pgpsig}\\n%{SIGGPG:pgpsig}\\n";
+    let args = ["-q", "--qf", FORMAT, name].map(OsStr::new);
+    let out = exec::run(Program::Rpm, &args, manager.limits.clone()).ok().filter(|out| out.status.success());
+    let text = out.and_then(|out| String::from_utf8(out.stdout).ok()).unwrap_or_default();
+    text.lines()
+        .filter_map(|line| Some(line.rsplit_once("Key ID ")?.1.trim().to_lowercase()))
+        .collect()
+}
+
+fn matching(manager: &Manager, patterns: &[String], names: &[&str], output: &Output) -> Result<Vec<(String, bool)>, InstallFailure> {
+    let args: Vec<&OsStr> = ["-W", "-f=${db:Status-Status}\\t${Package}\\t${Depends}\\n"]
+        .into_iter()
+        .chain(patterns.iter().map(String::as_str))
+        .map(OsStr::new)
+        .collect();
+    let out = exec::run(Program::DpkgQuery, &args, manager.limits.clone()).ok();
+    let text = out
+        .filter(|out| !out.truncated && matches!(out.status.code(), Some(0 | 1)))
+        .and_then(|out| String::from_utf8(out.stdout).ok())
+        .ok_or_else(|| {
+            output.append(b"Cannot tell which packages of the source are installed.\n");
+            InstallFailure::Other
+        })?;
+    let depends = |text: &str| {
+        text.split([',', '|'])
+            .filter_map(|one| one.trim().split([' ', '(', ':']).next())
+            .any(|name| names.contains(&name))
+    };
+    let found = text.lines().filter_map(|line| line.strip_prefix("installed\t")?.split_once('\t'));
+    Ok(found.map(|(name, list)| (name.into(), depends(list))).collect())
+}
+
+fn upstream(version: &str) -> &str {
+    let version = version.split_once(':').map_or(version, |(_, version)| version);
+    version.split(['-', '+', '~', '^']).next().unwrap_or_default()
+}
+
+pub(crate) fn fits(installed: &str, version: &str) -> bool {
+    installed
+        .strip_prefix(version)
+        .is_some_and(|rest| !rest.starts_with(|c: char| c.is_ascii_digit()))
+}
+
+fn offered(cmd: &mut Commands<'_>, installer: Installer, repo: &[&str], name: &str, version: &str) -> Result<bool, InstallFailure> {
+    if installer == Installer::Apt {
+        let policy = cmd.query(Program::AptCache, &["policy", name])?.unwrap_or_default();
+        let candidate = parse_apt_policy(&policy).and_then(|policy| policy.available);
+        return Ok(candidate.is_some_and(|candidate| fits(upstream(&candidate), version)));
+    }
+    let found = cmd.execute(
+        Program::Dnf,
+        &[&["-q", "repoquery"], repo, &["--latest-limit", "1", "--qf", "%{version}\\n", name]].concat(),
+    )?;
+    Ok(found.lines().any(|line| fits(upstream(line.trim()), version)))
+}
+
 fn select<'a>(manager: &Manager, installer: Installer, names: &[&'a str], present: bool, output: &Output) -> Result<Vec<&'a str>, InstallFailure> {
     let mut selected = Vec::new();
     for name in names {
@@ -105,7 +190,7 @@ fn select<'a>(manager: &Manager, installer: Installer, names: &[&'a str], presen
     Ok(selected)
 }
 
-fn saved(save: &mut dyn FnMut(&Stored) -> Result<(), ManageError>, stored: &Stored, output: &Output) -> Result<(), InstallFailure> {
+pub(crate) fn saved(save: &mut dyn FnMut(&Stored) -> Result<(), ManageError>, stored: &Stored, output: &Output) -> Result<(), InstallFailure> {
     save(stored).map_err(|e| {
         output.append(format!("Saving the plugin state failed: {}\n", e.word()).as_bytes());
         InstallFailure::Other
@@ -116,6 +201,7 @@ pub(crate) fn install(
     manager: &Manager,
     installer: Installer,
     names: &[String],
+    source: Option<(&str, &[String])>,
     stored: &mut Stored,
     save: &mut dyn FnMut(&Stored) -> Result<(), ManageError>,
     output: &Output,
@@ -144,10 +230,24 @@ pub(crate) fn install(
         Installer::Pacman => (Program::Pacman, vec!["-S", "--needed", "--noconfirm"]),
     };
     if installer == Installer::Apt {
-        cmd.apt_update()?;
+        cmd.apt_update(None)?;
         missing = select(manager, installer, &missing, false, output)?;
         if missing.is_empty() {
             return Ok(true);
+        }
+    }
+    let mut before = Vec::new();
+    if let Some((version, take)) = source {
+        let id = format!("rokan-{}", stored.id);
+        let repo = if stored.adopted == Some(true) { &[][..] } else { &["--repo", &id] };
+        for name in &missing {
+            if !offered(&mut cmd, installer, repo, name, version)? {
+                output.append(format!("No package source has {name} {version}.\n").as_bytes());
+                return Err(InstallFailure::Other);
+            }
+        }
+        if installer == Installer::Apt {
+            before = matching(manager, take, &names, output)?;
         }
     }
     args.extend(&missing);
@@ -156,9 +256,15 @@ pub(crate) fn install(
     }
     let ran = cmd.execute(program, &args);
     let recorded = select(manager, installer, &missing, true, output).and_then(|now| {
+        let mut now: Vec<String> = now.into_iter().map(Into::into).collect();
+        if let Some((_, take)) = source.filter(|_| installer == Installer::Apt) {
+            let after = matching(manager, take, &names, output)?;
+            let new = |name: &String| before.iter().all(|(old, _)| old != name);
+            now.extend(after.into_iter().filter(|(name, depends)| *depends && new(name)).map(|(name, _)| name));
+        }
         for name in now {
-            if !stored.added.iter().any(|added| added == name) {
-                stored.added.push(name.into());
+            if !stored.added.contains(&name) {
+                stored.added.push(name);
             }
         }
         saved(save, stored, output)

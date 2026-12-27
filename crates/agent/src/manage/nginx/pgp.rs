@@ -2,6 +2,7 @@
 //! Decode every armor block, including additional keys after a valid block.
 //! SHA-1 is part of the v4 fingerprint format. Package signatures remain
 //! the package manager's responsibility.
+//! `key_ids` has the subkeys too: rpm names the one that signed a package.
 use base64::{Engine, engine::general_purpose::STANDARD};
 use rokan_collect::manage::ManageError::{self, Invalid};
 use sha1::{Digest, Sha1};
@@ -69,6 +70,14 @@ fn packet(input: &mut &[u8]) -> Option<(u8, usize)> {
 }
 
 pub(crate) fn fingerprints(armored: &str) -> Result<Vec<[u8; 20]>, ManageError> {
+    Ok(keys(armored)?.into_iter().filter(|key| !key.0).map(|key| key.1).collect())
+}
+
+pub(crate) fn key_ids(armored: &str) -> Result<Vec<String>, ManageError> {
+    Ok(keys(armored)?.into_iter().map(|(_, key)| hex::encode(&key[12..])).collect())
+}
+
+fn keys(armored: &str) -> Result<Vec<(bool, [u8; 20])>, ManageError> {
     let data = dearmor(armored)?;
     let mut input = data.as_slice();
     let mut keys = Vec::new();
@@ -76,16 +85,17 @@ pub(crate) fn fingerprints(armored: &str) -> Result<Vec<[u8; 20]>, ManageError> 
         let (tag, size) = packet(&mut input).ok_or(Invalid)?;
         let body = input.split_off(..size).ok_or(Invalid)?;
         match tag {
-            6 if body.first() == Some(&4) => {
+            6 | 14 if body.first() == Some(&4) && (tag == 6 || !keys.is_empty()) => {
                 let len = u16::try_from(size).map_err(|_| Invalid)?;
-                keys.push(
+                keys.push((
+                    tag == 14,
                     Sha1::new()
                         .chain_update([0x99])
                         .chain_update(len.to_be_bytes())
                         .chain_update(body)
                         .finalize()
                         .into(),
-                );
+                ));
             }
             2 | 13 | 14 | 17 if !keys.is_empty() => {}
             _ => return Err(Invalid),

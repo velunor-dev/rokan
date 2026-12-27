@@ -322,7 +322,7 @@ impl Inner {
         let step = |host: Uuid| Text::new("tunnel-step-delete").arg("name", Arg::Str(self.hosts.name(host)));
         open.stage = Stage::Running(Progress::new(removal.hosts().into_iter().map(step).collect()));
         let mut talk = self.talk(open);
-        talk.stop = None;
+        talk.hosts.stop = None;
         open.run = Tasks::one(&self.core.runtime, async move {
             let left = talk.clear(&removal).await;
             talk.cleared(&removal, left);

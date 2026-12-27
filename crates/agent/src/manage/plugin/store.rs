@@ -14,8 +14,9 @@
 //! have a target, updating states a current and a target, installed a current and no target, uninstalling states the
 //! uninstall options and a release; every «…ing» and «…failed» state has a step, a «…failed» one a failure at that
 //! step, others none, and that step is one of the state's task (install, update or uninstall) and not one its
-//! uninstall options leave out; a release that has `server.js` was confirmed (`scripts_ok`); `damaged` is never
-//! stored. `save` also refuses what `load` would (over 1 MiB) and cuts failure messages to 2048 bytes first.
+//! uninstall options leave out, and not `Repository` without a `source_version`; a release that has `server.js` was
+//! confirmed (`scripts_ok`); `damaged` is never stored. `save` also refuses what `load` would (over 1 MiB)
+//! and cuts failure messages to 2048 bytes first.
 //! `load` is the one way to obtain a registration: the state passes `check` and every release it names has its
 //! checked directory and a valid manifest of that id and version. A registration that fails is damaged everywhere:
 //! listed as `damaged` with a one-line reason of at most 200 bytes, refused by admission and by every request but a
@@ -49,7 +50,8 @@
 //! wants the directory and every level above it owned by root, not writable by group or others and no link. Every
 //! script is loaded from a directory that passed it (`release_dir`) and runs in the plugin's data directory. `prune`
 //! logs and keeps a directory that fails.
-//! `recover` is idempotent and safe to interrupt at any point: it changes a state only from «…ing» to «…failed», one
+//! `recover` first puts back the package source that a task was changing when the agent ended (`source::rollback`).
+//! It is idempotent and safe to interrupt at any point: it changes a state only from «…ing» to «…failed», one
 //! atomic write that keeps `current` and `target`, so the directories each state names are the same before, during
 //! and after a run; it deletes only staging directories and release directories that the state does not name, each
 //! checked before it is deleted, and only beside a registration that passes the check. It does nothing unless the
@@ -74,14 +76,15 @@ use std::time::Duration;
 
 use rokan_collect::manage::{ManageError, ManageReply};
 use rokan_collect::plugins::{
-    InstalledPlugin, PluginCause, PluginFailure, PluginFault, PluginRelease, PluginSource, PluginState, PluginStep, PluginUnsupported, UninstallOptions,
+    InstalledPlugin, PluginCause, PluginFailure, PluginFault, PluginOption, PluginRefusal, PluginRelease, PluginSource, PluginState, PluginStep,
+    PluginUnsupported, UninstallOptions,
 };
 use rokan_plugin_core::manifest::{self, Manifest};
 use rokan_plugin_core::package::{self, Package};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::{Plugins, run};
+use super::{Plugins, run, source};
 use crate::access::Caller;
 use crate::exec::{self, Program};
 use crate::manage::job::KEEP as MAX_OUTPUT;
@@ -104,6 +107,8 @@ pub(crate) struct StoredRelease {
     pub sha256: String,
     pub files: BTreeMap<String, String>,
     pub scripts_ok: bool,
+    #[serde(default)]
+    pub source_version: Option<String>,
 }
 
 impl StoredRelease {
@@ -129,6 +134,7 @@ pub(crate) struct Stored {
 
 pub(crate) struct Release {
     pub scripts: bool,
+    pub source_version: Option<String>,
     pub dir: PathBuf,
     pub text: String,
     pub manifest: Manifest,
@@ -165,6 +171,11 @@ impl Change {
             fresh_base: false,
             fresh_data: false,
         }
+    }
+
+    pub(crate) fn replaced(&self, next: &Stored) -> Option<StoredRelease> {
+        let target = self.previous.as_ref()?.target.clone()?;
+        (next.target.as_ref() != Some(&target)).then_some(target)
     }
 
     pub(crate) fn undo(&self, p: &Plugins) {
@@ -318,6 +329,9 @@ fn check(s: &Stored) -> Result<(), &'static str> {
         dir_name(&r.version, &r.sha256).is_some()
             && r.files.iter().all(|(name, sha)| SCRIPTS.contains(&name.as_str()) && hex(sha, 64))
             && (r.scripts_ok || !r.files.contains_key("server.js"))
+            && r.source_version
+                .as_ref()
+                .is_none_or(|v| (1..=16).contains(&v.len()) && v.bytes().all(|b| b.is_ascii_digit() || b == b'.'))
     };
     if ![&s.current, &s.target].into_iter().flatten().all(release) {
         return Err("a release is not valid");
@@ -348,6 +362,9 @@ fn check(s: &Stored) -> Result<(), &'static str> {
     }
     if s.step.is_some_and(|step| !super::task::steps(s.state).contains(&step)) {
         return Err("the step does not fit the state");
+    }
+    if s.step == Some(PluginStep::Repository) && s.target.as_ref().is_none_or(|r| r.source_version.is_none()) {
+        return Err("the step does not fit the release");
     }
     if s.uninstall
         .is_some_and(|o| s.step == Some(PluginStep::StopServices) && !o.stop_services || s.step == Some(PluginStep::RemovePackages) && !o.remove_packages)
@@ -470,6 +487,7 @@ pub(crate) fn release(p: &Plugins, id: &str, r: &StoredRelease) -> Result<Releas
     let text = String::from_utf8(bytes).map_err(|_| damaged())?;
     Ok(Release {
         scripts: r.runs_scripts(),
+        source_version: r.source_version.clone(),
         dir,
         text,
         manifest,
@@ -498,6 +516,7 @@ fn entry(p: &Plugins, id: &str) -> Result<Option<InstalledPlugin>, String> {
             manifest: loaded.text,
             files: r.files.clone(),
             scripts_ok: r.scripts_ok,
+            source_version: r.source_version.clone(),
         })
     };
     let failed = matches!(s.state, PluginState::InstallFailed | PluginState::UpdateFailed | PluginState::UninstallFailed);
@@ -551,19 +570,24 @@ fn fault(fault: PluginFault) -> ManageError {
     ManageError::Plugin { fault }
 }
 
-fn refusal(manager: &Manager, m: &Manifest, stored: Option<&Stored>, source: PluginSource, scripts: bool) -> Result<(), PluginFault> {
-    if let Some(state @ PluginState::UninstallFailed) = stored.map(|s| s.state) {
-        return Err(PluginFault::State { state: Some(state) });
+pub(crate) fn for_hosts(m: &Manifest) -> Result<(), PluginFault> {
+    if m.is_local() {
+        return Err(PluginFault::Package {
+            message: "this plugin runs on the user's computer and cannot be installed on a host".into(),
+        });
     }
-    let unsupported = |reason| Err(PluginFault::Unsupported { reason });
+    Ok(())
+}
+
+pub(crate) fn unsupported(manager: &Manager, m: &Manifest) -> Option<PluginUnsupported> {
     if rokan_collect::version(&m.agent) > rokan_collect::version(crate::VERSION) {
-        return unsupported(PluginUnsupported::AgentVersion { needs: m.agent.clone() });
+        return Some(PluginUnsupported::AgentVersion { needs: m.agent.clone() });
     }
     if !Program::Systemctl.installed(&manager.limits) {
-        return unsupported(PluginUnsupported::Systemd);
+        return Some(PluginUnsupported::Systemd);
     }
     if !run::package_manager(manager).is_some_and(|name| m.managers().contains(&name)) {
-        return unsupported(PluginUnsupported::PackageManager);
+        return Some(PluginUnsupported::PackageManager);
     }
     if m.requires.iter().any(|r| r == "docker") {
         let limits = exec::Limits {
@@ -571,8 +595,19 @@ fn refusal(manager: &Manager, m: &Manifest, stored: Option<&Stored>, source: Plu
             ..manager.limits.clone()
         };
         if !exec::run(Program::Docker, &["compose".as_ref(), "version".as_ref()], limits).is_ok_and(|out| out.status.success()) {
-            return unsupported(PluginUnsupported::Docker);
+            return Some(PluginUnsupported::Docker);
         }
+    }
+    None
+}
+
+fn refusal(manager: &Manager, m: &Manifest, stored: Option<&Stored>, source: PluginSource, scripts: bool) -> Result<(), PluginFault> {
+    if let Some(state @ PluginState::UninstallFailed) = stored.map(|s| s.state) {
+        return Err(PluginFault::State { state: Some(state) });
+    }
+    for_hosts(m)?;
+    if let Some(reason) = unsupported(manager, m) {
+        return Err(PluginFault::Unsupported { reason });
     }
     if let Some(r) = stored.and_then(|s| s.current.as_ref().or(s.target.as_ref())) {
         if rokan_collect::version(&m.version) < rokan_collect::version(&r.version) {
@@ -601,6 +636,25 @@ pub(in crate::manage) fn copy(upload: impl Read, path: &Path) -> io::Result<Vec<
     let mut bytes = Vec::new();
     copy.read_to_end(&mut bytes)?;
     Ok(bytes)
+}
+
+fn chosen(manager: &Manager, package: &Package, installed: Option<&StoredRelease>, asked: Option<&str>) -> Result<Option<String>, ManageError> {
+    let m = &package.manifest;
+    let source = run::package_manager(manager).and_then(|name| m.repository(name));
+    let refused = |refusal| Err(fault(PluginFault::Refused { refusal }));
+    if let Some(r) = installed {
+        return match &r.source_version {
+            Some(_) if source.is_none() => refused(PluginRefusal::Release),
+            version => Ok(version.clone()),
+        };
+    }
+    let key = source.and_then(|source| package.files.iter().find(|f| f.path == source.key));
+    let options = source::options(manager, m, key.map_or(&[], |f| &f.data))?;
+    match options.into_iter().find(|option| option.source_version.as_deref() == asked) {
+        None => refused(PluginRefusal::Release),
+        Some(PluginOption { refusal: Some(refusal), .. }) => refused(refusal),
+        Some(option) => Ok(option.source_version),
+    }
 }
 
 pub(crate) fn receive(manager: &Manager, caller: &Caller, path: &str, sha256: &str) -> Result<Package, ManageError> {
@@ -635,18 +689,21 @@ pub(crate) fn register(
     source: PluginSource,
     scripts_ok: bool,
     expected_sha256: Option<&str>,
+    source_version: Option<&str>,
 ) -> Result<Admitted, ManageError> {
     let p = &manager.plugins;
     let m = &package.manifest;
     let previous = take(p, &m.id)?.map(|r| r.stored);
     let expected = previous.as_ref().and_then(|s| s.current.as_ref().or(s.target.as_ref()));
-    if expected.map(|r| r.sha256.as_str()) != expected_sha256 {
+    let other = source_version.is_some() && expected.is_some_and(|r| r.source_version.as_deref() != source_version);
+    if expected.map(|r| r.sha256.as_str()) != expected_sha256 || other {
         return Err(fault(PluginFault::State {
             state: previous.as_ref().map(|s| s.state),
         }));
     }
     let scripts = package.files.iter().any(|f| f.path == "server.js") && !scripts_ok;
     refusal(manager, m, previous.as_ref(), source, scripts).map_err(fault)?;
+    let source_version = chosen(manager, &package, expected, source_version)?;
     let (id, version) = (m.id.clone(), m.version.clone());
     let name = dir_name(&version, sha256).ok_or(ManageError::Invalid)?;
     let (base, data) = (p.root.join(&id), p.data.join(&id));
@@ -699,6 +756,7 @@ pub(crate) fn register(
             .map(|f| (f.path.clone(), hex::encode(Sha256::digest(&f.data))))
             .collect(),
         scripts_ok,
+        source_version,
     });
     s.state = if update { PluginState::Updating } else { PluginState::Installing };
     s.step = Some(PluginStep::Prepare);
@@ -891,6 +949,9 @@ pub(crate) fn recover(manager: &Manager) {
     }) {
         match registration(p, &id) {
             Ok(Some(Registration { stored: mut s, .. })) => {
+                if matches!(s.state, PluginState::Installing | PluginState::Updating) && s.step == Some(PluginStep::Repository) {
+                    source::rollback(manager, &s, &mut |line| log(&id, &line));
+                }
                 if interrupt(&mut s)
                     && let Err(e) = save(p, &s)
                 {

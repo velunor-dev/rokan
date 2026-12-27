@@ -64,6 +64,7 @@ impl TopBar {
         cx.observe(&store.read(cx).features.transfers.clone(), |_, _, cx| cx.notify()).detach();
         cx.observe(&store.read(cx).features.forwards.clone(), |_, _, cx| cx.notify()).detach();
         cx.observe(&store.read(cx).features.costs.clone(), |_, _, cx| cx.notify()).detach();
+        cx.observe(&store.read(cx).features.plugins.clone(), |_, _, cx| cx.notify()).detach();
         Self {
             owner,
             settings,
@@ -155,7 +156,7 @@ impl Render for TopBar {
             None => 0.,
         };
         let error = dock.and_then(|d| d.read(cx).error.as_ref());
-        let right_width = m.h32 * 9. + m.spacing[0] * 9. + m.separator + captions + margin + if error.is_some() { m.icon_small + m.spacing[0] } else { 0. };
+        let right_width = m.h32 * 10. + m.spacing[0] * 10. + m.separator + captions + margin + if error.is_some() { m.icon_small + m.spacing[0] } else { 0. };
         let budget = (width - right_width - m.search_max_width * 0.4 - 3. * margin).max(0.);
         let gap = m.spacing[0];
         let tabs: [f32; PAGES.len()] = std::array::from_fn(|i| widths[i] + 2. * margin);
@@ -198,7 +199,7 @@ impl Render for TopBar {
                 .when(active, |e| ui::raised(e, theme, false, true).debug_selector(|| "nav-more-selected".into()));
             menu.action(("nav-overflow", visible), trigger, theme)
         });
-        let ai = core.clone();
+        let (ai, plugins) = (core.clone(), core.clone());
         let nav = ui::nav_tabs("nav", choices, selected, theme, move |i, _, _| core.navigate(PAGES[*i].0)).sliding(true);
         let nav = match more {
             Some(more) => nav.trailing(m.h32, PAGES.len() - visible, more),
@@ -314,6 +315,13 @@ impl Render for TopBar {
             .selected(page == AppPage::Ai)
             .on_click(move |_, _, _| ai.navigate(AppPage::Ai))
             .build(theme);
+        let updates = s.features.plugins.read(cx).view.counts.updates;
+        let plugins = icon("nav-plugins", t("ui-nav-plugins"), Glyph::Puzzle)
+            .selected(page == AppPage::Plugins)
+            .badge(updates > 0)
+            .on_click(move |_, _, _| plugins.navigate(AppPage::Plugins))
+            .build(theme)
+            .when(updates > 0, |b| b.aria_value(label_count("ui-plugins-updates-count".into(), updates)));
         let unread = s.activity().unread_alerts;
         let bell = icon("notifications", t("ui-notifications"), Glyph::Bell)
             .animate_icon()
@@ -333,6 +341,7 @@ impl Render for TopBar {
             .child(div().h(px(m.icon)).w(px(m.separator)).bg(theme.color(Separator)))
             .child(list)
             .child(ai)
+            .child(plugins)
             .child(
                 base::Popover::new("activity")
                     .when(turned, |e| e.open(false))

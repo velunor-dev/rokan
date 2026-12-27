@@ -13,6 +13,8 @@
 //! the package brought.
 //! A restart forgets the last run number. Numbers come from the clock, so a later one may repeat.
 //! A fixed service next to those a query names only starts them, so it is listed as `exited`.
+//! `manage.plugin_check` refuses what the package manager of the host has no packages for. What only a real server could
+//! have, such as another version, comes from `set_plugin_options`; an installation does not look at it.
 //! The scene `NoDocker` refuses every package, because no embedded one needs Docker.
 //! shortcut: outputs and replies are not cut (64 KiB, `REPLY_LIMIT`), and no log files are added to the log list; add
 //! both when a test needs them.
@@ -24,8 +26,8 @@ use crate::plugins::manager_name;
 use crate::plugins::official::{Bundle, official, sha256};
 use rokan_core::collect::manage::{ManageError, ManageRequest, Scope, Service};
 use rokan_core::collect::plugins::{
-    InstalledPlugin, PluginActionReply, PluginCause, PluginChunk, PluginFailure, PluginFault, PluginRelease, PluginRows, PluginSource, PluginStarted,
-    PluginState, PluginStep, PluginTask, PluginUnsupported, ScriptErrorKind, UninstallOptions,
+    InstalledPlugin, PluginActionReply, PluginCause, PluginChunk, PluginFailure, PluginFault, PluginOption, PluginOptions, PluginRefusal, PluginRelease,
+    PluginRows, PluginSource, PluginStarted, PluginState, PluginStep, PluginTask, PluginUnsupported, ScriptErrorKind, UninstallOptions,
 };
 use rokan_core::collect::sites::{InstallFailure, Installer};
 use rokan_core::collect::{AGENT_VERSION, newer};
@@ -70,6 +72,8 @@ pub struct MockRun {
     pub failure: Option<PluginFailure>,
 }
 
+type Refuse = Box<dyn Fn(Option<&str>) -> Option<PluginRefusal> + Send>;
+
 #[derive(Default)]
 pub(super) struct Plugins {
     mac: bool,
@@ -88,6 +92,7 @@ pub(super) struct Plugins {
     overtaken: bool,
     no_docker: bool,
     lose_reply: bool,
+    refuse: Option<Refuse>,
     #[cfg(test)]
     busy_action: bool,
     fail_views: bool,
@@ -140,6 +145,7 @@ pub(super) fn is_plugin(request: &ManageRequest) -> bool {
     matches!(
         request,
         R::PluginList
+            | R::PluginCheck { .. }
             | R::PluginInstall { .. }
             | R::PluginRetry { .. }
             | R::PluginUninstall { .. }
@@ -171,6 +177,7 @@ fn release(b: &Bundle, source: PluginSource, scripts_ok: bool) -> PluginRelease 
             .map(|f| (f.path.clone(), sha256(&f.data)))
             .collect(),
         scripts_ok,
+        source_version: None,
     }
 }
 
@@ -222,6 +229,7 @@ fn local(id: &str, name: &str, summary: &str) -> InstalledPlugin {
             manifest,
             files: Default::default(),
             scripts_ok: false,
+            source_version: None,
         },
     )
 }
@@ -292,22 +300,30 @@ fn manifest(release: Option<&PluginRelease>) -> Option<Manifest> {
 fn steps(p: &InstalledPlugin) -> VecDeque<PluginStep> {
     use PluginStep::*;
     let all = match p.state {
-        PluginState::Installing => [Prepare, Packages, Install, Services],
-        PluginState::Updating => [Prepare, Packages, Update, Switch],
-        _ => [StopServices, Uninstall, RemovePackages, Remove],
+        PluginState::Installing => vec![Prepare, Repository, Packages, Install, Services],
+        PluginState::Updating => vec![Prepare, Repository, Packages, Update, Switch],
+        _ => vec![StopServices, Uninstall, RemovePackages, Remove],
     };
+    let source = subject(p).is_some_and(|r| r.source_version.is_some());
     let packages = p.uninstall.is_none_or(|options| options.remove_packages);
     let left = all.into_iter().skip_while(|step| Some(*step) != p.step);
-    left.filter(|step| *step != RemovePackages || packages).collect()
+    left.filter(|step| (*step != RemovePackages || packages) && (*step != Repository || source))
+        .collect()
 }
 
-fn units(m: &Manifest, manager: Option<Installer>) -> Vec<String> {
-    let Some(manager) = manager.map(manager_name) else { return vec![] };
-    m.services.iter().filter_map(|s| s.unit.as_ref()?.get(manager)).map(Into::into).collect()
+fn versions(m: &Manifest) -> Vec<Option<String>> {
+    let mut versions: Vec<&String> = m.sources.iter().flat_map(|s| s.releases.values().flatten()).collect();
+    versions.sort_by_key(|v| std::cmp::Reverse(v.split('.').map(|part| part.parse().unwrap_or(0)).collect::<Vec<u64>>()));
+    versions.dedup();
+    [None].into_iter().chain(versions.into_iter().cloned().map(Some)).collect()
 }
 
-fn packages(m: &Manifest, manager: Option<Installer>) -> Vec<String> {
-    manager.and_then(|manager| m.packages.get(manager_name(manager))).cloned().unwrap_or_default()
+fn units(m: &Manifest, manager: Option<Installer>, version: Option<&str>) -> Vec<String> {
+    manager.map(|manager| m.units(manager_name(manager), version)).unwrap_or_default()
+}
+
+fn packages(m: &Manifest, manager: Option<Installer>, version: Option<&str>) -> Vec<String> {
+    manager.map(|manager| m.install_packages(manager_name(manager), version)).unwrap_or_default()
 }
 
 fn feeds(m: &Manifest, query: &str) -> bool {
@@ -324,7 +340,7 @@ fn locked(manager: Installer) -> &'static str {
     }
 }
 
-fn output(step: PluginStep, m: &Manifest, manager: Option<Installer>, scripts: bool, names: Vec<String>) -> String {
+fn output(step: PluginStep, m: &Manifest, manager: Option<Installer>, version: Option<&str>, scripts: bool, names: Vec<String>) -> String {
     let lines = |names: Vec<String>, line: &dyn Fn(&str) -> String| names.iter().map(|name| line(name)).collect::<String>();
     let own = |text: String| if scripts { text } else { String::new() };
     let id = &m.id;
@@ -346,11 +362,11 @@ fn output(step: PluginStep, m: &Manifest, manager: Option<Installer>, scripts: b
         PluginStep::Install => own(format!("Checking the configuration of {id}\nConfiguration of {id} is ready\n")),
         PluginStep::Update => own(format!("Checking the configuration of {id}\n")),
         PluginStep::Uninstall => own(format!("Restoring the configuration of {id}\n")),
-        PluginStep::Services => lines(units(m, manager), &|unit| format!("Enabled and started {unit}.\n")),
-        PluginStep::StopServices => lines(units(m, manager), &|unit| format!("Stopped and disabled {unit}.\n")),
+        PluginStep::Services => lines(units(m, manager, version), &|unit| format!("Enabled and started {unit}.\n")),
+        PluginStep::StopServices => lines(units(m, manager, version), &|unit| format!("Stopped and disabled {unit}.\n")),
         PluginStep::RemovePackages => lines(names, &|name| format!("Removing {name} ...\n")),
         PluginStep::Action => "Working\n".into(),
-        PluginStep::Prepare | PluginStep::Switch | PluginStep::Remove => String::new(),
+        PluginStep::Prepare | PluginStep::Repository | PluginStep::Switch | PluginStep::Remove => String::new(),
     }
 }
 
@@ -484,6 +500,27 @@ impl Plugins {
         self.last = 0;
     }
 
+    fn version(&self, id: &str) -> Option<String> {
+        subject(self.list.iter().find(|p| p.id == id)?)?.source_version.clone()
+    }
+
+    fn options(&self, m: &Manifest, manager: Option<Installer>) -> Vec<PluginOption> {
+        let refusal = |version: Option<&str>| {
+            if let Some(reason) = self.unsupported(m, manager) {
+                return Some(PluginRefusal::Unsupported { reason });
+            }
+            if version.is_some() && manager.is_none_or(|manager| m.repository(manager_name(manager)).is_none()) {
+                return Some(PluginRefusal::Release);
+            }
+            self.refuse.as_ref()?(version)
+        };
+        let option = |source_version: Option<String>| PluginOption {
+            refusal: refusal(source_version.as_deref()),
+            source_version,
+        };
+        versions(m).into_iter().map(option).collect()
+    }
+
     fn unsupported(&self, m: &Manifest, manager: Option<Installer>) -> Option<PluginUnsupported> {
         if newer(&m.agent, AGENT_VERSION) {
             return Some(PluginUnsupported::AgentVersion { needs: m.agent.clone() });
@@ -506,11 +543,18 @@ impl Fixture {
         let started = |run| data(PluginStarted { run });
         match request {
             R::PluginList => data(&self.plugins.list),
+            R::PluginCheck { manifest, .. } => {
+                let m = Manifest::from_json(manifest.as_bytes()).map_err(|message| fault(PluginFault::Package { message }))?;
+                data(PluginOptions {
+                    options: self.plugins.options(&m, self.security.installer),
+                })
+            }
             R::PluginInstall {
                 sha256: expected,
                 source,
                 scripts_ok,
                 expected_sha256,
+                source_version,
                 ..
             } => {
                 self.plugins.free()?;
@@ -527,7 +571,8 @@ impl Fixture {
                         state: previous.map(|p| p.state),
                     }));
                 }
-                self.install_plugin(&b, scripts_ok).and_then(started)
+                let source_version = release.map_or(source_version, |r| r.source_version.clone());
+                self.install_plugin(&b, scripts_ok, source_version).and_then(started)
             }
             R::PluginRetry { id } => self.retry_plugin(&id).and_then(started),
             R::PluginUninstall {
@@ -559,7 +604,7 @@ impl Fixture {
         }
     }
 
-    fn install_plugin(&mut self, b: &Bundle, scripts_ok: bool) -> Result<u64, ManageError> {
+    fn install_plugin(&mut self, b: &Bundle, scripts_ok: bool, source_version: Option<String>) -> Result<u64, ManageError> {
         self.plugins.free()?;
         let m = &b.package.manifest;
         self.plugins.hold(&m.id)?;
@@ -592,7 +637,10 @@ impl Fixture {
         let p = InstalledPlugin {
             id: m.id.clone(),
             current,
-            target: Some(release(b, b.origin, scripts_ok)),
+            target: Some(PluginRelease {
+                source_version,
+                ..release(b, b.origin, scripts_ok)
+            }),
             state: if update { PluginState::Updating } else { PluginState::Installing },
             step: Some(PluginStep::Prepare),
             failure: None,
@@ -650,7 +698,7 @@ impl Fixture {
         let (run, step) = current.and_then(|run| run.at.map(|step| (run, step))).ok_or(ManageError::NotFound)?;
         let closed = matches!(
             step,
-            PluginStep::Packages | PluginStep::RemovePackages | PluginStep::Switch | PluginStep::Remove
+            PluginStep::Repository | PluginStep::Packages | PluginStep::RemovePackages | PluginStep::Switch | PluginStep::Remove
         );
         if closed || run.cancelled {
             return Err(ManageError::Busy);
@@ -713,8 +761,9 @@ impl Fixture {
         let release = entry.as_deref().and_then(subject);
         let scripts = release.is_some_and(|r| r.files.contains_key("server.js"));
         let own = run.script.output.iter().find(|(at, _)| *at == step).map(|(_, text)| text.clone());
+        let version = release.and_then(|r| r.source_version.as_deref());
         let text = own
-            .or_else(|| manifest(release).map(|m| output(step, &m, manager, scripts, names)))
+            .or_else(|| manifest(release).map(|m| output(step, &m, manager, version, scripts, names)))
             .unwrap_or_default();
         if let Some(p) = entry.filter(|_| run.lifecycle()) {
             p.step = Some(step);
@@ -737,7 +786,10 @@ impl Fixture {
         let p = &self.plugins.list[i];
         match step {
             PluginStep::Packages => {
-                let all = manifest(subject(p)).map(|m| packages(&m, self.security.installer)).unwrap_or_default();
+                let version = self.plugins.version(id);
+                let all = manifest(subject(p))
+                    .map(|m| packages(&m, self.security.installer, version.as_deref()))
+                    .unwrap_or_default();
                 let missing: Vec<_> = all.iter().filter(|name| !self.has_package(name)).cloned().collect();
                 if self.plugins.judged.insert(id.into()) {
                     self.plugins.list[i].adopted = !all.is_empty() && missing.is_empty();
@@ -789,6 +841,8 @@ impl Fixture {
     fn finish_step(&mut self, id: &str, step: PluginStep) {
         let manager = self.security.installer;
         let names = self.step_packages(id, step);
+        let version = self.plugins.version(id);
+        let version = version.as_deref();
         let Some(p) = self.plugins.list.iter_mut().find(|p| p.id == id) else { return };
         let m = manifest(subject(p));
         match (step, m) {
@@ -805,14 +859,14 @@ impl Fixture {
                 }
             }
             (PluginStep::StopServices, Some(m)) => {
-                let units = units(&m, manager);
+                let units = units(&m, manager, version);
                 for s in self.services.iter_mut().filter(|s| s.scope == Scope::System && units.contains(&s.unit)) {
                     (s.active, s.sub, s.unit_file_state) = ("inactive".into(), "dead".into(), "disabled".into());
                 }
             }
             (PluginStep::RemovePackages, Some(m)) => {
                 self.plugins.packages.retain(|name| !names.contains(name));
-                let all = packages(&m, manager).iter().all(|name| names.contains(name));
+                let all = packages(&m, manager, version).iter().all(|name| names.contains(name));
                 let mut gone = self.plugin_units(&m);
                 gone.retain(|unit| all || names.iter().any(|name| *unit == format!("{name}.service")));
                 self.services.retain(|s| s.scope != Scope::System || !gone.contains(&s.unit));
@@ -825,8 +879,12 @@ impl Fixture {
         }
     }
 
+    fn own_units(&self, m: &Manifest) -> Vec<String> {
+        units(m, self.security.installer, self.plugins.version(&m.id).as_deref())
+    }
+
     fn plugin_units(&mut self, m: &Manifest) -> Vec<String> {
-        let mut all = units(m, self.security.installer);
+        let mut all = self.own_units(m);
         for q in m.services.iter().filter_map(|s| m.query(s.from.as_deref()?)) {
             let rows = self.rows(m, q).map(|answer| answer.rows).unwrap_or_default();
             let id = &q.columns[0].id;
@@ -836,7 +894,7 @@ impl Fixture {
     }
 
     fn serve(&mut self, m: &Manifest) {
-        let (all, own) = (self.plugin_units(m), units(m, self.security.installer).len());
+        let (all, own) = (self.plugin_units(m), self.own_units(m).len());
         for (i, unit) in all.iter().enumerate() {
             let sub = if i < own && all.len() > own { "exited" } else { "running" };
             self.services.retain(|s| s.scope != Scope::System || s.unit != *unit);
@@ -860,7 +918,7 @@ impl Fixture {
     }
 
     fn awake(&self, m: &Manifest) -> Result<(), ManageError> {
-        let units = units(m, self.security.installer);
+        let units = self.own_units(m);
         let stopped = self
             .services
             .iter()
@@ -958,8 +1016,9 @@ impl Fixture {
 
     fn put_official(&mut self, b: &Bundle, current: PluginRelease) {
         let m = &b.package.manifest;
+        let added = packages(m, self.security.installer, current.source_version.as_deref());
         let mut p = installed(&m.id, current);
-        p.added = packages(m, self.security.installer);
+        p.added = added;
         self.plugins.packages.extend(p.added.iter().cloned());
         self.plugins.put(p);
         self.serve(m);
@@ -970,7 +1029,7 @@ impl Fixture {
         if self.plugins.find(&m.id) == Err(ManageError::NotFound) {
             self.put_official(b, release(b, PluginSource::Official, true));
         }
-        let unit = units(m, self.security.installer).into_iter().next().unwrap_or_default();
+        let unit = self.own_units(m).into_iter().next().unwrap_or_default();
         let message =
             format!("Job for {unit} failed because a timeout was exceeded.\nSee \"systemctl status {unit}\" and \"journalctl -xeu {unit}\" for details.");
         if let Ok(p) = self.plugins.find(&m.id) {
@@ -1057,7 +1116,7 @@ impl Fixture {
             }
             Some(S::Running | S::Done) => {
                 self.plugins.held_step = (scene == Some(S::Running)).then_some(PluginStep::Packages);
-                if self.install_plugin(b, true).is_err() {
+                if self.install_plugin(b, true, None).is_err() {
                     return false;
                 }
                 while self.plugins.run.as_ref().is_some_and(|run| run.next.is_some()) {
@@ -1070,7 +1129,7 @@ impl Fixture {
                 if let Ok(p) = self.plugins.find(id) {
                     p.target = Some(current());
                     p.state = PluginState::Updating;
-                    let text = output(PluginStep::Update, &b.package.manifest, Some(manager), true, vec![]);
+                    let text = output(PluginStep::Update, &b.package.manifest, Some(manager), None, true, vec![]);
                     let failure = PluginFailure {
                         step: PluginStep::Update,
                         cause: PluginCause::Interrupted,
@@ -1093,6 +1152,11 @@ impl Fixture {
         true
     }
 }
+
+mod page;
+pub use page::MockPluginsScene;
+#[cfg(feature = "mock")]
+pub(crate) use page::next_redis;
 
 impl State {
     pub(super) fn seed_plugins(&mut self) {
@@ -1313,7 +1377,7 @@ impl MockBackend {
         let started = match task {
             PluginTask::Install | PluginTask::Update => {
                 let b = official().iter().find(|b| b.package.manifest.id == id).expect("an embedded plugin");
-                fixture.install_plugin(b, true)
+                fixture.install_plugin(b, true, None)
             }
             PluginTask::Uninstall => {
                 let options = UninstallOptions {
@@ -1334,6 +1398,11 @@ impl MockBackend {
     /// What the query answers from now on.
     pub fn plugin_rows(&self, host: Uuid, id: &str, query: &str, reply: Result<PluginRows, ManageError>) {
         self.lock().plugins(host).plugins.rows.insert((id.into(), query.into()), reply);
+    }
+
+    /// Which versions of the official source, or packages of the system (`None`), the host cannot take, and why.
+    pub fn set_plugin_options(&self, host: Uuid, refuse: impl Fn(Option<&str>) -> Option<PluginRefusal> + Send + 'static) {
+        self.lock().plugins(host).plugins.refuse = Some(Box::new(refuse));
     }
 
     /// Answers the next install, retry, uninstall or action with `error` and does nothing.

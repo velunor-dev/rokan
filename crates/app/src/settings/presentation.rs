@@ -1,6 +1,7 @@
 //! Search row IDs also serve as scroll anchors. Keep platform-only settings with their owning section.
 //! `account` and `updates` say whether the account can act and whether this build updates itself; the
 //! rows of either are hidden without it.
+//! The groups of plugins follow the user's and cannot be edited. The name of a group identifies it, the title is shown.
 use super::*;
 use crate::{i18n::t, text::TextQuery};
 
@@ -65,6 +66,7 @@ pub struct QuickGroup {
     pub name: String,
     pub title: String,
     pub items: Vec<QuickCommand>,
+    pub plugin: bool,
 }
 
 impl QuickCommand {
@@ -85,7 +87,14 @@ impl SettingsModel {
                     name: item.group.clone(),
                     title: if item.group.is_empty() { t("ui-group-none") } else { item.group.clone() },
                     items: vec![item],
+                    plugin: false,
                 }),
+            }
+        }
+        for mut group in self.core.snapshot(|| self.store().plugin_groups(), Vec::clear) {
+            group.items.retain(|item| item.matches(&query));
+            if !group.items.is_empty() {
+                groups.push(group);
             }
         }
         groups

@@ -70,6 +70,7 @@ impl Inner {
         }
         if let Some(app) = self.core.app.get().and_then(std::sync::Weak::upgrade) {
             app.manage().forget_plugins(&deleted);
+            app.plugins().forget(&deleted);
             app.costs().unlist(&deleted).await;
         }
         self.recents.deleted(&deleted);

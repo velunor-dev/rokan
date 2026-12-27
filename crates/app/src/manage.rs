@@ -69,6 +69,7 @@ use crate::app::{Core, ModelId};
 use crate::hosts::Hosts;
 use crate::i18n::Text;
 use crate::monitor::{AgentRefusal, Monitor};
+use crate::plugins::library::Library;
 use rokan_core::collect::manage::{self as wire, ManageReply, ManageRequest};
 use rokan_core::ssh::{Line, ManageFault};
 use rokan_plugin_core::manifest::Manifest;
@@ -131,6 +132,7 @@ struct State {
     site_pick: Pick<SiteTarget, Option<bool>>,
     saved_site: Option<SavedSite>,
     goal: Option<(Uuid, Goal)>,
+    library: Option<Arc<Library>>,
     #[cfg(test)]
     observed: Vec<FollowUpdate>,
 }
@@ -181,6 +183,7 @@ impl State {
         *self = Self {
             page: std::mem::take(&mut self.page),
             goal: self.goal.take(),
+            library: self.library.take(),
             epoch: self.epoch + 1,
             work_version: self.work_version,
             orders: std::mem::take(&mut self.orders),
@@ -223,14 +226,17 @@ fn default_logs(files: &[LogFile]) -> Vec<String> {
 }
 
 impl ManageModel {
-    pub(crate) fn new(core: Arc<Core>, hosts: Arc<Hosts>, monitor: Arc<Monitor>) -> Self {
+    pub(crate) fn new(core: Arc<Core>, hosts: Arc<Hosts>, monitor: Arc<Monitor>, library: Arc<Library>) -> Self {
         Self {
             bound: None,
             inner: Arc::new(Inner {
                 core,
                 hosts,
                 monitor,
-                state: Mutex::default(),
+                state: Mutex::new(State {
+                    library: Some(library),
+                    ..State::default()
+                }),
                 issues: Mutex::default(),
                 unsaved_dns: Mutex::default(),
                 recorded_renewals: Mutex::default(),
@@ -493,6 +499,7 @@ impl ManageModel {
         state.goal.take_if(|(goal, _)| *goal != host);
         state.host = Some(host);
         state.status = ManageStatus::Checking;
+        state.need_plugin();
         let epoch = state.epoch;
         let task = inner.clone();
         state.watch = Some(

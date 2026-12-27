@@ -1462,8 +1462,8 @@ async fn windows_has_latency_and_route_but_no_bench_and_no_tunnels() {
     let monitor = net.app.monitor();
     assert_eq!(monitor.management(net.db).unwrap().1, Some(crate::manage::ManageStatus::Available));
     assert!(crate::route::ready(&monitor, net.db).is_ok());
-    assert!(crate::tunnels::ready(&monitor, net.web).is_ok());
-    assert_eq!(crate::tunnels::ready(&monitor, net.db).err(), Some(crate::route::Reason::Unsupported));
+    assert!(crate::talk::ready(&monitor, net.web).is_ok());
+    assert_eq!(crate::talk::ready(&monitor, net.db).err(), Some(crate::route::Reason::Unsupported));
     assert_eq!(net.app.bench().availability(net.db.to_string()), crate::bench::BenchAvailability::Unsupported);
     assert_eq!((net.requests(net.db).len(), net.panel(net.db).missing.is_none()), (1, true));
     assert_eq!(net.panel(net.old).missing.unwrap().action, Some(RouteAction::UpdateAgent));

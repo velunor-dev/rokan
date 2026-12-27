@@ -511,14 +511,8 @@ fn columns(row: Option<(&SiteItem, &Row)>, wide: bool, current: bool, theme: &Th
             })
             .child(cell(m.h32 * 4.).child(t("ui-cert-file")));
     };
-    let status = match site_dot(r) {
-        ManageDot::Ok => ui::Status::Ok,
-        ManageDot::Offline => ui::Status::Offline,
-        ManageDot::Warn => ui::Status::Warn,
-        ManageDot::Alert => ui::Status::Alert,
-    };
     name = name
-        .child(ui::status_dot("status", status, theme))
+        .child(ui::status_dot("status", site_dot(r).into(), theme))
         .child(ui::clipped("domain", data.domain.clone(), theme).text_ellipsis_middle().min_w_0())
         .when(r.domains.len() > 1, |e| e.child(format!("+{}", r.domains.len() - 1)));
     if r.condition != SiteCondition::Enabled {

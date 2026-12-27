@@ -20,14 +20,16 @@ impl ManageToolbar {
         let header = if s.section() == ManageSection::Sites {
             header.child(site_tabs(store, theme, cx))
         } else {
-            let title = if mac && s.section() == ManageSection::Logs {
-                t("ui-manage-log-files")
-            } else {
-                sidebar::title(s.section())
+            let title = match s.section() {
+                ManageSection::Logs if mac => t("ui-manage-log-files"),
+                ManageSection::Plugins => s.plugin().map_or_else(String::new, |p| p.name.clone()),
+                section => sidebar::title(section),
             };
             header.child(
                 div()
                     .id("manage-heading")
+                    .min_w_0()
+                    .truncate()
                     .role(gpui_kit::Role::Heading)
                     .font_weight(ui::SEMIBOLD)
                     .text_size(px(m.title))

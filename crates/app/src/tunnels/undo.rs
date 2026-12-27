@@ -35,9 +35,10 @@
 //! not waited for again. What stays on a server is named.
 
 use super::flow::{blocked, port_text, rule_port};
-use super::state::{Halt, Patience, Talk, busy, unsure};
+use super::state::{Halt, Talk};
 use crate::i18n::{self, Arg, Text};
 use crate::manage::{Cause, FirewallOutcome, FirewallView, Refused};
+use crate::talk::{self, Patience, busy, unsure};
 use rokan_core::collect::manage::{
     Direction, FirewallChange, FirewallEntry, FirewallKind, Forward, GuardedChange, ManageError, ManageRequest, PortRange, Rule, RuleAction, RuleProtocol,
 };
@@ -338,9 +339,9 @@ impl Talk {
         let mut patience = Patience::new();
         let mut fate = Fate::Gone;
         loop {
-            let line = self.line(host).await?;
+            let line = self.hosts.line(host).await?;
             let state = self.tunnels(host, &servers.keys[side]).await?;
-            let view = self.firewall(host).await?;
+            let view = self.hosts.firewall(host).await?;
             let present = pass.within(&view);
             if view.pending.is_none() && !present {
                 let asleep = view.kind == Some(FirewallKind::Firewalld) && !view.enabled;
@@ -353,16 +354,18 @@ impl Talk {
             let (addition, deletion) = (pass.addition(), pass.deletion());
             let answer = match (view.pending, present) {
                 (Some(pending), _) if pending.change == addition => {
-                    let answer = self.guarded(host, line, async |guarded| guarded.revert(pending.id).await).await;
+                    let answer = self.hosts.guarded(host, line, async |guarded| guarded.revert(pending.id).await).await;
                     if matches!(answer, Ok(FirewallOutcome::Reverted { other_changes: true })) {
                         fate = Fate::Others;
                     }
                     answer.map(|_| FirewallOutcome::Applied)
                 }
-                (Some(pending), _) if pending.change == deletion => self.guarded(host, line, async |guarded| guarded.prove(pending, None).await).await,
+                (Some(pending), _) if pending.change == deletion => self.hosts.guarded(host, line, async |guarded| guarded.prove(pending, None).await).await,
                 (None, true) => {
-                    let link = self.link(host).await?;
-                    self.guarded(host, line, async |guarded| guarded.apply(deletion, link, false, None).await).await
+                    let link = self.hosts.link(host).await?;
+                    self.hosts
+                        .guarded(host, line, async |guarded| guarded.apply(deletion, link, false, None).await)
+                        .await
                 }
                 _ => Err(blocked()),
             };
@@ -416,8 +419,11 @@ impl Talk {
                 (_, _, Keep::Before { before: Some(before), .. }) if same(before, &now) => return Ok(Fate::Gone),
                 _ => return Ok(Fate::Kept),
             };
-            let line = self.line(host).await?;
-            let answer = self.guarded(host, line, async |guarded| guarded.write::<TunnelState>(request).await).await;
+            let line = self.hosts.line(host).await?;
+            let answer = self
+                .hosts
+                .guarded(host, line, async |guarded| guarded.write::<TunnelState>(request).await)
+                .await;
             state = match answer {
                 Ok(new) => new,
                 Err(refused) => {
@@ -435,12 +441,12 @@ impl Talk {
     async fn once_more(&self, host: Uuid, line: Line, refused: Refused, patience: &mut Patience) -> Result<(), Halt> {
         let lost = unsure(&refused);
         if lost {
-            self.cut(host, line, &refused).await;
+            self.hosts.cut(host, line, &refused).await;
         }
         let changed = matches!(refused.cause, Cause::Agent(ManageError::Conflict | ManageError::NotFound));
         if busy(&refused) && patience.busy(&refused).await || (lost || changed) && patience.turn() {
             return Ok(());
         }
-        Err(Halt::Refused(host, refused))
+        Err(talk::Halt::Refused(host, refused).into())
     }
 }

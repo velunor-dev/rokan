@@ -7,8 +7,6 @@
 //! A change that still waits for confirmation is known here, whichever page is open.
 //! Its question or sheet needs the page it belongs to. Elsewhere it ends as a notice. The question of a
 //! forward takes the place of one that still waits on that page.
-//! For a chosen plugin port, only an applied change returns Some. Its value says whether the firewall read
-//! that follows succeeded and still owned its ticket, so the next port can use it.
 use super::*;
 use crate::i18n::{Arg, t, tf};
 use crate::sessions::ConfirmText;
@@ -565,13 +563,6 @@ impl FirewallView {
     }
 }
 
-struct Chosen<'a> {
-    id: &'a str,
-    index: u32,
-    sha: &'a str,
-    done: tokio::sync::oneshot::Sender<Option<bool>>,
-}
-
 #[derive(Default)]
 pub(super) struct Protection {
     pub control: GuardState,
@@ -849,17 +840,7 @@ impl ManageModel {
         asked
     }
 
-    pub(super) async fn apply_plugin_port(&self, id: &str, index: u32, sha: &str) -> Option<bool> {
-        let change = self.inspect(|s| s.plugin_rule(id, index)).flatten()?;
-        let (done, result) = tokio::sync::oneshot::channel();
-        self.guarded(GuardedChange::Firewall { change }, None, Some(Chosen { id, index, sha, done }))
-            .wait()
-            .await;
-        result.await.ok().flatten()
-    }
-
-    fn guarded(&self, change: GuardedChange, answer: Option<(FirewallQuestion, bool)>, plugin: Option<Chosen<'_>>) -> Arc<ManageWork> {
-        let (port, done) = plugin.map(|p| ((p.id, p.index, p.sha), p.done)).unzip();
+    fn guarded(&self, change: GuardedChange, answer: Option<(FirewallQuestion, bool)>) -> Arc<ManageWork> {
         let mut accepted = change.clone();
         if let (
             Some((_, allow)),
@@ -881,16 +862,11 @@ impl ManageModel {
             action,
             describe_change(change.clone()),
             |s| {
-                let port = match port {
-                    Some((id, index, sha)) => {
-                        s.checked_plugin_port(id, index, sha, &change)?;
-                        Some((id.to_owned(), index))
-                    }
-                    None if s.page.section == ManageSection::Plugins && answer.is_some() => {
-                        s.check_plugin_question();
-                        s.page.guard.plugin_port.clone()
-                    }
-                    _ => None,
+                let port = if s.page.section == ManageSection::Plugins && answer.is_some() {
+                    s.check_plugin_question();
+                    s.page.guard.plugin_port.clone()
+                } else {
+                    None
                 };
                 let p = &mut s.page;
                 let g = &p.guard;
@@ -933,22 +909,15 @@ impl ManageModel {
             |m| {
                 let edit = accepted.clone();
                 let ssh = ssh.take();
-                async move {
-                    let applied = m.run_guarded(edit, force, ssh).await;
-                    if let Some(done) = done {
-                        let _ = done.send(applied);
-                    }
-                }
+                async move { m.run_guarded(edit, force, ssh).await }
             },
         )
     }
 
-    async fn run_guarded(&self, change: GuardedChange, force: bool, ssh: Option<SshSettings>) -> Option<bool> {
-        let applied;
+    async fn run_guarded(&self, change: GuardedChange, force: bool, ssh: Option<SshSettings>) {
         match &change {
             GuardedChange::Firewall { change: edit } => {
                 let result = self.firewall_apply(edit.clone(), force).await;
-                applied = matches!(result, Ok(FirewallOutcome::Applied));
                 let locked = matches!(result, Err(ManageFailure::Lockout { .. }));
                 let host = self.bound.unwrap().0.host;
                 let name = self.inner.hosts.name(host);
@@ -992,18 +961,16 @@ impl ManageModel {
                     s.check_plugin_question();
                 });
                 if locked {
-                    return None;
+                    return;
                 }
             }
             GuardedChange::Ssh { change: edit } => {
-                applied = false;
                 let result = self.ssh_apply(edit.clone(), ssh).await;
                 self.finish(|s| s.ssh_result(result, edit));
                 self.load_security().await;
             }
         }
-        let fresh = self.load_firewall().await;
-        applied.then_some(fresh)
+        self.load_firewall().await;
     }
 
     fn edit_allow(&self, edit: impl FnOnce(&mut Vec<String>) + Send + 'static) -> Arc<ManageWork> {
@@ -1269,14 +1236,14 @@ impl ManageModel {
             });
             return ManageWork::empty();
         }
-        self.guarded(GuardedChange::Firewall { change: q.change.clone() }, Some((q, allow_ssh)), None)
+        self.guarded(GuardedChange::Firewall { change: q.change.clone() }, Some((q, allow_ssh)))
     }
     pub fn submit_rule(&self, draft: RuleDraft) -> Arc<ManageWork> {
         let previous = draft.action;
         let Some(change) = check_rule(draft, previous).change else {
             return ManageWork::empty();
         };
-        self.guarded(GuardedChange::Firewall { change }, None, None)
+        self.guarded(GuardedChange::Firewall { change }, None)
     }
     pub fn retry_revert(&self) -> Arc<ManageWork> {
         let Some((id, change)) = self.visible(|s| {
@@ -1424,7 +1391,7 @@ impl ManageModel {
         })
     }
     pub fn apply_ssh(&self, change: SshChange) -> Arc<ManageWork> {
-        self.guarded(GuardedChange::Ssh { change }, None, None)
+        self.guarded(GuardedChange::Ssh { change }, None)
     }
 }
 
@@ -1456,7 +1423,7 @@ impl ManageModel {
     }
 }
 
-pub(super) fn allow_ports(ports: Vec<u16>, protocol: RuleProtocol) -> FirewallChange {
+pub(crate) fn allow_ports(ports: Vec<u16>, protocol: RuleProtocol) -> FirewallChange {
     let rule = Rule {
         direction: Direction::In,
         action: RuleAction::Allow,

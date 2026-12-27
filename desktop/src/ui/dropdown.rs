@@ -1,36 +1,47 @@
 //! A choice with a `brief` title shows that while the list is closed.
+//! Choices that follow each other with the same `group` stand below its name, a line apart from what is above them.
 //! `tag_trigger` is the trigger of a menu that picks several: what is picked stands in it as tags that wrap, each with a
 //! button to take it out. A press on a tag never opens the menu, and Enter and Space stay with its button.
 use super::*;
 use std::rc::Rc;
 
-pub fn dropdown(
+pub(crate) fn dropdown(
     label: impl Into<SharedString>,
     choices: Vec<Choice>,
     selected: usize,
     t: &Theme,
     change: impl Fn(&usize, &mut Window, &mut App) + 'static,
-) -> impl IntoElement {
+) -> ActionMenu {
     let label = label.into();
     let disabled = choices.iter().all(|c| !c.enabled);
     let trigger = dropdown_trigger(label.clone(), choices.get(selected), disabled, t);
     let change = Rc::new(change);
-    let items = choices
-        .into_iter()
-        .enumerate()
-        .map(|(i, c)| {
-            let change = change.clone();
-            let pick = move |w: &mut Window, cx: &mut App| change(&i, w, cx);
-            let mut item = match c.icon {
-                Some(g) => MenuItem::choice_with_icon(c.title, g, i == selected, pick),
-                None => MenuItem::choice(c.title, i == selected, pick),
+    let (mut items, mut separators, mut group, mut row) = (vec![], vec![], None, 0);
+    for (i, c) in choices.into_iter().enumerate() {
+        if c.group != group {
+            if i > 0 {
+                separators.push(items.len())
             }
-            .disabled(!c.enabled);
-            item.shortcut = c.detail.map(|d| d.to_string());
-            item
-        })
-        .collect();
-    let mut list = menu(items).selected(selected).action((ElementId::from(label), "choices"), trigger, t);
+            items.extend(c.group.clone().map(MenuItem::header));
+            group = c.group
+        }
+        if i == selected {
+            row = items.len()
+        }
+        let change = change.clone();
+        let pick = move |w: &mut Window, cx: &mut App| change(&i, w, cx);
+        let mut item = match c.icon {
+            Some(g) => MenuItem::choice_with_icon(c.title, g, i == selected, pick),
+            None => MenuItem::choice(c.title, i == selected, pick),
+        }
+        .disabled(!c.enabled);
+        item.shortcut = c.detail.map(|d| d.to_string());
+        items.push(item)
+    }
+    let mut list = menu(items)
+        .separators(separators)
+        .selected(row)
+        .action((ElementId::from(label), "choices"), trigger, t);
     list.fit = true;
     list
 }
@@ -149,6 +160,35 @@ mod tests {
         click(cx, ("menu-item", 1usize));
         cx.update(|w, _| assert!(w.try_find(("menu-item", 1usize)).is_none()));
         s.read_with(cx, |s, _| assert_eq!(s.events, [1]));
+    }
+
+    #[gpui_kit::test]
+    fn grouped_choices_stand_below_their_name(cx: &mut TestAppContext) {
+        let (s, cx) = fixture(cx, 100, |s, cx| {
+            let choices = [("Dark", None), ("Mocha", Some("Catppuccin")), ("Latte", Some("Catppuccin")), ("Own", None)]
+                .map(|(title, group)| Choice::new(title).group(group.map(str::to_owned)));
+            let change = cx.listener(|s, i: &usize, _, _| s.events.push(*i));
+            div().child(dropdown("Theme", choices.into(), 2, &s.theme, change))
+        });
+        click(cx, "Theme");
+        frame(cx, std::time::Duration::from_secs(1));
+        cx.update(|w, _| {
+            for (i, label, checked) in [
+                (0usize, "Dark", Some(false)),
+                (1, "Catppuccin", None),
+                (2, "Mocha", Some(false)),
+                (3, "Latte", Some(true)),
+                (4, "Own", Some(false)),
+            ] {
+                let row = w.find(("menu-item", i));
+                assert_eq!((row.label(), row.checked()), (Some(label), checked));
+            }
+            assert_eq!(w.find(("menu-item", 3usize)).selected(), Some(true));
+        });
+        key(cx, "up");
+        key(cx, "up");
+        key(cx, "enter");
+        s.read_with(cx, |s, _| assert_eq!(s.events, [0], "the name is passed over"));
     }
 
     #[gpui_kit::test]

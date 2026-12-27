@@ -54,6 +54,7 @@ async fn install(mock: &MockBackend, host: Uuid, b: &Bundle, scripts_ok: bool) -
             .find(|p| p.id == b.package.manifest.id)
             .and_then(|p| p.current.or(p.target))
             .map(|r| r.sha256),
+        source_version: None,
     };
     let reply = ask::<PluginStarted>(mock, host, request).await;
     mock.remove_upload(host, Line(1), upload).await;
@@ -280,6 +281,7 @@ async fn packages_are_refused_as_by_the_agent() {
         source: PluginSource::File,
         scripts_ok: true,
         expected_sha256: None,
+        source_version: None,
     };
     let reply = ask::<Value>(&mock, DNF, send(&upload.path, sha256(b"nothing"))).await;
     assert!(

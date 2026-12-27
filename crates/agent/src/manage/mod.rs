@@ -13,6 +13,7 @@ mod logs;
 pub(crate) mod nginx;
 pub(crate) mod packages;
 pub(crate) mod plugin;
+mod repository;
 pub(crate) mod security;
 mod services;
 pub(crate) mod sites;
@@ -127,6 +128,7 @@ pub(crate) fn dispatch(request: ManageRequest, op: &mut Operation<'_>) -> Reply 
         | PackageView
         | SelinuxAllow
         | PluginList
+        | PluginCheck { .. }
         | PluginInstall { .. }
         | PluginRetry { .. }
         | PluginUninstall { .. }
@@ -233,13 +235,15 @@ pub(crate) fn dispatch(request: ManageRequest, op: &mut Operation<'_>) -> Reply 
             truncated: false,
         }
         .encode(),
+        PluginCheck { manifest, keys } => plugin::source::check(op.manager, &manifest, &keys),
         PluginInstall {
             path,
             sha256,
             source,
             scripts_ok,
             expected_sha256,
-        } => plugin::task::install(op, &path, &sha256, source, scripts_ok, expected_sha256.as_deref()),
+            source_version,
+        } => plugin::task::install(op, &path, &sha256, source, scripts_ok, expected_sha256.as_deref(), source_version.as_deref()),
         PluginRetry { id } => plugin::task::retry(op, &id),
         PluginUninstall {
             id,

@@ -28,6 +28,7 @@ rustls.workspace = true
 webpki-roots.workspace = true
 rokan-core = { path = "../core" }
 rokan-plugin-core = { path = "../../vendor/plugins/core" }
+rokan-update = { path = "../update" }
 rokan-tools = { path = "../tools" }
 rokan-tools-proto = { path = "../tools-proto" }
 rokan-term = { path = "../term", default-features = false }

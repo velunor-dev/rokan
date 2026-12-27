@@ -100,6 +100,8 @@ pub(crate) fn hide(w: &mut Window, cx: &mut gpui_kit::App) {
     root.read(cx).store.read(cx).core().prompts().cancel_all();
     let manage = root.read(cx).store.read(cx).features.manage.clone();
     crate::manage::sheets::hide(manage, cx);
+    let plugins = root.read(cx).store.read(cx).features.plugins.clone();
+    crate::plugins::hide(&plugins, cx);
     crate::sheet::dismiss(w, cx);
     ui::clear_toast(cx);
     root.update(cx, |s, cx| {
@@ -133,6 +135,7 @@ pub struct Shell {
     forwards: Entity<DockArea>,
     ai: Entity<DockArea>,
     costs: Entity<DockArea>,
+    plugins: Entity<DockArea>,
     pub(crate) underlays: Vec<AnyView>,
     pub(crate) leaving: Vec<gpui_kit::EntityId>,
     pub(crate) sheet: Option<AnyView>,
@@ -235,8 +238,10 @@ impl Shell {
         let forwards = area(AppPage::Forwards, "forwards", crate::forwards::page(store.clone(), cx), cx);
         let ai = area(AppPage::Ai, "ai", crate::ai::page(store.clone(), cx), cx);
         let costs = area(AppPage::Costs, "costs", crate::costs::page(store.clone(), cx), cx);
+        let plugins = area(AppPage::Plugins, "plugins", crate::plugins::page(store.clone(), cx), cx);
 
         crate::manage::sheets::observe(&store, window, cx);
+        crate::plugins::observe(&store, window, cx);
         hosts.update(cx, |view, _| view.dock = Some(overview.downgrade()));
         cx.subscribe(&store, |shell, _, _: &crate::terminal::page::ShowHistory, cx| {
             shell.terminal_area.update(cx, |area, cx| area.activate("command-history", cx))
@@ -329,6 +334,7 @@ impl Shell {
             forwards,
             ai,
             costs,
+            plugins,
             underlays: vec![],
             leaving: vec![],
             sheet: None,
@@ -566,6 +572,7 @@ impl Shell {
             AppPage::Forwards => Some(&self.forwards),
             AppPage::Ai => Some(&self.ai),
             AppPage::Costs => Some(&self.costs),
+            AppPage::Plugins => Some(&self.plugins),
             _ => None,
         }
     }
@@ -1172,13 +1179,14 @@ pub(crate) mod tests {
         shutdown(&store, cx);
     }
 
-    const NEW_PAGES: [AppPage; 6] = [
+    const NEW_PAGES: [AppPage; 7] = [
         AppPage::Transfers,
         AppPage::Containers,
         AppPage::Manage,
         AppPage::Forwards,
         AppPage::Ai,
         AppPage::Costs,
+        AppPage::Plugins,
     ];
     #[gpui_kit::test]
     fn pages_route_and_refocus(cx: &mut TestAppContext) {
@@ -1262,6 +1270,7 @@ pub(crate) mod tests {
             AppPage::Forwards,
             AppPage::Ai,
             AppPage::Costs,
+            AppPage::Plugins,
             AppPage::Settings,
         ] {
             shell.update_in(cx, |s, w, cx| s.show(Some(page), w, cx));
@@ -1303,10 +1312,10 @@ pub(crate) mod tests {
         crate::shot::finish_frames(cx);
         let more = cx.debug_bounds("nav-more-selected").unwrap();
         cx.update(|w, _| {
-            let icons = ["nav-more", "nav-transfers", "nav-ai", "notifications", "nav-settings"].map(|id| w.find(id).bounds());
+            let icons = ["nav-more", "nav-transfers", "nav-ai", "nav-plugins", "notifications", "nav-settings"].map(|id| w.find(id).bounds());
             assert!(icons.windows(2).all(|pair| pair[0].right() <= pair[1].left()), "{icons:?}");
             let captions = if cfg!(windows) { crate::titlebar::CAPTIONS_WIDTH } else { 0. };
-            assert!(icons[4].right() <= w.viewport_size().width - px(captions), "{icons:?}");
+            assert!(icons[5].right() <= w.viewport_size().width - px(captions), "{icons:?}");
         });
         shell.update_in(cx, |s, w, cx| s.show(Some(AppPage::Ai), w, cx));
         crate::shot::finish_frames(cx);

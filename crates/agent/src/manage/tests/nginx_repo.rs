@@ -71,6 +71,22 @@ fn fingerprint_of_known_key() {
     }
 }
 
+#[test]
+fn key_ids_name_subkeys_too() {
+    let mut bytes = pgp::dearmor(KEY.split_inclusive("-----END PGP PUBLIC KEY BLOCK-----").next().unwrap()).unwrap();
+    assert_eq!(bytes[0], 0x99, "an old packet with a length of two bytes");
+    let mut sub = bytes[..3 + usize::from(u16::from_be_bytes([bytes[1], bytes[2]]))].to_vec();
+    sub[0] = 0xb9;
+    sub[6] ^= 1;
+    let primary = pgp::fingerprints(&armor(&bytes)).unwrap();
+    bytes.extend(&sub);
+    assert_eq!(pgp::fingerprints(&armor(&bytes)).unwrap(), primary);
+    let ids = pgp::key_ids(&armor(&bytes)).unwrap();
+    sub[0] = 0x99;
+    let subkey = pgp::fingerprints(&armor(&sub)).unwrap();
+    assert_eq!(ids, [primary, subkey].map(|key| hex::encode(&key[0][12..])));
+}
+
 fn armor(bytes: &[u8]) -> String {
     format!(
         "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\n{}\n-----END PGP PUBLIC KEY BLOCK-----\n",

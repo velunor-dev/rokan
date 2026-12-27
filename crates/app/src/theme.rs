@@ -1,4 +1,5 @@
-//! UI and terminal themes. Format 1 identifies themes by file stem, with `name` as the title.
+//! UI and terminal themes. Format 1 identifies themes by file stem, with `name` as the title. One of a plugin is
+//! `<plugin id>/<file stem>`, which no file of the user can be called.
 //! Require JSON objects because serde can also accept positional arrays. Missing values
 //! inherit defaults, but explicit nulls are invalid. Terminal ANSI palettes need 16 colors.
 //! Keep opacity separate from RGB to preserve translucent builtin colors. User overrides
@@ -13,6 +14,8 @@
 //! scale, and a layer or edge with zero opacity is not drawn. Both front ends read them, so their surfaces match.
 
 use crate::layout::DOCK_SIZE;
+use crate::plugins::official::Bundle;
+use crate::plugins::text::line;
 use crate::settings::FONT_SIZE;
 use rokan_term::palette::Palette;
 use rokan_term::vte::ansi::Rgb;
@@ -496,17 +499,38 @@ impl Theme {
         theme
     }
 
+    pub(crate) fn of_plugin(b: &Bundle, base: &Colors) -> Vec<Theme> {
+        let theme = |path: &String| {
+            let file = b.package.files.iter().find(|f| f.path == *path)?;
+            let mut theme = Theme::parse(&format!("{}/{}", b.package.manifest.id, path.strip_suffix(".json")?), &file.data, base);
+            theme.title = line(&theme.title);
+            Some(theme)
+        };
+        b.package.manifest.themes.iter().filter_map(theme).collect()
+    }
+
+    pub(crate) fn preview(b: &Bundle) -> Vec<Theme> {
+        if b.package.manifest.themes.is_empty() {
+            return vec![];
+        }
+        Theme::of_plugin(b, &Theme::builtin().colors)
+    }
+
     pub(crate) fn color_list(&self) -> Vec<ThemeColor> {
         COLORS
             .iter()
             .zip(self.colors)
-            .map(|(name, (Rgb { r, g, b }, alpha))| ThemeColor {
+            .map(|(name, (color, alpha))| ThemeColor {
                 name: (*name).to_owned(),
-                hex: format!("#{r:02X}{g:02X}{b:02X}"),
+                hex: hex(color),
                 alpha,
             })
             .collect()
     }
+}
+
+pub(crate) fn hex(Rgb { r, g, b }: Rgb) -> String {
+    format!("#{r:02X}{g:02X}{b:02X}")
 }
 
 pub(crate) fn metrics(density: Density, ui_scale: u32) -> Metrics {
@@ -657,6 +681,7 @@ mod tests {
             name: name.into(),
             title: title.into(),
             valid,
+            group: None,
         };
         assert_eq!(
             settings.state().themes,

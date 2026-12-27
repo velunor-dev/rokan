@@ -1,11 +1,16 @@
 //! What both clients show of plugins, as pure functions of an official or chosen package, what the host's agent
-//! reports and the language: no state, clock or network. The state is `manage`'s.
+//! reports and the language: no state, clock or network. The state is `manage`'s for the page of one plugin on a host,
+//! `model`'s for the plugins page and installing, and `library`'s for the packages on this computer.
 
+mod catalog;
 pub mod confirm;
 pub(crate) mod errors;
 pub mod form;
+pub(crate) mod library;
 pub mod list;
+pub mod model;
 pub mod official;
+#[cfg(any(test, feature = "mock"))]
 pub use official::official;
 pub mod page;
 pub(crate) mod ports;
@@ -54,16 +59,22 @@ pub(crate) mod testing {
     use serde_json::{Value, json};
     use std::sync::Arc;
 
+    pub const KEY: &[u8] = b"-----BEGIN PGP PUBLIC KEY BLOCK-----\n-----END PGP PUBLIC KEY BLOCK-----";
     pub const LANGUAGES: [&str; 5] = ["en", "zh-Hans", "ja", "ko", "ru"];
 
     pub fn manifest(more: Value) -> Value {
         let mut m =
-            json!({"api": 1, "id": "demo", "version": "1.0.0", "name": {"en": "Demo"}, "summary": {"en": "A demo"}, "author": "Someone", "agent": "0.1.0"});
+            json!({"api": 1, "id": "demo", "version": "1.0.0", "name": {"en": "Demo"}, "summary": {"en": "A demo"}, "author": "Someone", "agent": "0.1.1"});
         m.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
         m
     }
 
-    pub fn bundle(manifest: Value, files: &[(&str, &[u8])], origin: PluginSource) -> Arc<Bundle> {
+    /// With a log if it is for a host, because a package needs some content.
+    pub fn bundle(mut manifest: Value, files: &[(&str, &[u8])], origin: PluginSource) -> Arc<Bundle> {
+        let m = manifest.as_object_mut().unwrap();
+        if !["themes", "commands"].iter().any(|part| m.contains_key(*part)) {
+            m.entry("logs").or_insert_with(|| json!([{"file": "/var/log/demo.log"}]));
+        }
         let files: Vec<Entry> = files
             .iter()
             .map(|(path, data)| Entry {

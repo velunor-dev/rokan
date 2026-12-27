@@ -99,6 +99,7 @@ fn run_with(
         &f.server.manager,
         installer,
         &names(list),
+        None,
         stored,
         &mut |s| {
             saves.push((s.clone(), args(f)));

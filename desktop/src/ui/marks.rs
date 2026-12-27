@@ -3,6 +3,7 @@
 //! its item's key as id (host id, key id, path), never its position.
 use super::*;
 use gpui_kit::Div;
+use rokan_app::manage::ManageDot;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Status {
@@ -10,6 +11,16 @@ pub enum Status {
     Warn,
     Alert,
     Offline,
+}
+impl From<ManageDot> for Status {
+    fn from(dot: ManageDot) -> Self {
+        match dot {
+            ManageDot::Ok => Self::Ok,
+            ManageDot::Warn => Self::Warn,
+            ManageDot::Alert => Self::Alert,
+            ManageDot::Offline => Self::Offline,
+        }
+    }
 }
 impl Status {
     pub fn text(self) -> crate::theme::ThemeColorName {
@@ -31,6 +42,9 @@ pub fn status_dot(id: impl Into<ElementId>, status: Status, t: &Theme) -> impl I
         dot.test_support()
     };
     dot.role(gpui_kit::Role::Image).aria_label(t.status_names[status as usize].clone())
+}
+pub fn leads_on(t: &Theme) -> gpui_kit::Svg {
+    icon(Glyph::CaretRight, px(t.metrics.icon_small), t.color(Icon)).flex_none()
 }
 pub fn count_badge(count: impl Into<SharedString>, t: &Theme) -> Div {
     let m = &t.metrics;

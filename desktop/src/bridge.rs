@@ -62,6 +62,7 @@ pub struct Features {
     pub cloud: Entity<crate::cloud::store::CloudStore>,
     pub ai: Entity<crate::ai::store::AiStore>,
     pub costs: Entity<crate::costs::store::CostsStore>,
+    pub plugins: Entity<crate::plugins::store::PluginsStore>,
 }
 pub struct Store {
     pub(crate) features: Features,
@@ -81,6 +82,7 @@ pub struct Store {
     pub(crate) session_lock_unavailable: bool,
     settings: SettingsSnapshot,
     theme: Theme,
+    look: rokan_app::theme::ThemeSnapshot,
     hosts: HostsSnapshot,
     sessions: SessionsSnapshot,
     activity: ActivityLogSnapshot,
@@ -196,10 +198,10 @@ impl Store {
             ModelId::Settings => {
                 let settings = self.core.settings();
                 let changed = replace(&mut self.quick_groups, settings.quick_groups(String::new())) | replace(&mut self.shortcuts, settings.shortcuts());
-                if !replace(&mut self.settings, settings.state()) {
+                if !(replace(&mut self.settings, settings.state()) | replace(&mut self.look, settings.theme())) {
                     return changed;
                 }
-                self.theme = Theme::new(&self.core.settings().theme());
+                self.theme = Theme::new(&self.look);
                 true
             }
             ModelId::Hosts => replace(&mut self.hosts, self.core.hosts().state()),
@@ -227,6 +229,7 @@ impl Store {
             | ModelId::Latency
             | ModelId::Tunnels
             | ModelId::Costs
+            | ModelId::Plugins
             | ModelId::WindowsSetup
             | ModelId::Desktops => false,
         }
@@ -345,6 +348,7 @@ pub fn attach(source: Source, system: SystemInfo, cx: &mut gpui_kit::App) -> Ent
         ModelId::Latency,
         ModelId::Tunnels,
         ModelId::Costs,
+        ModelId::Plugins,
         ModelId::WindowsSetup,
         ModelId::Desktops,
     ]
@@ -370,6 +374,7 @@ pub fn attach(source: Source, system: SystemInfo, cx: &mut gpui_kit::App) -> Ent
             cloud: crate::cloud::store::new(core.clone(), pulses[&ModelId::Cloud].clone(), real, cx),
             ai: crate::ai::store::new(core.clone(), pulses[&ModelId::Ai].clone(), cx),
             costs: crate::costs::store::new(core.clone(), pulses[&ModelId::Costs].clone(), cx),
+            plugins: crate::plugins::store::new(core.clone(), pulses[&ModelId::Plugins].clone(), &cx.entity(), cx),
         },
         pulses,
         visible: true,
@@ -390,6 +395,7 @@ pub fn attach(source: Source, system: SystemInfo, cx: &mut gpui_kit::App) -> Ent
         session_lock_unavailable: false,
         settings: core.settings().state(),
         theme: Theme::new(&core.settings().theme()),
+        look: core.settings().theme(),
         hosts: core.hosts().state(),
         sessions,
         activity: core.activity().state(),

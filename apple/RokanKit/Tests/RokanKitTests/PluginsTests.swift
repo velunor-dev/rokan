@@ -5,7 +5,6 @@ import RokanCore
 @testable import RokanViews
 import SwiftUI
 import Testing
-import UniformTypeIdentifiers
 
 private final class PluginRecorder: ManageModel, @unchecked Sendable {
     let largeVersion = OSAllocatedUnfairLock<UInt64?>(initialState: nil)
@@ -67,14 +66,8 @@ private final class PluginRecorder: ManageModel, @unchecked Sendable {
         return result
     }
 
-    let ports = OSAllocatedUnfairLock<[UInt32]?>(initialState: nil)
     let ticks = OSAllocatedUnfairLock<[Bool]?>(initialState: nil)
     let offsets = OSAllocatedUnfairLock(initialState: [UInt64]())
-
-    override func answerPluginInstall(ticket: UInt64, accept: Bool, ports: [UInt32]) -> ManageWork {
-        if accept { self.ports.withLock { $0 = ports } }
-        return super.answerPluginInstall(ticket: ticket, accept: accept, ports: ports)
-    }
 
     override func answerPluginUninstall(ticket: UInt64, accept: Bool, stopServices: Bool, removePackages: Bool, removeData: Bool) -> ManageWork {
         if accept { ticks.withLock { $0 = [stopServices, removePackages, removeData] } }
@@ -99,13 +92,12 @@ private final class PluginRecorder: ManageModel, @unchecked Sendable {
         init(_ scene: PluginScene, width: CGFloat = 1240, index: Int = 0) async throws {
             (fixture, stores) = try await Fixture.stores(.management)
             recorder = PluginRecorder(unsafeFromHandle: fixture.app.manage().uniffiCloneHandle())
-            store = ManageStore(recorder, bridge: fixture.bridge)
+            store = ManageStore(recorder, installer: fixture.app.plugins(), bridge: fixture.bridge)
             let id = Fixture.Showcase.hosts[index]
             stores.sessions.connect(connection: id)
             store.watch(id)
             try await fixture.waitUntil(seconds: 8) { store.snapshot.status == .available }
             try #require(fixture.app.mockPlugins(connection: id, scene: scene))
-            store.section = .plugins
             await store.refresh()
             host.window.setContentSize(NSSize(width: width, height: 540))
             show(ManagePage())
@@ -114,21 +106,22 @@ private final class PluginRecorder: ManageModel, @unchecked Sendable {
         func configured(_ view: some View) -> some View {
             let window = WindowState()
             window.size = CGSize(width: 960, height: 600)
-            return view.environment(store).environment(fixture.model).environment(fixture.model.settings).environment(window)
+            return view.environment(store).environment(stores.hosts).environment(stores.sessions)
+                .environment(fixture.model).environment(fixture.model.settings).environment(window)
         }
 
         func show(_ view: some View) { host.present(NSHostingView(rootView: configured(view))) }
 
-        func install(_ command: PluginCommand = .install, id: String = "postgresql") async throws -> PluginConfirm {
-            let row = try #require(pane.rows.first { $0.button?.command == command && (command == .update || $0.id == id) })
-            await store.wait(store.runPlugin(row.id, command))
-            guard case .install(let confirm) = store.plugins.dialog else { throw Fixture.NoConnection() }
-            show(PluginSheet(ticket: confirm.ticket))
-            return confirm
+        func files() async throws -> PluginFiles {
+            await store.wait(store.selectPlugin("postgresql"))
+            if let work = store.runPlugin("postgresql", .files) { await store.wait(work) }
+            guard case .files(let files) = store.plugins.dialog else { throw Fixture.NoConnection() }
+            return files
         }
 
         func remove(_ command: PluginCommand = .uninstall) async throws -> PluginRemoval {
-            await store.wait(store.runPlugin("postgresql", command))
+            await store.wait(store.selectPlugin("postgresql"))
+            if let work = store.runPlugin("postgresql", command) { await store.wait(work) }
             guard case .uninstall(let confirm) = store.plugins.dialog else { throw Fixture.NoConnection() }
             show(PluginSheet(ticket: confirm.ticket))
             return confirm
@@ -163,62 +156,26 @@ private final class PluginRecorder: ManageModel, @unchecked Sendable {
         func close() { host.close(); fixture.model.shutdown() }
     }
 
-    @Test(arguments: [PluginScene.none, .stopped, .running, .runningScript, .installFailed, .updateFailed, .uninstallFailed, .damaged])
-    func listShowsEveryStatus(_ scene: PluginScene) async throws {
+    @Test(arguments: [PluginScene.none, .many, .stopped, .running, .runningScript, .updateFailed, .uninstallFailed, .damaged])
+    func sidebarListsThePluginsOfTheHost(_ scene: PluginScene) async throws {
         let s = try await Scene(scene)
         defer { s.close() }
-        for row in s.pane.rows {
-            let item = try #require(s.host.element("plugin-row-\(row.id)"))
-            #expect(AX.name(item) == [row.name, row.statusText, row.note].compactMap { $0 }.joined(separator: ", "))
-            #expect(row.listDot == (row.busy ? nil : DotState(row.dot)))
+        s.show(ManageSidebar())
+        let plugins = s.store.snapshot.pluginsNav
+        #expect(plugins.isEmpty == (scene == .none))
+        #expect((s.host.element("manage-plugins-install") != nil) == plugins.isEmpty)
+        #expect(s.host.element("manage-plugins-add").map(AX.name) == L("plugin-task-label-install") + "…")
+        for plugin in plugins {
+            let item = try #require(s.host.element("manage-plugin-\(plugin.id)"))
+            let name = AX.name(item)
+            #expect(plugin.busy ? name.hasPrefix(plugin.name + ", ") : name == [plugin.name, plugin.mark].compactMap(\.self).joined(separator: ", "))
         }
-    }
-
-    @Test func aClickedRowHasTheFocusAndNoSystemRing() async throws {
-        let s = try await Scene(.none)
-        defer { s.close() }
-        let window = TerminalViewTests.KeyWindow(contentRect: NSRect(x: -20000, y: -20000, width: 1240, height: 540), styleMask: .borderless, backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.key = true
-        defer { window.close() }
-        window.contentView = NSHostingView(rootView: s.configured(ManagePage().focusRings()))
-        window.orderFrontRegardless()
-        try await s.fixture.waitUntil(laying: window.contentView) { AX.find("plugin-row-postgresql", in: window) != nil }
-        let row = window.convertFromScreen(try #require(AX.frame("plugin-row-postgresql", in: window)))
-        // SwiftUI keeps this private view for a focusable view whose ring the system may draw.
-        func ringed() -> Bool {
-            window.contentView?.layoutSubtreeIfNeeded()
-            return window.contentView?.testDescendants.contains {
-                String(describing: type(of: $0)).contains("FocusRing") && $0.convert($0.bounds, to: nil).insetBy(dx: -1, dy: -1).contains(row)
-            } == true
+        if let last = plugins.last {
+            try s.host.press("manage-plugin-\(last.id)")
+            try await s.fixture.waitUntil { s.pane.selected == last.id && s.store.snapshot.pluginsNav.last?.selected == true }
         }
-        func click() async throws {
-            let point = NSPoint(x: row.midX, y: row.midY)
-            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                let event = try #require(NSEvent.mouseEvent(
-                    with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                    context: nil, eventNumber: 0, clickCount: 1, pressure: 1
-                ))
-                FocusVisible.shared.note(event)
-                window.sendEvent(event)
-            }
-            try await s.fixture.waitUntil {
-                (window.firstResponder as? NSView).map { $0.convert($0.bounds, to: nil).insetBy(dx: -1, dy: -1).contains(NSPoint(x: point.x, y: point.y)) } == true
-            }
-        }
-        try await click()
-        try await Task.sleep(for: .milliseconds(200))
-        #expect(!ringed())
-        let tab = try #require(NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
-            characters: "\t", charactersIgnoringModifiers: "\t", isARepeat: false, keyCode: 48
-        ))
-        try await s.fixture.waitUntil {
-            FocusVisible.shared.note(tab)
-            return ringed()
-        }
-        try await click()
-        try await s.fixture.waitUntil { !ringed() }
+        try s.host.press(plugins.isEmpty ? "manage-plugins-install" : "manage-plugins-add")
+        #expect(s.fixture.model.page == .plugins)
     }
 
     @Test func uploadAndLostOutputCannotCopyPreviousText() async throws {
@@ -241,75 +198,43 @@ private final class PluginRecorder: ManageModel, @unchecked Sendable {
         pane.view = .task
         plugins.pane = pane
         #expect(s.host.element("plugin-copy-output").map(AX.enabled) == false)
-        try s.host.press("plugin-tab-list")
-        try await s.fixture.waitUntil { s.host.element("plugin-row-postgresql") != nil }
-        #expect(plugins.pane.selected == nil && plugins.output.bytes.isEmpty)
+        s.store.section = .services
+        try await s.fixture.waitUntil { plugins.pane.selected == nil && plugins.output.bytes.isEmpty }
         #expect(s.host.element("plugin-copy-output") == nil)
-        try s.host.press("plugin-tab-postgresql")
+        await s.page()
         try await s.fixture.waitUntil { s.host.element("plugin-copy-output").map(AX.enabled) == true }
         #expect(plugins.pane.selected == "postgresql" && !plugins.output.bytes.isEmpty)
     }
 
-    @Test func arrowsStartAtTheFocusedCommand() {
-        let ids = ["first", "middle", "last"]
-        for focus in [PluginList.Focus.row("middle"), .button("middle")] {
-            #expect(ids.neighbour(of: focus.id, moving: .up, vertical: true) == "first")
-            #expect(ids.neighbour(of: focus.id, moving: .down, vertical: true) == "last")
-        }
-    }
-
-    @Test func announcementsFollowOneRunAndItsTab() async throws {
+    @Test func announcementsFollowOneRun() async throws {
         let s = try await Scene(.running)
         defer { s.close() }
         await s.page()
-        var pane = s.pane
-        let old = PluginActivity(host: "a", pane: pane)
-        let task = try #require(pane.task)
+        var task = try #require(s.pane.task)
+        let old = PluginActivity(host: "a", task: task)
         let run = try #require(task.run)
-        pane.task?.tone = .failed
+        task.tone = .failed
         func announcement(_ host: String = "a") -> String? {
-            PluginActivity(host: host, pane: pane).announcement(after: old)
+            PluginActivity(host: host, task: task).announcement(after: old)
         }
         #expect(announcement() == task.title)
         #expect(announcement("b") == nil)
-        pane.task?.run = run + 1
+        task.run = run + 1
         #expect(announcement() == nil)
-        pane.task?.run = run
-        pane.task?.id = "other"
+        task.run = run
+        task.id = "other"
         #expect(announcement() == nil)
-        pane.task = nil
-        pane.selected = nil
-        pane.view = .list
-        pane.notice = "Removed"
-        #expect(announcement() == nil)
-        let index = try #require(pane.rows.firstIndex { $0.id == task.id })
-        pane.rows[index].tab = false
-        #expect(!PluginActivity(host: "a", pane: pane).tabs.contains(task.id))
-        #expect(announcement() == pane.notice)
-        #expect(announcement("b") == nil)
-    }
-
-    @Test func onlyInstalledRowsOfferOpen() async throws {
-        let s = try await Scene(.stopped)
-        defer { s.close() }
-        let plain = try #require(s.pane.rows.first { !$0.tab })
-        let tab = try #require(s.pane.rows.first { $0.tab })
-        for row in [plain, tab] {
-            let element = try #require(s.host.element("plugin-row-\(row.id)"))
-            let pressed = AX.get(element, "accessibilityPerformPress") as? Bool ?? false
-            #expect(pressed == row.tab)
-        }
-        #expect(s.pane.selected == tab.id)
+        #expect(PluginActivity(host: "a", task: nil).announcement(after: old) == nil)
     }
 
     @Test func scaledReaderFitsTheWindow() async throws {
-        let s = try await Scene(.none, width: 1280)
+        let s = try await Scene(.stopped, width: 1280)
         defer { s.close() }
         try await s.fixture.model.settings.setUiScale(150)
-        let files = try await s.install().files
+        let files = try await s.files()
         let window = WindowState()
         window.size = CGSize(width: 1280, height: 800)
-        s.show(PluginReader(files: files, initial: files.files.first?.index, back: {}).environment(window))
+        s.show(PluginReader(files: files, initial: files.files.first?.index, shown: { true }, load: { _ in "" }, back: {}).environment(window))
         let frame = s.host.window
         let content = try #require(frame.contentView)
         try await s.fixture.waitUntil { s.host.element("plugin-reader-back") != nil }
@@ -322,12 +247,12 @@ private final class PluginRecorder: ManageModel, @unchecked Sendable {
     @Test(arguments: [CGFloat(960), 1440])
     @available(macOS 15, *)
     func readerDoesNotShortenFileNames(_ width: CGFloat) async throws {
-        let s = try await Scene(.none, width: width)
+        let s = try await Scene(.stopped, width: width)
         defer { s.close() }
-        let files = try await s.install().files
+        let files = try await s.files()
         #expect(files.files.contains { $0.path == "plugin.json" })
         let truncated = Box<Int?>(nil)
-        s.show(PluginReader(files: files, initial: files.files.first?.index, back: {})
+        s.show(PluginReader(files: files, initial: files.files.first?.index, shown: { true }, load: { _ in "" }, back: {})
             .onPreferenceChange(Text.LayoutKey.self) { layouts in
                 let count = layouts.filter { $0.layout.isTruncated }.count
                 MainActor.assumeIsolated { truncated.value = count }
@@ -336,19 +261,17 @@ private final class PluginRecorder: ManageModel, @unchecked Sendable {
         #expect(truncated.value == 0)
     }
 
-    @Test(arguments: ["list", "postgresql", "redis", "stopped"])
+    @Test(arguments: ["postgresql", "redis", "stopped"])
     func pluginActionsFitWithAlwaysVisibleScrollBars(_ page: String) async throws {
         let s = try await Scene(page == "stopped" ? .stopped : .refused, index: page == "redis" || page == "stopped" ? 4 : 0)
         defer { s.close() }
-        if page != "list" {
-            await s.page(page == "stopped" ? "redis" : page)
-            try await s.fixture.waitUntil { s.host.element("plugin-block-" + L("plugin-view-services")) != nil }
-        }
+        await s.page(page == "stopped" ? "redis" : page)
+        try await s.fixture.waitUntil { s.host.element("plugin-block-" + L("plugin-view-services")) != nil }
         let window = s.host.window
         window.setContentSize(CGSize(width: 908, height: 532))
         let view = try #require(window.contentView)
         view.layoutSubtreeIfNeeded()
-        let scroll = try #require(view.testDescendants.compactMap { $0 as? NSScrollView }.max { $0.frame.width < $1.frame.width })
+        let scroll = try #require(view.testDescendants.compactMap { $0 as? NSScrollView }.first { $0.subviews.contains { $0 is EdgeFade } })
         scroll.scrollerStyle = .legacy
         NotificationCenter.default.post(name: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil)
         await withCheckedContinuation { continuation in RunLoop.main.perform { continuation.resume() } }
@@ -356,7 +279,7 @@ private final class PluginRecorder: ManageModel, @unchecked Sendable {
         #expect(scroll.scrollerStyle == .overlay)
         let inset = s.fixture.model.settings.theme.spacing(2)
         let right = scroll.contentView.convert(scroll.contentView.bounds, to: nil).maxX - inset
-        let prefixes = page == "list" ? ["plugin-button-"] : ["plugin-service-", "plugin-action-", "plugin-open-port-", "plugin-firewall-", "plugin-log-"]
+        let prefixes = ["plugin-service-", "plugin-action-", "plugin-open-port-", "plugin-firewall-", "plugin-log-"]
         let actions = AX.all(in: window).filter { item in
             guard let id = AX.identifier(item) else { return false }
             return prefixes.contains { id.hasPrefix($0) }
@@ -365,7 +288,6 @@ private final class PluginRecorder: ManageModel, @unchecked Sendable {
         for action in actions {
             #expect(window.convertFromScreen(AX.frame(action)).maxX <= right + 1, "\(AX.identifier(action) ?? "")")
         }
-        #expect(scroll.subviews.contains { $0 is EdgeFade } == (page != "list"))
     }
 
     @Test func truncatedPluginNamesRemainReadable() async throws {
@@ -373,27 +295,19 @@ private final class PluginRecorder: ManageModel, @unchecked Sendable {
         defer { s.close() }
         s.show(ManagePage().dropdownHost())
         let long = String(repeating: "postgresql-", count: 6)
-        let tab = try #require(s.pane.rows.last { $0.tab })
-        await s.store.wait(s.store.selectPlugin(tab.id))
+        await s.page()
         var pane = s.pane
         for i in pane.rows.indices {
             pane.rows[i].headline = long + long
-            pane.rows[i].name = long + pane.rows[i].id
+            pane.rows[i].name = long
         }
         s.store.plugins.pane = pane
-        func help(_ item: NSObject?) -> String {
-            item.flatMap { AX.get($0, "accessibilityHelp", legacy: "AXHelp") as? String } ?? ""
-        }
         func titleHelp(_ title: String) -> String {
-            help(AX.all(in: s.host.window).first { AX.value($0) == title || AX.name($0) == title })
+            AX.all(in: s.host.window).first { AX.value($0) == title || AX.name($0) == title }
+                .flatMap { AX.get($0, "accessibilityHelp", legacy: "AXHelp") as? String } ?? ""
         }
-        try await s.fixture.waitUntil { s.host.element("plugin-tab-\(tab.id)") != nil }
-        #expect(help(s.host.element("plugin-tab-\(tab.id)")).contains(long + tab.id))
-        #expect(titleHelp(long + long) == long + long)
-        try s.host.press("panel-tab-more")
-        let hidden = try #require(pane.rows.first { $0.tab })
-        try await s.fixture.waitUntil { s.host.element("plugin-tab-\(hidden.id)") != nil }
-        #expect(help(s.host.element("plugin-tab-\(hidden.id)")).contains(long + hidden.id))
+        s.host.window.setContentSize(NSSize(width: 480, height: 540))
+        try await s.fixture.waitUntil { titleHelp(long + long) == long + long }
         s.show(SheetHeader(title: long, closeIdentifier: "close", close: {}) { EmptyView() }.frame(width: 320))
         try await s.fixture.waitUntil { s.host.texts.contains(long) }
         try await s.fixture.waitUntil { titleHelp(long) == long }
@@ -416,27 +330,6 @@ private final class PluginRecorder: ManageModel, @unchecked Sendable {
             headline = try #require(items.first { AX.value($0) == label })
         }
         #expect(abs(AX.frame(headline).maxX - AX.frame(action).maxX) <= 1)
-    }
-
-    @Test func onlyReaderSidebarFadesInsidePluginDialogs() async throws {
-        let s = try await Scene(.none)
-        defer { s.close() }
-        let confirm = try await s.install()
-        let window = s.host.window
-        func checkScrollers(fades: Int) async throws {
-            let content = try #require(window.contentView)
-            content.layoutSubtreeIfNeeded()
-            let scrolls = content.testDescendants.compactMap { $0 as? NSScrollView }
-            try #require(!scrolls.isEmpty)
-            for scroll in scrolls { scroll.scrollerStyle = .legacy }
-            NotificationCenter.default.post(name: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil)
-            await withCheckedContinuation { continuation in RunLoop.main.perform { continuation.resume() } }
-            #expect(scrolls.allSatisfy { $0.scrollerStyle == .overlay })
-            #expect(content.testDescendants.filter { $0 is EdgeFade }.count == fades)
-        }
-        try await checkScrollers(fades: 0)
-        s.show(PluginReader(files: confirm.files, initial: nil, back: {}))
-        try await checkScrollers(fades: 1)
     }
 
     @Test func serviceCommandsKeepTheirFullLabels() async {
@@ -606,64 +499,20 @@ private final class PluginRecorder: ManageModel, @unchecked Sendable {
         }
     }
 
-    @Test func tabsFollowTheList() async throws {
-        let s = try await Scene(.many, width: 780)
-        defer { s.close() }
-        #expect(s.store.sections.last == .plugins)
-        let rows = s.pane.rows.filter(\.tab)
-        let tabs = try rows.prefix(2).map { row in try #require(s.host.element("plugin-tab-\(row.id)")) }
-        #expect(AX.frame(tabs[0]).minX < AX.frame(tabs[1]).minX)
-        #expect(AX.value(tabs[0]) == rows[0].statusText)
-        #expect(s.host.element("panel-tab-more") != nil)
-        let last = try #require(rows.last)
-        await s.store.wait(s.store.model.selectPlugin(id: last.id))
-        try await s.fixture.waitUntil { s.host.element("plugin-tab-\(last.id)") != nil }
-    }
-
-    @Test func otherPluginTaskDisablesInstall() async throws {
-        let s = try await Scene(.running)
-        defer { s.close() }
-        let row = try #require(s.pane.rows.first { $0.button?.command == .install })
-        let button = try #require(s.host.element("plugin-button-\(row.id)"))
-        #expect(!AX.enabled(button))
-        #expect(AX.get(button, "accessibilityHelp") as? String == row.button?.blocked)
-    }
-
-    @Test func sidebarCountTurnsToAlert() async throws {
+    @Test func aFailureMarksThePluginInTheSidebar() async throws {
         let s = try await Scene(.stopped)
         defer { s.close() }
-        #expect(!s.store.alertCount(for: .plugins))
+        await s.page()
+        #expect(s.store.snapshot.pluginsNav.map(\.alert) == [false])
         #expect(s.fixture.app.mockPlugins(connection: s.store.snapshot.connection, scene: .damaged))
         await s.store.refresh()
-        #expect(s.store.alertCount(for: .plugins))
-        #expect(s.store.count(for: .plugins) == "1")
-    }
-
-    @Test(arguments: [CGFloat(908), 1240])
-    func summaryHidesWhenNarrow(_ width: CGFloat) async throws {
-        let s = try await Scene(.stopped, width: width)
-        defer { s.close() }
-        #expect(s.host.texts.contains(L("plugin-view-name")))
-        #expect(s.host.texts.contains(L("plugin-view-summary")) == (width > 960))
-    }
-
-    @Test func fileChoiceReachesTheModel() async throws {
-        let s = try await Scene(.none)
-        defer { s.close() }
-        let picker = PickerDouble(nil)
-        await s.store.pickPluginFile(picker)
-        #expect(s.store.model.pluginDialog() == nil)
-        picker.answer = "/missing/rokan-plugin.tar.gz"
-        await s.store.pickPluginFile(picker)
-        #expect(picker.asked.count == 2)
-        #expect(picker.asked.allSatisfy { !$0.directory && $0.types == [.gzip] && !$0.showHidden })
-        guard case .refused = s.store.model.pluginDialog() else { Issue.record("Missing file was not refused"); return }
+        #expect(s.store.snapshot.pluginsNav.map(\.alert) == [true])
     }
 
     @Test func damagedOffersRemoval() async throws {
         let s = try await Scene(.damaged)
         defer { s.close() }
-        try s.host.press("plugin-row-postgresql")
+        await s.page()
         try await s.fixture.waitUntil { s.host.element("plugin-button-postgresql") != nil }
         try s.host.press("plugin-button-postgresql")
         try await s.fixture.waitUntil { s.store.model.pluginDialog() != nil }
@@ -673,127 +522,26 @@ private final class PluginRecorder: ManageModel, @unchecked Sendable {
         await #expect(processExitsWith: .success) { @MainActor in
             let s = try await Scene(.stopped)
             defer { s.close() }
-            let initial = s.pane.headline
+            await s.page()
+            @MainActor func headline() -> String { s.pane.rows.first { $0.id == "postgresql" }!.headline }
+            let initial = headline()
             #expect(s.host.texts.contains(initial))
             try await s.fixture.speaking("zh-Hans") {
-                try await s.fixture.waitUntil { s.pane.headline != initial && s.host.texts.contains(s.pane.headline) }
+                try await s.fixture.waitUntil { headline() != initial && s.host.texts.contains(headline()) }
             }
         }
     }
 
-    @Test(arguments: [PluginCommand.install, .update])
-    func confirmIsDisabledUntilReady(_ command: PluginCommand) async throws {
-        let s = try await Scene(command == .update ? .stopped : .none, index: command == .update ? 4 : 0)
+    @Test func returnDoesNotUninstall() async throws {
+        let s = try await Scene(.stopped)
         defer { s.close() }
-        let confirm = try await s.install(command)
-        #expect(!confirm.ready)
-        let button = try #require(s.host.element("plugin-confirm"))
-        #expect(!AX.enabled(button))
-        #expect(AX.name(button) == confirm.spokenAction)
-        try await s.fixture.waitUntil(seconds: 6) { s.host.element("plugin-confirm").map(AX.enabled) == true }
-        #expect(s.store.plugins.dialog?.id == confirm.ticket)
-    }
-
-    @Test(arguments: [false, true])
-    func returnDoesNotInstall(_ uninstall: Bool) async throws {
-        let s = try await Scene(uninstall ? .stopped : .none)
-        defer { s.close() }
-        if uninstall {
-            _ = try await s.remove()
-        } else {
-            _ = try await s.install()
-            try await s.fixture.waitUntil(seconds: 6) { s.host.element("plugin-confirm").map(AX.enabled) == true }
-        }
-        let cancel = try #require(s.host.element(uninstall ? "plugin-uninstall-cancel" : "plugin-cancel"))
+        _ = try await s.remove()
+        let cancel = try #require(s.host.element("plugin-uninstall-cancel"))
         #expect(AX.name(cancel) == L("ui-cancel"))
         try await s.fixture.waitUntil { AX.get(cancel, "isAccessibilityFocused", legacy: "AXFocused") as? Bool == true }
         try s.pressKey()
         #expect(s.store.plugins.dialog == nil)
-        #expect(s.pane.task == nil)
-        #expect(s.recorder.ports.withLock { $0 } == nil)
         #expect(s.recorder.ticks.withLock { $0 } == nil)
-    }
-
-    @Test(arguments: ["redis", "postgresql"])
-    func portsStartUntickedAndAreSent(_ plugin: String) async throws {
-        let s = try await Scene(.none)
-        defer { s.close() }
-        let confirm = try await s.install(id: plugin)
-        let port = try #require(confirm.ports.first)
-        let id = "plugin-port-\(port.index)"
-        let items = AX.all(in: s.host.window)
-        let number = try #require(items.first { AX.value($0) == port.detail })
-        let use = try #require(items.first { AX.value($0) == port.label })
-        #expect(AX.frame(number).minX < AX.frame(use).minX)
-        if plugin == "redis" {
-            #expect(port.offered)
-            #expect(AX.value(try #require(s.host.element(id))) == "0")
-            try s.host.press(id)
-        } else {
-            #expect(!port.offered)
-            #expect(port.detail.contains("10.0.0.0/8"))
-            #expect(s.host.element(id) == nil)
-        }
-        try await s.fixture.waitUntil(seconds: 6) { s.host.element("plugin-confirm").map(AX.enabled) == true }
-        try s.host.press("plugin-confirm")
-        #expect(s.recorder.ports.withLock { $0 } == (plugin == "redis" ? [port.index] : []))
-    }
-
-    @Test func readerReturnsFocusToTheFileInTheInstallSheet() async throws {
-        let s = try await Scene(.none)
-        defer { s.close() }
-        s.fixture.model.page = .manage
-        let frame = s.host.window
-        frame.setFrameOrigin(NSPoint(x: -20000, y: -20000))
-        s.show(ManagePage().modifier(ManagePresentation())
-            .environment(s.stores.hosts).environment(s.stores.sessions))
-        frame.orderFrontRegardless()
-        try s.host.press("plugin-button-postgresql")
-        try await s.fixture.waitUntil { AX.find("plugin-cancel", in: frame.attachedSheet) != nil }
-        let sheet = try #require(frame.attachedSheet)
-        guard case .install(let confirm) = s.store.plugins.dialog else { throw Fixture.NoConnection() }
-        let file = try #require(confirm.files.files.first { $0.path == "server.js" })
-        let id = "plugin-file-\(file.index)"
-        try await s.fixture.waitUntil(seconds: 6) { AX.find("plugin-confirm", in: sheet).map(AX.enabled) == true }
-        let cancel = try #require(AX.find("plugin-cancel", in: sheet))
-        #expect(AX.get(cancel, "isAccessibilityFocused") as? Bool == true)
-        let button = try #require(AX.find(id, in: sheet))
-        AX.press(button)
-        try await s.fixture.waitUntil { AX.find("plugin-reader-back", in: sheet.attachedSheet) != nil }
-        let reader = try #require(sheet.attachedSheet)
-        let bytes = s.fixture.app.manage().pluginFile(ticket: confirm.ticket, index: file.index, offset: 0, limit: 65536).bytes
-        try #require(!bytes.isEmpty)
-        try await s.fixture.waitUntil { AX.texts(in: reader).contains(String(decoding: bytes, as: UTF8.self)) }
-        #expect(s.recorder.offsets.withLock { $0.last } == UInt64(bytes.count))
-        AX.press(try #require(AX.find("plugin-reader-back", in: reader)))
-        try await s.fixture.waitUntil { sheet.attachedSheet == nil }
-        #expect(frame.attachedSheet === sheet && s.store.plugins.dialog?.id == confirm.ticket)
-        try await s.fixture.waitUntil {
-            AX.find(id, in: sheet).map { AX.get($0, "isAccessibilityFocused", legacy: "AXFocused") as? Bool == true } == true
-        }
-        AX.press(try #require(AX.find("plugin-cancel", in: sheet)))
-        try await s.fixture.waitUntil { frame.attachedSheet == nil && s.store.plugins.dialog == nil }
-    }
-
-    @Test func withdrawnTicketClosesDialogAndReader() async throws {
-        let s = try await Scene(.none)
-        defer { s.close() }
-        let opening = try await s.install()
-        s.show(PluginReader(files: opening.files, initial: opening.files.files[0].index, back: {}))
-        try await s.fixture.waitUntil(seconds: 6) {
-            if case .install(let current) = s.store.plugins.dialog { current.ready } else { false }
-        }
-        guard case .install(let old) = s.store.plugins.dialog else { Issue.record("Missing ready ticket"); return }
-        try #require(s.host.element("plugin-reader-back") != nil)
-        s.store.section = .services
-        try await s.fixture.waitUntil { s.store.plugins.dialog == nil && s.host.element("plugin-reader-back") == nil }
-        s.store.section = .plugins
-        await s.store.refresh()
-        let new = try await s.install()
-        #expect(old.ticket != new.ticket)
-        s.store.answerPluginInstall(old, accept: true, ports: [])
-        #expect(s.store.plugins.dialog?.id == new.ticket)
-        #expect(s.recorder.ports.withLock { $0 } == nil)
     }
 
     @Test(arguments: [[false, true, true], [true, false, false], [true, true, false]])
@@ -823,26 +571,13 @@ private final class PluginRecorder: ManageModel, @unchecked Sendable {
         try await s.fixture.waitUntil { s.host.element("plugin-uninstall-confirm").map(AX.name) == removal.confirmData }
     }
 
-    @Test(arguments: [false, true])
-    func refusalHasOneButton(_ conflict: Bool) async throws {
-        let s = try await Scene(conflict ? .refused : .none)
+    @Test func refusalHasOneButton() async throws {
+        let s = try await Scene(.stopped)
         defer { s.close() }
-        if conflict {
-            await s.store.wait(s.store.runPlugin("postgresql", .reinstall))
-            guard case .install(let confirm) = s.store.plugins.dialog else { Issue.record("Missing confirmation"); return }
-            try await s.fixture.waitUntil(seconds: 6) {
-                if case .install(let current) = s.store.plugins.dialog { current.ready } else { false }
-            }
-            await s.store.wait(s.store.model.answerPluginInstall(ticket: confirm.ticket, accept: true, ports: []))
-        } else {
-            await s.store.pickPluginFile(PickerDouble("/missing/rokan-plugin.tar.gz"))
-        }
-        guard case .refused(let ticket, _, _, _, let action, _) = s.store.plugins.dialog else { Issue.record("Missing refusal"); return }
-        s.show(PluginSheet(ticket: ticket))
+        s.store.plugins.dialog = .refused(ticket: 7, title: "Not done", message: "Busy", raw: "log", action: "Close", refresh: false)
+        s.show(PluginSheet(ticket: 7))
         #expect(s.host.element("plugin-refused-cancel") == nil)
-        #expect(s.host.element("plugin-refused-confirm").map(AX.name) == action)
-        try s.host.press("plugin-refused-confirm")
-        #expect(s.store.plugins.dialog == nil)
+        #expect(s.host.element("plugin-refused-confirm").map(AX.name) == "Close")
     }
 
     @Test func cancelShowsItsReason() async throws {
@@ -880,7 +615,6 @@ private final class PluginRecorder: ManageModel, @unchecked Sendable {
                 store.watch(original)
                 try await s.fixture.waitUntil(seconds: 8) { store.snapshot.status == .available }
             }
-            store.section = .plugins
             await store.refresh()
             await store.wait(store.selectPlugin("postgresql"))
             try await s.fixture.waitUntil { s.pane.task?.run == run && store.plugins.output.text.contains(text) }
@@ -910,6 +644,7 @@ private final class PluginRecorder: ManageModel, @unchecked Sendable {
     @Test func outputReplacesAndRestoresThePage() async throws {
         let s = try await Scene(.done)
         defer { s.close() }
+        await s.page()
         try await s.fixture.waitUntil { s.host.element("plugin-toggle-output") != nil }
         let heading = "plugin-block-" + L("plugin-view-services")
         try await s.fixture.waitUntil { s.host.element(heading) != nil }
@@ -926,6 +661,7 @@ private final class PluginRecorder: ManageModel, @unchecked Sendable {
     @Test func taskAndNoticeDismissSeparately() async throws {
         let s = try await Scene(.done)
         defer { s.close() }
+        await s.page()
         let run = try #require(s.pane.task?.run)
         s.recorder.notice.withLock { $0 = "Notice" }
         s.store.plugins.pane = s.pane
@@ -1220,9 +956,6 @@ private final class PluginRecorder: ManageModel, @unchecked Sendable {
             #expect(s.host.texts.contains(note))
             #expect(AX.all(in: s.host.window).filter { AX.value($0) == note || AX.name($0) == note }.count == 1)
         }
-        checkNote()
-        try s.host.press("plugin-tab-list")
-        try await s.fixture.waitUntil { s.host.element("plugin-row-redis") != nil }
         checkNote()
         s.store.plugins.pane.view = .notice(title: "Unavailable", detail: "", raw: nil, button: nil)
         checkNote()

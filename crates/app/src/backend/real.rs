@@ -26,7 +26,7 @@ use super::registry::{self, Registries};
 use super::{
     AgentFault, AgentInfo, BResult, Backend, BackendError, BoxFuture, CheckedBackup, DesktopLink, DockerFuture, DockerLink, DockerOperation as Operation,
     DockerStream, FilesLink, ForwardLink, ImportSource, Inspection, Installed, Keep, KeychainWrite, LIST_LIMIT, LeftPart, LocalEntry, MonitorError,
-    MonitorLink, OpenState, PinLink, RestoreStage, SessionEvents, SourceKind, SourceProbe, TerminalLink, ThemeFile, TransferEvents, TransferLink,
+    MonitorLink, OpenState, PinLink, PluginFile, RestoreStage, SessionEvents, SourceKind, SourceProbe, TerminalLink, ThemeFile, TransferEvents, TransferLink,
 };
 use super::{ServerError, ServerStatus};
 use crate::ai::{EnvSource, InstallResult, SecretGrant, install_cli_at};
@@ -71,7 +71,7 @@ use rokan_core::vault::recovery::{self, RecoveryError};
 use rokan_core::vault::restore::{self, Checked, Current, STAGE_DIR};
 use rokan_core::vault::slots::SlotError;
 use rokan_core::{access, audit};
-use rokan_https::{Cancel, HttpError};
+use rokan_https::{Cancel, Client, HttpError, Method, Request};
 use rokan_term::session::{OutboundRx, Terminal};
 use rokan_tools::{ServerHandle, Tools};
 use sha2::{Digest as _, Sha256};
@@ -85,7 +85,7 @@ use std::mem;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, UNIX_EPOCH};
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 use tokio::time::Instant;
@@ -94,6 +94,8 @@ use zeroize::Zeroizing;
 
 const SETTINGS_TMP: &str = "settings.json.tmp";
 const THEMES: &str = "themes";
+const PLUGINS: &str = "plugins";
+const CATALOG: &str = "https://dl.rokan.dev/plugins";
 const IMPORT_LIMIT: u64 = 16 * 1024 * 1024;
 
 pub struct RealConfig {
@@ -634,6 +636,28 @@ fn themes(dir: &Path) -> std::io::Result<Vec<ThemeFile>> {
     }
     themes.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(themes)
+}
+
+fn files_below(root: &Path) -> std::io::Result<Vec<PluginFile>> {
+    let mut files = Vec::new();
+    let mut dirs = vec![(String::new(), root.to_owned())];
+    while let Some((prefix, dir)) = dirs.pop() {
+        let entries = match fs::read_dir(dir) {
+            Err(error) if error.kind() == ErrorKind::NotFound => continue,
+            entries => entries?,
+        };
+        for entry in entries {
+            let entry = entry?;
+            let name = prefix.clone() + &entry.file_name().to_string_lossy();
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
+                dirs.push((name + "/", entry.path()));
+            } else if kind.is_file() {
+                files.push((name, fs::read(entry.path()).unwrap_or_default()));
+            }
+        }
+    }
+    Ok(files)
 }
 
 fn read_source(source: ImportSource, home: PathBuf, local_user: Option<String>) -> BResult<Batch> {
@@ -1732,6 +1756,46 @@ impl Backend for RealBackend {
             let path = dir.join(THEMES);
             themes(&path).map_err(|_| BackendError::ThemesUnreadable(path))
         })
+    }
+
+    fn plugin_files(&self) -> BoxFuture<'_, BResult<Vec<PluginFile>>> {
+        self.engine.with_data_dir(|dir| files_below(&dir.join(PLUGINS)).map_err(BackendError::Io))
+    }
+
+    fn save_plugin_file(&self, name: String, bytes: Option<Vec<u8>>) -> BoxFuture<'_, BResult<()>> {
+        self.engine.with_data_dir(move |dir| {
+            let path = dir.join(PLUGINS).join(name);
+            match bytes {
+                Some(bytes) => {
+                    fs::create_dir_all(path.parent().unwrap_or(dir)).map_err(BackendError::Io)?;
+                    write_atomically(&path, &bytes)
+                }
+                None => match fs::remove_file(path) {
+                    Err(error) if error.kind() != ErrorKind::NotFound => Err(BackendError::Io(error)),
+                    _ => Ok(()),
+                },
+            }
+        })
+    }
+
+    fn plugin_download(&self, name: String, limit: u64) -> BoxFuture<'_, BResult<Vec<u8>>> {
+        Box::pin(self.blocking(move || {
+            let roots = rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+            let request = Request {
+                method: Method::Get,
+                url: &format!("{CATALOG}/{name}"),
+                headers: &[],
+                body: &[],
+            };
+            let end = std::time::Instant::now() + Duration::from_secs(600);
+            let reply = Client::new(roots, Duration::from_secs(30))
+                .idle()
+                .request_until_by_status(request, end, 0, |status| (status == 200).then_some(limit as usize));
+            match reply {
+                Ok(reply) if reply.status == 200 => Ok(reply.body),
+                _ => Err(BackendError::Unavailable),
+            }
+        }))
     }
 
     fn log_known(&self) -> BResult<rokan_core::diag::Known> {

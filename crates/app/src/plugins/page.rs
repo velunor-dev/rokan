@@ -213,6 +213,7 @@ impl QueryData {
 pub(crate) struct PageInput<'a> {
     pub manifest: &'a Manifest,
     pub manager: Option<Installer>,
+    pub source_version: Option<&'a str>,
     pub data: &'a BTreeMap<String, QueryData>,
     pub load: &'a BTreeMap<String, PluginLoad>,
     pub services: &'a [Service],
@@ -224,7 +225,8 @@ pub(crate) struct PageInput<'a> {
     pub lang: &'a str,
 }
 
-/// `Ports.current`: the ports in use have a column.
+/// `List` has the name, the summary, where the plugin runs, its source, its status and the button. `Ports.current`: the
+/// ports in use have a column.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum PluginTable {
@@ -238,7 +240,8 @@ pub(crate) fn page(input: &PageInput) -> PluginPage {
     let (m, lang) = (input.manifest, input.lang);
     let mut blocks = Vec::new();
 
-    let (units, issue) = input.names(&m.services, unit);
+    let manager = input.manager.map_or("", manager_name);
+    let (units, issue) = input.names(m.units(manager, input.source_version), &m.services, unit);
     if !units.is_empty() || issue.is_some() {
         blocks.push(PluginBlock::Services {
             rows: units
@@ -260,7 +263,8 @@ pub(crate) fn page(input: &PageInput) -> PluginPage {
             current: m.ports.iter().any(|port| port.current.is_some()),
         });
     }
-    let (logs, issue) = input.names(&m.logs, |name| unit(name) || log_file(name));
+    let fixed = |log: &Source| log.unit.as_ref().or(log.file.as_ref())?.get(manager).map(str::to_owned);
+    let (logs, issue) = input.names(m.logs.iter().filter_map(fixed).collect(), &m.logs, |name| unit(name) || log_file(name));
     if !logs.is_empty() || issue.is_some() {
         let rows = logs.into_iter().enumerate().map(|(index, title)| PluginLogRow {
             index: index as u32,
@@ -289,16 +293,11 @@ impl PageInput<'_> {
         self.load.get(query).cloned().unwrap_or_default()
     }
 
-    fn names(&self, sources: &[Source], valid: fn(&str) -> bool) -> (Vec<String>, Option<PluginText>) {
+    fn names(&self, fixed: Vec<String>, sources: &[Source], valid: fn(&str) -> bool) -> (Vec<String>, Option<PluginText>) {
         let lang = self.lang;
         let (mut names, mut seen, mut invalid, mut unread) = (Vec::new(), BTreeSet::new(), Vec::new(), None);
-        for source in sources {
-            let Some(from) = &source.from else {
-                let fixed = source.unit.as_ref().or(source.file.as_ref());
-                let name = fixed.and_then(|names| names.get(self.manager.map_or("", manager_name)));
-                names.extend(name.filter(|name| seen.insert(*name)).map(str::to_owned));
-                continue;
-            };
+        names.extend(fixed.iter().filter(|name| seen.insert(name.as_str())).cloned());
+        for from in sources.iter().filter_map(|source| source.from.as_ref()) {
             unread = unread.or(self.load(from).failure);
             let Some((q, data)) = self.manifest.query(from).zip(self.data.get(from)) else {
                 continue;
@@ -532,9 +531,9 @@ pub fn plugin_columns(table: PluginTable, kinds: &[PluginColumnKind], width: f32
     let width = width / scale - 2.0 * PADDING;
     let mut widths = match table {
         PluginTable::List => {
-            let whole = with_rest([184.0, 208.0, 104.0, 96.0, 0.0, 152.0], 4, width);
-            if whole[4] < 240.0 {
-                with_rest([184.0, 0.0, 104.0, 96.0, 0.0, 152.0], 4, width)
+            let whole = with_rest([184.0, 208.0, 96.0, 88.0, 0.0, 104.0], 4, width);
+            if whole[4] < 144.0 {
+                with_rest([184.0, 0.0, 96.0, 88.0, 0.0, 104.0], 4, width)
             } else {
                 whole
             }
@@ -636,6 +635,7 @@ mod tests {
             page(&PageInput {
                 manifest: m,
                 manager: self.manager,
+                source_version: None,
                 data: &self.data,
                 load: &self.load,
                 services: self.services.as_deref().unwrap_or_default(),
@@ -696,7 +696,7 @@ mod tests {
         let page = read.page(carried("postgresql"));
         assert_eq!(
             (&*page.id, &*page.name, &*page.version, page.read_at),
-            ("postgresql", "PostgreSQL", "1.0.2", Some(5))
+            ("postgresql", "PostgreSQL", "1.1.0", Some(5))
         );
         assert_eq!(
             outline(&page),
@@ -737,6 +737,7 @@ mod tests {
         let input = PageInput {
             manifest: &m,
             manager: None,
+            source_version: None,
             data: &read.data,
             load: &read.load,
             services: &[],
@@ -1153,6 +1154,7 @@ mod tests {
         let page = page(&PageInput {
             manifest: carried("redis"),
             manager: None,
+            source_version: None,
             data: &read.data,
             load: &read.load,
             services: &[],
@@ -1177,9 +1179,9 @@ mod tests {
         use PluginTable::*;
         let data = |row_actions, kinds: &[K], width, scale| plugin_columns(Data { row_actions }, kinds, width, scale);
         for (table, width, expected) in [
-            (List, 1200.0, vec![184.0, 208.0, 104.0, 96.0, 392.0, 152.0]),
-            (List, 1048.0, vec![184.0, 208.0, 104.0, 96.0, 240.0, 152.0]),
-            (List, 1047.0, vec![184.0, 0.0, 104.0, 96.0, 455.0, 152.0]),
+            (List, 896.0, vec![184.0, 208.0, 96.0, 88.0, 152.0, 104.0]),
+            (List, 888.0, vec![184.0, 208.0, 96.0, 88.0, 144.0, 104.0]),
+            (List, 887.0, vec![184.0, 0.0, 96.0, 88.0, 359.0, 104.0]),
             (Services, 1000.0, vec![264.0, 208.0, 272.0, 208.0]),
             (Ports { current: true }, 1000.0, vec![128.0, 136.0, 104.0, 392.0, 184.0]),
             (Ports { current: false }, 1000.0, vec![128.0, 136.0, 0.0, 504.0, 184.0]),

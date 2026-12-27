@@ -138,6 +138,10 @@ pub(super) fn reply(body: &[u8]) -> Result<(), ManageError> {
 }
 
 pub(super) fn install(f: &Fixture, bytes: &[u8]) -> Result<(), ManageError> {
+    install_version(f, bytes, None)
+}
+
+pub(super) fn install_version(f: &Fixture, bytes: &[u8], source_version: Option<&str>) -> Result<(), ManageError> {
     let path = f.dir.path().join("upload.tar.gz");
     fs::write(&path, bytes).unwrap();
     let id = package::read(bytes).ok().map(|b| b.manifest.id);
@@ -148,6 +152,7 @@ pub(super) fn install(f: &Fixture, bytes: &[u8]) -> Result<(), ManageError> {
         "sha256": hex::encode(Sha256::digest(bytes)),
         "source": "file",
         "scripts_ok": true,
+        "source_version": source_version,
     });
     reply(&f.ask("manage.plugin_install", &body.to_string()))
 }

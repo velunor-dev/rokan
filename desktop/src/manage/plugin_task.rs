@@ -8,7 +8,7 @@ use ui::{ButtonKind, ControlSize};
 
 impl plugins::State {
     pub(super) fn output_visible(&self) -> bool {
-        self.pane.task.is_some() && (self.pane.view == PluginView::Task || self.shows_output)
+        self.pane.task.is_some() && (self.pane.view == Some(PluginView::Task) || self.shows_output)
     }
 }
 impl ManageStore {
@@ -44,7 +44,7 @@ pub(super) fn banner(store: &Entity<ManageStore>, task: &PluginRunView, state: &
         }
         b = b.action(button)
     }
-    if state.pane.view == PluginView::Page && task.has_output {
+    if state.pane.view == Some(PluginView::Page) && task.has_output {
         let expanded = state.shows_output;
         let store = store.clone();
         b = b.button(
@@ -156,13 +156,12 @@ mod tests {
     use rokan_app::backend::mock::PluginScene as S;
     fn selected(cx: &mut TestAppContext, s: S) -> (Scene, &mut VisualTestContext) {
         let (s, cx) = scene(cx, s);
-        click(cx, "postgresql");
-        draw(cx);
+        s.select("postgresql", cx);
         (s, cx)
     }
     #[gpui_kit::test]
     fn guard_feedback_includes_the_port_detail(cx: &mut TestAppContext) {
-        let (s, cx) = scene(cx, S::None);
+        let (s, cx) = selected(cx, S::Stopped);
         cx.simulate_accessibility_activation();
         s.store.update(cx, |m, cx| {
             m.firewall.guard.verifying = Some("change".into());
@@ -190,18 +189,16 @@ mod tests {
     fn coming_back_shows_the_same_task(cx: &mut TestAppContext) {
         let (s, cx) = selected(cx, S::Running);
         let run = s.core.manage().plugins_state().task.unwrap().run.unwrap();
-        for i in 0..3 {
+        for i in 0..2 {
             s.store.update(cx, |m, cx| match i {
-                0 => m.started(m.model.select_plugin(None), cx),
-                1 => m.set_section(ManageSection::Services, cx),
-                _ => m.jump(host(1), ManageSection::Plugins, cx),
+                0 => m.set_section(ManageSection::Services, cx),
+                _ => m.jump(host(1), ManageSection::Services, cx),
             });
             draw(cx);
             assert!(cx.debug_bounds("plugins-output").is_none());
-            s.store.update(cx, |m, cx| match i {
-                0 => m.started(m.model.select_plugin(Some("postgresql".into())), cx),
-                _ => m.jump(host(0), ManageSection::Plugins, cx),
-            });
+            s.store.update(cx, |m, cx| m.jump(host(0), ManageSection::Services, cx));
+            s.wait(cx, |m| m.snapshot.plugins_nav.iter().any(|p| p.id == "postgresql"));
+            s.select("postgresql", cx);
             s.wait(cx, |m| m.model.plugins_state().task.is_some_and(|t| t.run == Some(run)));
             draw(cx);
             assert!(cx.debug_bounds("plugins-output").is_some());
@@ -209,13 +206,14 @@ mod tests {
         shutdown(&s.root, cx)
     }
     #[gpui_kit::test]
-    fn removed_tab_returns_focus_to_the_list_tab(cx: &mut TestAppContext) {
+    fn removed_plugin_leaves_its_page(cx: &mut TestAppContext) {
         let (s, cx) = selected(cx, S::Stopped);
         assert!(s.core.mock_plugins(host(0), S::None));
         futures::executor::block_on(s.core.manage().refresh_plugins().wait());
         s.store.update(cx, |m, cx| m.update(cx));
         crate::shot::finish_frames(cx);
-        cx.update(|w, _| assert_eq!(w.find("plugins-tab-list").focused(), Some(true)));
+        assert_eq!(s.store.read_with(cx, |m, _| m.section()), ManageSection::Services);
+        assert!(cx.debug_bounds("manage-plugin-postgresql").is_none() && cx.debug_bounds("manage-plugins-install").is_some());
         shutdown(&s.root, cx)
     }
     #[gpui_kit::test]
@@ -254,7 +252,7 @@ mod tests {
 
     #[gpui_kit::test]
     fn task_and_notice_close_separately(cx: &mut TestAppContext) {
-        let (s, cx) = scene(cx, S::Done);
+        let (s, cx) = selected(cx, S::Done);
         s.wait(cx, |m| m.plugins.pane.task.as_ref().is_some_and(|t| t.dismissable));
         for (task, name) in [(false, "orders"), (true, "inventory")] {
             s.store

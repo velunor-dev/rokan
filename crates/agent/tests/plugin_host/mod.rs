@@ -131,6 +131,10 @@ impl Host {
     }
 
     pub fn install(&self, bytes: &[u8]) -> Result<u64, ManageError> {
+        self.install_version(bytes, None)
+    }
+
+    pub fn install_version(&self, bytes: &[u8], source_version: Option<&str>) -> Result<u64, ManageError> {
         let list: Vec<InstalledPlugin> = self.ask("manage.plugin_list", Value::Null)?;
         let expected = list.into_iter().find(|p| p.id == self.id).and_then(|p| p.current.or(p.target));
         self.write("/root/fixture.rokanplugin", bytes);
@@ -138,7 +142,8 @@ impl Host {
             "manage.plugin_install",
             json!({
                 "path": "/root/fixture.rokanplugin", "expected_sha256": expected.map(|r| r.sha256),
-                "sha256": hex::encode(Sha256::digest(bytes)), "source": self.source, "scripts_ok": true
+                "sha256": hex::encode(Sha256::digest(bytes)), "source": self.source, "scripts_ok": true,
+                "source_version": source_version
             }),
         )
     }

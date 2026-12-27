@@ -83,6 +83,7 @@ public enum Sheet: String, Identifiable, Sendable {
     let overviewStatus = PickStatus()
     let forwardsStatus = PickStatus()
     let costsStatus = PickStatus()
+    var searchesPlugins = false
     let forwardCopied = CopyMark()
     public let toasts = Toasts()
     let transfersStatus = PickStatus()
@@ -112,6 +113,7 @@ public enum Sheet: String, Identifiable, Sendable {
         case .forwards: "forwards"
         case .ai: "ai"
         case .costs: "costs"
+        case .plugins: "plugins"
         case .settings: nil
         }
     }

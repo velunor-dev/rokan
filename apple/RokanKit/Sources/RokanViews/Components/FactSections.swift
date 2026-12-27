@@ -1,5 +1,6 @@
 // Sections of labels and values in a dialog. All sections share one column of labels, at least labelWidth wide.
-// A label that repeats the one above it is not drawn, but a screen reader still reads it with its row.
+// A label that repeats the one above it is not drawn, but a screen reader still reads it with its row. The tail, a control,
+// stands behind the last value.
 import RokanKit
 import SwiftUI
 
@@ -21,6 +22,7 @@ struct FactSection {
 struct FactSections: View {
     let sections: [FactSection]
     var labelWidth: CGFloat = 0
+    var tail: AnyView?
     @Environment(SettingsStore.self) private var settings
 
     var body: some View {
@@ -38,13 +40,18 @@ struct FactSections: View {
                 }
                 ForEach(section.facts.indices, id: \.self) { index in
                     let fact = section.facts[index]
+                    let tail = tail.flatMap { index == section.facts.count - 1 ? $0 : nil }
                     let repeated = index > 0 && section.facts[index - 1].label == fact.label
                     GridRow {
                         Text(verbatim: fact.label).foregroundStyle(repeated ? .clear : theme.color(.textTertiary))
                             .frame(minWidth: labelWidth, alignment: .leading)
-                        FactValue(fact: fact).frame(maxWidth: .infinity, alignment: .leading)
+                        HStack(alignment: .firstTextBaseline, spacing: theme.spacing(1)) {
+                            FactValue(fact: fact)
+                            tail
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .accessibilityElement(children: .combine)
+                    .accessibilityElement(children: tail == nil ? .combine : .contain)
                 }
             }
         }

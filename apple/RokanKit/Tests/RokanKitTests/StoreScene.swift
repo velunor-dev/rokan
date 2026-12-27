@@ -38,7 +38,7 @@ import Testing
                 .environment(fixture.model).environment(fixture.model.settings).environment(window)
                 .environment(stores.hosts).environment(stores.sessions).environment(stores.monitor).environment(stores.manage)
                 .environment(stores.editor).environment(stores.importer).environment(stores.keys).environment(stores.forwards)
-                .environment(stores.prompts).environment(stores.processes).environment(stores.containers).environment(stores.costs)
+                .environment(stores.prompts).environment(stores.processes).environment(stores.containers).environment(stores.costs).environment(stores.plugins)
                 .environment(\.pasteboard, pasteboard).environment(\.confirmer, confirmer)
                 .environment(\._accessibilityReduceMotion, false)
         )

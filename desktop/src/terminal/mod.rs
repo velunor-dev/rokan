@@ -3,7 +3,7 @@
 
 mod banners;
 pub(crate) mod clipboard;
-mod command_bar;
+pub(crate) mod command_bar;
 mod commands;
 mod drop_banner;
 mod drops;

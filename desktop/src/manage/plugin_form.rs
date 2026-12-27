@@ -294,7 +294,7 @@ impl Render for Form {
             }
             i += 1;
         }
-        let room = plugin_sheets::height(w, theme) - m.h56 - m.editor_footer_height - 2. * m.spacing[3] - 2. * m.separator;
+        let room = crate::plugins::sheet_height(w, theme) - m.h56 - m.editor_footer_height - 2. * m.spacing[3] - 2. * m.separator;
         let mut fields = div()
             .flex()
             .flex_col()
@@ -372,7 +372,7 @@ impl Render for Form {
             if !yes { cancel(cx) } else { owner.update(cx, Form::submit) }
         })
         .when(f.danger, |modal| modal.cancel_on_enter())
-        .width(plugin_sheets::width(w, theme, ui::FORM_SMALL))
+        .width(crate::plugins::sheet_width(w, theme, ui::FORM_SMALL))
     }
 }
 #[cfg(test)]
@@ -474,7 +474,7 @@ mod tests {
                 0 => click(cx, "plugins-form-cancel"),
                 1 => lock_hidden(&s.root, cx),
                 2 => cx.update(crate::shell::hide),
-                _ => s.store.update(cx, |m, cx| m.jump(crate::manage::tests::host(1), ManageSection::Plugins, cx)),
+                _ => s.store.update(cx, |m, cx| m.jump(crate::manage::tests::host(1), ManageSection::Services, cx)),
             }
             finish_frames(cx);
             cx.update(|_, cx| assert!(input.read(cx).presentation().is_masked() && ui::input_is_empty(&input, cx)));

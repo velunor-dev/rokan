@@ -71,7 +71,7 @@ fn word(kind: &PluginTask) -> &'static str {
 
 pub(crate) fn closed(at: PluginStep, lang: &str) -> Option<String> {
     let id = match at {
-        PluginStep::Packages | PluginStep::RemovePackages => "plugin-task-closed-packages",
+        PluginStep::Repository | PluginStep::Packages | PluginStep::RemovePackages => "plugin-task-closed-packages",
         PluginStep::Switch => "plugin-task-closed-switch",
         PluginStep::Remove => "plugin-task-closed-remove",
         PluginStep::Prepare
@@ -92,9 +92,15 @@ impl Task<'_> {
 
     fn all(&self) -> Vec<PluginStep> {
         use PluginStep::*;
+        let release = self.plugin.and_then(|p| p.target.as_ref().or(p.current.as_ref()));
+        let source = self.at == Repository || release.is_some_and(|r| r.source_version.is_some());
+        let with = |mut all: Vec<_>| {
+            all.retain(|step| *step != Repository || source);
+            all
+        };
         match self.kind {
-            PluginTask::Install => vec![Prepare, Packages, Install, Services],
-            PluginTask::Update => vec![Prepare, Packages, Update, Switch],
+            PluginTask::Install => with(vec![Prepare, Repository, Packages, Install, Services]),
+            PluginTask::Update => with(vec![Prepare, Repository, Packages, Update, Switch]),
             PluginTask::Uninstall if self.forced => vec![Remove],
             PluginTask::Uninstall => {
                 let asked = |choice: fn(&UninstallOptions) -> bool| self.options().is_none_or(|options| choice(&options));

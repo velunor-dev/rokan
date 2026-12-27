@@ -14,7 +14,7 @@ import SwiftUI
     static func list(
         page: AppPage, activity: ActivityStore, hosts: HostsStore, forwards: ForwardsStore, transfers: TransfersStore, commands: CommandsStore,
         files: FilesStore, samples: [Panel], containers: ContainersStore? = nil, manage: ManageStore? = nil, ai: AiStore? = nil,
-        tunnels: TunnelStore? = nil, costs: CostsStore? = nil
+        tunnels: TunnelStore? = nil, costs: CostsStore? = nil, plugins: PluginsStore? = nil
     ) -> [Panel] {
         switch page {
         case .overview:
@@ -134,6 +134,16 @@ import SwiftUI
             let detail = Panel(
                 id: "cost-detail", title: L("ui-forwards-detail"), icon: .info, dock: .trailing, summary: name, header: true
             ) { AnyView(CostDetailPanel()) }
+            return [filter, detail]
+        case .plugins:
+            let filter = Panel(
+                id: "plugins-filter", title: L("ui-panel-filter"), icon: .funnelSimple, dock: .leading, header: true,
+                rail: { AnyView(PluginsSidebar(compact: true).environment(\.tooltipDelay, 0.5)) }
+            ) { AnyView(PluginsSidebar()) }
+            guard let name = plugins?.snapshot.detail?.name else { return [filter] }
+            let detail = Panel(
+                id: "plugin-detail", title: L("ui-forwards-detail"), icon: .info, dock: .trailing, summary: name, header: true
+            ) { AnyView(PluginDetailPanel()) }
             return [filter, detail]
         case .settings: return []
         }

@@ -147,15 +147,15 @@ import Testing
         let s = try await Scene.make()
         defer { s.close() }
         let wide = CGFloat(s.metrics.sidebarWidth)
-        for page in [AppPage.overview, .terminal, .transfers, .forwards, .manage, .costs] {
+        for page in [AppPage.overview, .terminal, .transfers, .forwards, .manage, .costs, .plugins] {
             s.fixture.model.page = page
             let key = try #require(WindowState.layoutPage(page))
             try await s.until { s.state.dockAuto[key] == [] && abs(Scene.leading(in: s.window) - wide) < 1 }
             #expect(s.commandB())
             try await s.until { s.settings.layouts[key]?.leading.collapsed == true }
-            if page == .manage {
-                try await s.until { AX.find("dock-splitter-leading", in: s.window) == nil && AX.find("manage-host", in: s.window) != nil }
-                #expect(AX.find("manage-cron", in: s.window) != nil)
+            if page == .manage || page == .plugins {
+                let button = page == .manage ? "manage-cron" : "plugins-filter-all"
+                try await s.until { AX.find("dock-splitter-leading", in: s.window) == nil && AX.find(button, in: s.window) != nil }
             } else {
                 try await s.until { s.sidebarHidden }
             }
