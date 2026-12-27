@@ -3,8 +3,7 @@
 //! bundle, so it can be removed. An id has one package here. The official one stands before one from a file, and only an
 //! interrupted installation leaves both. A chosen file never takes the id of an official plugin.
 //! `check` renews the catalog, at most once a day unless forced. What it offers then is for every page that lists plugins,
-//! so it tells them; `version` is another number once the offered ones changed. `Checked::available` is false in a build without a
-//! catalog, where it does nothing.
+//! so it tells them; `version` is another number once the offered ones changed.
 //! `merge` says which package stands for an id. Offered is the newest one that this version of Rokan can run, the
 //! embedded one rather than the same version from the catalog. An installed one stays in use whatever is offered.
 //! The settings hold what the installed ones add, `load` hands it to them at the start, before the vault opens, so the
@@ -44,7 +43,6 @@ pub(crate) struct Library {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Checked {
-    pub available: bool,
     pub at: Option<i64>,
     pub busy: bool,
     pub failed: bool,
@@ -151,7 +149,6 @@ impl Library {
     pub(crate) fn checked(&self) -> Checked {
         let state = self.state.lock().unwrap();
         Checked {
-            available: state.key != [0; 32],
             at: state.catalog.checked,
             busy: state.checking,
             failed: state.failed,
@@ -166,7 +163,7 @@ impl Library {
         let (held, key) = {
             let mut state = self.state.lock().unwrap();
             let fresh = state.catalog.checked.is_some_and(|at| (0..DAY).contains(&(now - at)));
-            if state.key == [0; 32] || state.checking || fresh && !force {
+            if state.checking || fresh && !force {
                 return;
             }
             state.checking = true;
@@ -236,7 +233,7 @@ impl Library {
     #[cfg(feature = "mock")]
     pub(crate) fn sample(&self, packages: Vec<Arc<Bundle>>, at: i64, failed: bool) {
         let mut state = self.state.lock().unwrap();
-        (state.key, state.failed) = ([1; 32], failed);
+        state.failed = failed;
         (state.catalog.packages, state.catalog.checked) = (packages, Some(at));
         let local = std::mem::take(&mut state.installed);
         state.sort(local);

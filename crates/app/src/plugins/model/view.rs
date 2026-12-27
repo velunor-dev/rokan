@@ -3,7 +3,6 @@
 //! `status` of a row counts the hosts that have the plugin; while work started here goes on, it says how many of its hosts are
 //! done. A host is listed if it is connected and has the plugin, or if work on it is under way or did not reach it.
 //! What is shown of a plugin is that of the offered package, unless a file brought the one on this computer (`bundle`).
-//! `PluginsView::catalog` is false in a build without a catalog: there is nothing to check for and no time to show.
 //! The colours of a theme are its background, text, red, green and blue, as hexadecimal texts like those of `ThemeColor`.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -51,7 +50,6 @@ pub struct PluginsView {
     pub rows: Vec<PluginEntry>,
     pub selected: Option<String>,
     pub detail: Option<PluginDetail>,
-    pub catalog: bool,
     pub checked: Option<String>,
     pub checking: bool,
     pub issue: Option<ManageIssue>,
@@ -304,7 +302,6 @@ impl Inner {
             rows,
             selected: selected.map(|known| known.id.clone()),
             detail: selected.map(|known| self.detail(&state, known, lang)),
-            catalog: checked.available,
             checked: at.as_ref().map(|at| say("plugin-home-checked", &[("time", at)], lang)),
             checking: checked.busy,
             issue: checked.failed.then(|| ManageIssue {

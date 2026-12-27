@@ -174,7 +174,7 @@ async fn one_row_for_a_plugin_whatever_has_it() {
         hosts: 3,
         local: 2,
     };
-    assert_eq!((view.counts, view.catalog, view.checking, view.issue), (counts, true, false, None));
+    assert_eq!((view.counts, view.checking, view.issue), (counts, false, None));
     assert!(view.checked.unwrap().starts_with("Plugin catalog checked "));
 
     let shown = || net.plugins.view().rows.into_iter().map(|r| r.id).collect::<Vec<_>>();
@@ -968,10 +968,6 @@ async fn the_catalog_tells_when_it_could_not_be_renewed() {
     assert!(issue.detail.unwrap().starts_with("The catalog of "));
     let row = net.row("redis", WEB).unwrap();
     assert!(row.alert && row.note.unwrap().contains("The official source could not be used"));
-
-    let (app, _, _) = make(MockScenario::Overview).await;
-    let view = app.plugins().view();
-    assert_eq!((view.catalog, view.checked, view.issue), (false, None, None));
 }
 
 #[tokio::test(start_paused = true)]

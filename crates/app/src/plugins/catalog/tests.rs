@@ -71,7 +71,6 @@ async fn a_check_fetches_only_what_this_version_can_use() {
     });
     gate.entered().await;
     let checked = Checked {
-        available: true,
         at: None,
         busy: true,
         failed: false,
@@ -147,16 +146,7 @@ async fn a_failed_check_changes_nothing() {
     ] {
         mock.set_catalog(files);
         app.library.check(true).await;
-        assert_eq!(
-            app.library.checked(),
-            Checked {
-                available: true,
-                at,
-                busy: false,
-                failed: true
-            },
-            "{case}"
-        );
+        assert_eq!(app.library.checked(), Checked { at, busy: false, failed: true }, "{case}");
         assert_eq!((offered(&app), held(&mock, INDEX)), (vec![name(&demo)], index.clone()), "{case}");
         app.library.load().await;
         assert_eq!(offered(&app), [name(&demo)], "{case}");
@@ -184,22 +174,4 @@ async fn held_files_that_changed_give_way_to_the_embedded_plugins() {
     }
     app.library.check(false).await;
     assert_eq!(offered(&app), [name(&demo), name(&redis)]);
-}
-
-#[tokio::test]
-async fn without_a_key_nothing_is_requested() {
-    let (app, mock, _rec) = make(MockScenario::FirstRun).await;
-    assert_eq!(KEY, [0; 32], "a build with a key needs this test no more");
-    mock.set_catalog(published(&SEED, 3, &[package("demo", "1.0.0", "0.1.1")]));
-    app.library.check(true).await;
-    assert!(requests(&mock).is_empty() && offered(&app).is_empty());
-    assert_eq!(
-        app.library.checked(),
-        Checked {
-            available: false,
-            at: None,
-            busy: false,
-            failed: false
-        }
-    );
 }

@@ -6,7 +6,6 @@
 //! needs has arrived whole: any failure leaves what is held as it was. Only the newest version of a plugin that this
 //! Rokan can run is fetched, and none that the app already carries. `checked` is the time of the last success, and
 //! unknown while a needed package is missing, so that the next check fetches it.
-//! While `KEY` is all zeros there is no catalog, and nothing is requested.
 
 use super::library::ARCHIVE;
 use super::official::{Bundle, embedded, sha256};
@@ -20,7 +19,10 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-pub(super) const KEY: [u8; 32] = [0; 32];
+pub(super) const KEY: [u8; 32] = [
+    0x74, 0xcf, 0xc7, 0x49, 0x41, 0x16, 0xe0, 0xfd, 0x04, 0xda, 0x1d, 0x80, 0x59, 0x35, 0x1d, 0xec, 0x88, 0xbc, 0xb7, 0x73, 0x90, 0xfa, 0xe0, 0x45, 0x63, 0x07,
+    0x68, 0x17, 0xee, 0xec, 0xce, 0x23,
+];
 const MAX_INDEX: u64 = 1 << 20;
 const DIR: &str = "catalog/";
 const INDEX: &str = "index.json";

@@ -46,13 +46,11 @@ public struct PluginsPage: View {
                 .accessibilityIdentifier("plugins-title")
             Spacer(minLength: 0)
             PluginFileButton()
-            if view.catalog {
-                IconButton(symbol: .arrowClockwise, label: L("ui-update-check"), animateIcon: true,
-                           action: { plugins.update { $0.check() } }, identifier: "plugins-check")
-                    .opacity(view.checking ? 0 : 1)
-                    .overlay { if view.checking { Spinner() } }
-                    .disabled(view.checking)
-            }
+            IconButton(symbol: .arrowClockwise, label: L("ui-update-check"), animateIcon: true,
+                       action: { plugins.update { $0.check() } }, identifier: "plugins-check")
+                .opacity(view.checking ? 0 : 1)
+                .overlay { if view.checking { Spinner() } }
+                .disabled(view.checking)
         }
         .padding(.horizontal, theme.spacing(3))
         .frame(height: CGFloat(theme.metrics.h44))

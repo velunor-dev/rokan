@@ -62,17 +62,15 @@ impl Page {
                     .on_click(move |_, _, cx| PluginsStore::from_file(&owner, cx))
                     .build(theme),
             )
-            .when(f.view.catalog, |bar| {
-                bar.child(
-                    ui::icon_button(t("ui-update-check"), Glyph::ArrowClockwise, ui::IconButtonSize::Toolbar)
-                        .id("plugins-check")
-                        .frame(m.h32, m.radius)
-                        .look(ui::IconLook::Tool)
-                        .busy(f.view.checking)
-                        .on_click(move |_, _, _| check.check())
-                        .build(theme),
-                )
-            })
+            .child(
+                ui::icon_button(t("ui-update-check"), Glyph::ArrowClockwise, ui::IconButtonSize::Toolbar)
+                    .id("plugins-check")
+                    .frame(m.h32, m.radius)
+                    .look(ui::IconLook::Tool)
+                    .busy(f.view.checking)
+                    .on_click(move |_, _, _| check.check())
+                    .build(theme),
+            )
     }
 
     pub(super) fn catalog(&self, cx: &Context<Self>) -> Option<AnyElement> {
@@ -90,7 +88,7 @@ impl Page {
             let banner = banner.into_element().id("plugins-issue").role(gpui_kit::Role::Status);
             return Some(banner.aria_label(issue.message.clone()).into_any_element());
         }
-        let checked = f.view.checked.clone().filter(|_| f.view.catalog)?;
+        let checked = f.view.checked.clone()?;
         let line = div()
             .debug_selector(|| "plugins-checked".into())
             .px(px(m.spacing[2]))
