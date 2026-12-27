@@ -74,6 +74,39 @@ impl FilesStore {
         })
         .detach()
     }
+    pub(crate) fn edit(&self, p: FilesPlace, row: String, editor: String, cx: &Context<Self>) -> impl Future<Output = Result<(), AppError>> + use<> {
+        let guard = crate::lock::Guard::at(&self.core, self.epoch);
+        let tr = self.core.transfers();
+        let owner = cx.weak_entity();
+        let mut app = cx.to_async();
+        async move {
+            let path = tr.edit(p.session, p.dir, p.visit, row).await?;
+            if guard.valid() {
+                crate::os::open::edit(&path, &editor).map_err(|_| AppError::Failed {
+                    message: t("ui-files-editor-failed"),
+                })?;
+                let _ = owner.update(&mut app, |s, _| {
+                    if !s.watching {
+                        s.watching = true;
+                        tr.watch_edits()
+                    }
+                });
+            }
+            Ok(())
+        }
+    }
+    pub(crate) fn download(&self, p: FilesPlace, rows: Vec<String>) -> impl Future<Output = Result<(), AppError>> + use<> {
+        let tr = self.core.transfers();
+        async move {
+            let dir = crate::os::open::downloads()
+                .ok()
+                .and_then(|p| p.into_os_string().into_string().ok())
+                .ok_or_else(|| AppError::Failed {
+                    message: t("error-file-invalid"),
+                })?;
+            tr.download(p.session, p.dir, p.visit, rows, dir).await
+        }
+    }
     pub(super) fn act(&mut self, a: FileAction, store: Entity<Store>, w: &mut Window, cx: &mut Context<Self>) {
         use FileAction::*;
         let Some(p) = self.browser.place.clone() else { return };
@@ -86,47 +119,37 @@ impl FilesStore {
         {
             return;
         }
-        let tr = self.core.transfers();
         match a {
-            Open => {
+            Open | OpenBuiltIn | OpenExternal => {
                 let row = rows[0].clone();
+                let settings = store.read(cx).settings();
+                let built_in = match a {
+                    Open => settings.file_opener == FileOpener::BuiltIn,
+                    a => a == OpenBuiltIn,
+                };
                 let guard = crate::lock::Guard::at(&self.core, self.epoch);
-                let editor = store.read(cx).settings().editor_app.clone();
-                let owner = cx.weak_entity();
-                let mut app = cx.to_async();
+                let editor = self.edit(p.clone(), row.clone(), settings.editor_app.clone(), cx);
+                let main = w.window_handle();
+                let app = cx.to_async();
                 self.run(
                     async move {
-                        if !files.enter(p.session.clone(), p.dir.clone(), p.visit, row.clone()).await? {
-                            let path = tr.edit(p.session, p.dir, p.visit, row).await?;
-                            if guard.valid() {
-                                crate::os::open::edit(&path, &editor).map_err(|_| AppError::Failed {
-                                    message: t("ui-files-editor-failed"),
-                                })?;
-                                let _ = owner.update(&mut app, |s, _| {
-                                    if !s.watching {
-                                        s.watching = true;
-                                        tr.watch_edits()
-                                    }
-                                });
-                            }
+                        if files.enter(p.session.clone(), p.dir.clone(), p.visit, row.clone()).await? {
+                            Ok(())
+                        } else if !built_in {
+                            editor.await
+                        } else if guard.valid() {
+                            app.update(|cx| crate::document::open(p, row, store, main, cx))
+                        } else {
+                            Ok(())
                         }
-                        Ok(())
                     },
                     cx,
                 )
             }
-            Download => self.run(
-                async move {
-                    let dir = crate::os::open::downloads()
-                        .ok()
-                        .and_then(|p| p.into_os_string().into_string().ok())
-                        .ok_or_else(|| AppError::Failed {
-                            message: t("error-file-invalid"),
-                        })?;
-                    tr.download(p.session, p.dir, p.visit, rows, dir).await
-                },
-                cx,
-            ),
+            Download => {
+                let download = self.download(p, rows);
+                self.run(download, cx)
+            }
             CopyPath => match files.copy_paths(p.session, p.dir, p.visit, rows) {
                 Ok(text) => ui::clipboard::copy(text, cx),
                 Err(e) => {
@@ -149,6 +172,8 @@ pub(super) fn label(a: FileAction) -> &'static str {
     use FileAction::*;
     match a {
         Open => "ui-files-action-open",
+        OpenBuiltIn => "ui-files-action-open-built-in",
+        OpenExternal => "ui-files-action-open-external",
         Rename => "ui-files-action-rename",
         NewFolder => "ui-files-new-folder",
         Move => "ui-files-move",

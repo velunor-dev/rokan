@@ -32,6 +32,7 @@ import Testing
             let (fixture, stores) = try await Fixture.stores(Fixture.showcase)
             self.fixture = fixture
             self.stores = stores
+            try await fixture.model.settings.setFileOpener(.external)
             place = try await fixture.opened(stores, host: Fixture.Showcase.hosts[0])
         }
 
@@ -46,7 +47,7 @@ import Testing
             FileActions(
                 store: stores.files, model: window.files, status: window.filesStatus, confirmer: confirmer,
                 transfers: stores.transfers, picker: picker, downloads: downloads, settings: fixture.model.settings,
-                editor: editor, app: fixture.model, pasteboard: SystemPasteboard(name: board)
+                editor: editor, documents: stores.documents, presenter: nil, app: fixture.model, pasteboard: SystemPasteboard(name: board)
             )
         }
 
@@ -118,9 +119,10 @@ import Testing
         let titles = { (menu: NSMenu) in menu.items.map { $0.isSeparatorItem ? "-" : $0.title } }
         let identifiers = { (menu: NSMenu) in menu.items.map { $0.identifier?.rawValue ?? "-" } }
         let enabled = { (menu: NSMenu) in menu.items.filter { !$0.isSeparatorItem }.map(\.isEnabled) }
-        let keys = ["open", "download", "copy-path", "rename", "move", "permissions", "delete", "-", "new-folder", "upload", "refresh"]
+        let keys = ["open", "open-built-in", "download", "copy-path", "rename", "move", "permissions", "delete", "-", "new-folder", "upload", "refresh"]
         let labels = [
-            L("ui-files-action-open"), L("ui-files-download"), L("ui-files-copy-path"), L("ui-files-action-rename"),
+            L("ui-files-action-open"), L("ui-files-action-open-built-in"), L("ui-files-download"), L("ui-files-copy-path"),
+            L("ui-files-action-rename"),
             L("ui-files-move"), L("ui-files-permissions"), L("ui-delete"), "-", L("ui-files-new-folder"),
             L("ui-files-upload"), L("ui-files-refresh"),
         ]
@@ -133,7 +135,11 @@ import Testing
             #expect(enabled(menu) == (names.isEmpty ? [true, true, true] : s.files.menu(at: place, rows: names).map(\.enabled)))
         }
 
+        try await s.fixture.model.settings.setFileOpener(.builtIn)
         let menu = try #require(s.actions.menu(at: place, revision: revision, rows: rows("notes.txt")))
+        let external = menu.items[1]
+        #expect(external.title == L("ui-files-action-open-external") && external.identifier?.rawValue == "files-menu-open-external")
+        #expect(external.isEnabled)
         let rename = try #require(menu.items.first { $0.identifier?.rawValue == "files-menu-rename" })
         #expect((rename.keyEquivalent, rename.keyEquivalentModifierMask) == ("\r", []))
         _ = (rename.target as? NSObject)?.perform(rename.action, with: rename)

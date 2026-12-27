@@ -1,17 +1,10 @@
 //! Never forward backend diagnostics or remote output into the audit log. Replace put
 //! and upload arguments with an allowlist even on denied and malformed requests. The digest covers
-//! decoded bytes. A temporary upload is published only after it is synced, where the
-//! server can, and closed. Without an answer to the rename, the target may be either file.
-//! An upload goes where a link points and replaces only regular files. As in the file panel, they keep their
-//! permissions, and their owner and group where the server allows it. A new file gets 0644 less the umask of
-//! the server. Windows has none of these.
-//! Cancellation drops the handle and schedules best-effort cleanup on the same session.
+//! decoded bytes. Uploads replace their target as ssh/replace.rs of the core says.
 //! Keep injected values separate from the audited arguments. Only the script on stdin
 //! contains exports. Mask both output buffers before truncation, longest values first.
 //! shortcut: a value split across capture buffers may survive, use a streaming matcher
 //! if redaction across buffer boundaries becomes required.
-//! shortcut: an upload cut off by quitting Rokan or by a lost connection leaves its .rokan-* file on
-//! the server, remove those of earlier runs if they pile up.
 
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
@@ -21,10 +14,9 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use rokan_core::connections::ConnectionError;
 use rokan_core::platform_secrets::PlatformSecret;
 use rokan_core::ssh::{
-    AuthError, ChannelError, CollectError, CommandEnd, CommandLimit, ConnectError, ConnectionManager, CopyError, DockerError, ExecSpec, Extension, Kind,
-    ManagerError, Mode::Unattended, Sftp, SftpError, destination, log_text, ps_quote, settle, split_remote, windows_path, windows_writable,
+    AuthError, ChannelError, CollectError, CommandEnd, CommandLimit, ConnectError, ConnectionManager, CopyError, DockerError, ExecSpec, FileError, Kind,
+    ManagerError, Mode::Unattended, Sftp, SftpError, log_text, ps_quote, replace_file, windows_path,
 };
-use rokan_core::vault::open::random_uuid;
 use rokan_tools_proto::{
     ErrorCode::{self, *},
     ToolName::{self, *},
@@ -341,23 +333,6 @@ fn fits_text_reply(text: &str, truncated: bool) -> bool {
     true
 }
 
-struct Temporary {
-    sftp: Arc<Sftp>,
-    path: String,
-}
-
-impl Drop for Temporary {
-    fn drop(&mut self) {
-        if !self.path.is_empty() {
-            let sftp = self.sftp.clone();
-            let path = std::mem::take(&mut self.path);
-            tokio::spawn(async move {
-                let _ = sftp.remove(&path).await;
-            });
-        }
-    }
-}
-
 pub async fn absolute(sftp: &Sftp, path: &str, windows: bool) -> Result<String, ErrorCode> {
     let path = if windows {
         windows_path(path).ok_or(InvalidArguments)?
@@ -372,56 +347,15 @@ pub async fn absolute(sftp: &Sftp, path: &str, windows: bool) -> Result<String, 
 }
 
 pub async fn put(sftp: Arc<Sftp>, path: &str, windows: bool, content: &mut (impl AsyncRead + Unpin), started: &mut bool) -> Result<Value, ErrorCode> {
-    if windows && !windows_writable(path) {
-        return Err(InvalidArguments);
+    match replace_file(&sftp, path, windows, content, None, &AtomicU64::new(0), started).await {
+        Ok(size) => Ok(json!({"bytes":size})),
+        Err(FileError::Invalid(_)) => Err(InvalidArguments),
+        Err(FileError::TooMany) => Err(TooLarge),
+        Err(FileError::Remote(error)) => Err(sftp_error(error)),
+        Err(FileError::Local(_)) => Err(Cancelled),
+        Err(FileError::Unconfirmed) => Err(RemoteStateUnknown),
+        Err(_) => Err(RemoteError),
     }
-    let (parent, name) = split_remote(path).ok_or(InvalidArguments)?;
-    let (path, existing) = destination(&sftp, parent, name).await.map_err(sftp_error)?;
-    if existing.as_ref().is_some_and(|found| found.kind != Kind::File) {
-        return Err(RemoteError);
-    }
-    let replaced = existing.filter(|_| !windows);
-    let private = windows || replaced.is_some();
-    let mode = if windows {
-        0o600
-    } else {
-        replaced.as_ref().and_then(|found| found.mode).unwrap_or(0o644) & 0o777
-    };
-    let dir = &path[..path.rfind('/').map_or(0, |i| i + 1)];
-    let temp = format!("{dir}.rokan-{}", random_uuid().map_err(|_| Internal)?);
-    let file = sftp.create(&temp, if private { 0o600 } else { 0o644 }).await.map_err(sftp_error)?;
-    let mut tmp = Temporary {
-        sftp: sftp.clone(),
-        path: temp,
-    };
-    let write = async {
-        let size = sftp.upload(&file, 0, content, &AtomicU64::new(0)).await.map_err(copy_error)?;
-        settle(&sftp, &file, replaced.as_ref(), false, mode).await.map_err(sftp_error)?;
-        Ok(size)
-    }
-    .await;
-    let close = sftp.close(file).await;
-    let result = async {
-        let size = write?;
-        close.map_err(sftp_error)?;
-        *started = true;
-        if sftp.supports(Extension::PosixRename) {
-            sftp.rename_over(&tmp.path, &path).await
-        } else {
-            sftp.rename(&tmp.path, &path).await
-        }
-        .map_err(|e| match e {
-            SftpError::Closed | SftpError::Timeout => RemoteStateUnknown,
-            e => sftp_error(e),
-        })?;
-        Ok(json!({"bytes":size}))
-    }
-    .await;
-    if result.is_err() {
-        let _ = sftp.remove(&tmp.path).await;
-    }
-    tmp.path.clear();
-    result
 }
 
 pub fn output_bytes(tool: ToolName, value: &Value) -> u64 {

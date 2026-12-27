@@ -70,7 +70,10 @@ impl TitleBar {
                                 match control {
                                     WindowControlArea::Min => w.minimize_window(),
                                     WindowControlArea::Max => w.zoom_window(),
-                                    WindowControlArea::Close => crate::shell::close(w, cx),
+                                    WindowControlArea::Close => match crate::document::root(w, cx) {
+                                        Some(document) => document.update(cx, |s, cx| s.close(w, cx)),
+                                        None => crate::shell::close(w, cx),
+                                    },
                                     _ => {}
                                 }
                             }

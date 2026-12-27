@@ -11,8 +11,9 @@
 //! structure. With no OpenSSH files, an unknown key can stand in for a CA-only observation.
 
 use super::{
-    AgentFault, AgentInfo, BResult, BackendError, BoxFuture, DockerLink, DockerOperation as Operation, FilesLink, ForwardLink, Inspection, Installed, Keep,
-    KeychainWrite, LocalEntry, MonitorError, MonitorLink, OpenState, PinLink, SessionEvents, SourceKind, TerminalLink, ThemeFile, TransferEvents, TransferLink,
+    AgentFault, AgentInfo, BResult, BackendError, BoxFuture, DockerLink, DockerOperation as Operation, FileReader, FilesLink, ForwardLink, Inspection,
+    Installed, Keep, KeychainWrite, LocalEntry, MonitorError, MonitorLink, OpenState, PinLink, SessionEvents, SourceKind, TerminalLink, ThemeFile,
+    TransferEvents, TransferLink,
 };
 use crate::app::{App, Listener};
 use crate::deployments;
@@ -49,8 +50,9 @@ use ssh_key::public::KeyData;
 use ssh_key::{HashAlg, PublicKey};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::future::{Future, ready};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, SystemTime};
 use tokio::sync::watch;

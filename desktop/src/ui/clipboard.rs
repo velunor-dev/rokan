@@ -20,6 +20,8 @@ use std::{io, time::Duration};
 const RETRY: Duration = Duration::from_millis(100);
 
 #[cfg(test)]
+pub(crate) const OURS: &str = "ui::clipboard";
+#[cfg(test)]
 thread_local! {pub(crate) static BUSY: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };}
 
 pub fn copy(text: String, cx: &mut App) {
@@ -28,15 +30,19 @@ pub fn copy(text: String, cx: &mut App) {
 }
 
 #[cfg(all(windows, not(test)))]
-fn write(text: String, _: &App) -> io::Result<()> {
+pub(crate) fn write(text: String, _: &App) -> io::Result<()> {
     crate::os::clipboard::copy(&text)
 }
 
 #[cfg(any(test, not(windows)))]
-fn write(text: String, cx: &App) -> io::Result<()> {
+pub(crate) fn write(text: String, cx: &App) -> io::Result<()> {
     #[cfg(test)]
     busy()?;
-    cx.write_to_clipboard(ClipboardItem::new_string(text));
+    #[cfg(test)]
+    let item = ClipboardItem::new_string_with_metadata(text, OURS.into());
+    #[cfg(not(test))]
+    let item = ClipboardItem::new_string(text);
+    cx.write_to_clipboard(item);
     Ok(())
 }
 

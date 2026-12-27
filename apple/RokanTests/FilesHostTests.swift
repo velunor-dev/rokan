@@ -227,7 +227,7 @@ import Testing
         defer { s.close() }
         let app = s.fixture.app
         let attempts = app.mockTransfers()
-        try await s.menu(on: "notes.txt", choose: "files-menu-open")
+        try await s.menu(on: "notes.txt", choose: "files-menu-open-external")
         try await s.until { app.mockTransfers() == attempts + 1 && s.transfers.snapshot.total == 1 }
         let download = try #require(s.transfers.pages(nil).first)
         #expect(download.direction == .download && download.connection == s.host)

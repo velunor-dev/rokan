@@ -3,7 +3,8 @@
 //! immediately, so reserve the request in the window until imports have settled.
 //! A sheet with unsaved changes asks first, as it does for the window's close; the quit starts over once it is discarded.
 //! The answer goes to the tray at once; a declined dialog stays until its exit ends, and a new request meanwhile
-//! replaces it.
+//! replaces it. So does the next question: other windows can still be edited under the dialog, so a yes counts for what
+//! it was asked about and the tray decides once more.
 use crate::{sheet, shell::Shell, theme::Theme, ui};
 use gpui_kit::{App, Context, IntoElement, Window};
 use rokan_app::{sessions::ConfirmText, tray::QuitStep};
@@ -115,18 +116,25 @@ pub fn dialog(text: &ConfirmText, life: ui::SheetLife, t: &Theme, cx: &Context<S
         }))
         .build(t, |yes, w, cx| {
             if let Some(root) = sheet::root(w, cx) {
-                let proceed = root.update(cx, |s, cx| {
-                    if !s.quit.as_mut().is_some_and(|(_, life)| life.close(cx)) {
-                        return false;
-                    }
-                    let relaunch = s.settings.read(cx).updates.relaunch;
-                    let proceed = *yes && install(&s.settings, relaunch, cx);
-                    s.store.read(cx).core().tray().answer_quit(proceed);
+                let answered = root.update(cx, |s, cx| {
                     cx.notify();
-                    proceed
+                    s.quit.as_mut().is_some_and(|(_, life)| life.close(cx))
                 });
-                if proceed {
-                    close(w, cx)
+                if !answered {
+                    return;
+                }
+                let shell = root.read(cx);
+                let (tray, relaunch) = (shell.store.read(cx).core().tray(), shell.settings.read(cx).updates.relaunch);
+                tray.answer_quit(*yes);
+                if *yes {
+                    let step = match tray.request_quit(false) {
+                        QuitStep::Ask(_) if relaunch => {
+                            tray.answer_quit(false);
+                            tray.request_relaunch()
+                        }
+                        step => step,
+                    };
+                    finish(step, relaunch, w, cx)
                 }
             }
         })

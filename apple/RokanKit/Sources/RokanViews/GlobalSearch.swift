@@ -575,6 +575,8 @@ struct CommandField: View {
     var searchPanel = false
     var lines = 1
     var invalid = false
+    var busy = false
+    var note: String?
     var onEndEditing: (@MainActor () -> Void)?
     let change: @MainActor (String) -> Void
     var command: @MainActor (Selector) -> Bool = { _ in false }
@@ -605,6 +607,12 @@ struct CommandField: View {
             .fixedSize(horizontal: false, vertical: !sealed && lines == 1)
             .frame(height: lines > 1 ? line + growth : nil)
             .padding(.vertical, sealed ? theme.spacing(1) : 0)
+            if busy {
+                Spinner().frame(width: CGFloat(theme.metrics.iconSmall), height: CGFloat(theme.metrics.iconSmall))
+            } else if let note {
+                Text(note).font(Font(theme.font(.small))).numeric().foregroundStyle(theme.color(.textTertiary)).fixedSize()
+                    .accessibilityIdentifier("\(identifier)-note")
+            }
             if !shortcut.isEmpty {
                 HStack(spacing: theme.spacing(1)) {
                     ForEach(shortcut.indices, id: \.self) { index in

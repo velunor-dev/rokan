@@ -12,14 +12,18 @@ import RokanKit
 @MainActor final class MenuTarget: NSObject, NSMenuItemValidation {
     let registry: ShortcutRegistry
     private let model: AppModel
+    private let documentInFront: @MainActor () -> Bool
+    private static let shared: Set<ShortcutAction> = [.settings, .lock, .zoomIn, .zoomOut, .zoomReset]
 
-    init(registry: ShortcutRegistry, model: AppModel) {
+    init(registry: ShortcutRegistry, model: AppModel, documentInFront: @escaping @MainActor () -> Bool = { false }) {
         self.registry = registry
         self.model = model
+        self.documentInFront = documentInFront
     }
 
     private func allows(_ action: ShortcutAction) -> Bool {
-        model.boot != .needsRestart && (action == .lock ? model.lock.password : !model.lock.locked && !model.restorePending)
+        model.boot != .needsRestart && (Self.shared.contains(action) || !documentInFront())
+            && (action == .lock ? model.lock.password : !model.lock.locked && !model.restorePending)
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {

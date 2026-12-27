@@ -9,6 +9,8 @@
 # rquickjs-core and rquickjs-sys share the LICENSE of rquickjs, from the same repository and version; rquickjs-sys
 # also carries QuickJS-NG's own licence for the C sources it builds. Crates vendored under vendor/ (rokan-plugin-core)
 # are path packages with their repository's LICENSE one level up, and are listed like registry crates.
+# onig_sys carries Oniguruma's own licence for the C sources it builds. two-face bundles syntax definitions of others, whose
+# notices it only has as data: the file is what two_face::acknowledgement::listing().for_syntaxes() of that version says.
 # The disposable Windows fixture ships agent placeholders and omits crates/agent.
 # Three runtimes are linked in without being a crate: Rust's standard library everywhere, the musl of the Rust toolchain
 # in the Linux agents and the MinGW-w64 startup code and libraries in the Windows agent. An upgrade of Rust can bring
@@ -104,6 +106,10 @@ for name, version in sorted(shipped):
         files.append(apache)
     if name == "rquickjs-sys":
         files.append(directory / "quickjs/LICENSE")
+    if name == "onig_sys":
+        files.append(directory / "oniguruma/COPYING")
+    if name == "two-face":
+        files.append(licenses / f"two-face-{version}.txt")
     for pattern in ("COPYING*", "COPYRIGHT*", "NOTICE*", "UNLICENSE*"):
         files.extend(sorted(directory.glob(pattern)))
     entry(name, version, license_id, repository, files)

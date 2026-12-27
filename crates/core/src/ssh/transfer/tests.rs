@@ -115,7 +115,7 @@ fn expecting(request: TransferRequest, expect: (u64, u64)) -> TransferRequest {
     }
 }
 
-fn version(path: &Path) -> (u64, u64) {
+pub(crate) fn version(path: &Path) -> (u64, u64) {
     let meta = std::fs::metadata(path).unwrap();
     let modified = meta.modified().unwrap().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
     (meta.len(), modified)

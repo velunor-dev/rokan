@@ -38,6 +38,7 @@ pub mod costs;
 pub mod deployments;
 pub mod desktops;
 pub mod diag;
+pub mod documents;
 pub mod editor;
 mod errors;
 pub mod files;

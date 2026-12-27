@@ -68,6 +68,24 @@ import UniformTypeIdentifiers
     }
 }
 
+@MainActor struct OpenerSetting {
+    let settings: SettingsStore
+    let status: PickStatus
+
+    var choices: [Choice<String>] {
+        [
+            Choice(value: "built-in", title: L("ui-settings-file-opener-built-in"), identifier: "settings-file-opener-built-in"),
+            Choice(value: "external", title: L("ui-settings-file-opener-external"), identifier: "settings-file-opener-external"),
+        ]
+    }
+
+    var selected: String { settings.snapshot.fileOpener == .builtIn ? "built-in" : "external" }
+
+    @discardableResult func pick(_ value: String) -> Task<Void, Never> {
+        status.run { [settings] in try await settings.setFileOpener(value == "external" ? .external : .builtIn) }
+    }
+}
+
 struct GeneralSection: View {
     let rows: SettingsRows
     @Environment(AppModel.self) private var app
@@ -78,6 +96,7 @@ struct GeneralSection: View {
 
     var body: some View {
         let editor = EditorSetting(settings: settings, picker: picker, status: rows.status("editor-app"))
+        let opener = OpenerSetting(settings: settings, status: rows.status("file-opener"))
         let launch = LaunchSetting(settings: settings, status: rows.status("launch"))
         let theme = settings.theme
         let noticeStatus = rows.status("transfer-notice")
@@ -86,6 +105,12 @@ struct GeneralSection: View {
             SettingsGroup(titleID: "ui-settings-general") {
                 SettingRow(titleID: "ui-language", error: nil) {
                     LanguagePicker(status: rows.status("language"))
+                }
+                SettingRow(titleID: "ui-settings-file-opener", error: opener.status.error) {
+                    Dropdown(
+                        titleID: "ui-settings-file-opener", identifier: "settings-file-opener", choices: opener.choices,
+                        selected: opener.selected
+                    ) { opener.pick($0) }
                 }
                 SettingRow(titleID: "ui-settings-editor", hintID: "ui-settings-editor-hint", error: editor.status.error) {
                     HStack(spacing: theme.spacing(2)) {

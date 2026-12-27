@@ -117,6 +117,31 @@ pub(crate) fn hide(w: &mut Window, cx: &mut gpui_kit::App) {
     crate::os::tray::show(w, false);
 }
 
+pub(crate) fn font() -> gpui_kit::Font {
+    #[cfg(windows)]
+    return gpui_kit::Font {
+        fallbacks: Some(gpui_kit::FontFallbacks::from_fonts(vec!["Microsoft YaHei UI".into()])),
+        ..gpui_kit::font("Segoe UI")
+    };
+    #[cfg(not(windows))]
+    gpui_kit::Font::default()
+}
+
+pub(crate) fn frame(font: &gpui_kit::Font, store: &Store) -> gpui_kit::Div {
+    let theme = store.theme();
+    div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .font(font.clone())
+        .when(!store.settings().ui_font.is_empty(), |root| root.font_family(store.settings().ui_font.clone()))
+        .bg(theme.color(ThemeColorName::Background))
+        .text_color(theme.color(ThemeColorName::Text))
+        .text_size(px(theme.metrics.body))
+        .line_height(gpui_kit::relative(ui::ROW_LINE))
+        .child(ui::presses())
+}
+
 type Ready = Box<dyn FnOnce(&'static str, &mut Window, &mut gpui_kit::App)>;
 pub struct Shell {
     pub(crate) store: Entity<Store>,
@@ -307,16 +332,8 @@ impl Shell {
             });
         })
         .detach();
-        #[cfg(windows)]
-        let font = gpui_kit::Font {
-            fallbacks: Some(gpui_kit::FontFallbacks::from_fonts(vec!["Microsoft YaHei UI".into()])),
-            ..gpui_kit::font("Segoe UI")
-        };
-        #[cfg(not(windows))]
-        let font = gpui_kit::Font::default();
-
         let mut shell = Self {
-            font,
+            font: font(),
             status: cx.new(|cx| StatusBar::new(store.clone(), cx)),
             prompts: cx.new(|cx| crate::prompts::Prompts::new(store.clone(), cx)),
             toast: cx.new(|cx| ui::Toast::new(store.clone(), cx)),
@@ -636,18 +653,8 @@ impl Render for Shell {
         let store = self.store.read(cx);
         let theme = store.theme();
         let m = &theme.metrics;
-        let mut root = div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .font(self.font.clone())
-            .when(!store.settings().ui_font.is_empty(), |root| root.font_family(store.settings().ui_font.clone()))
+        let mut root = frame(&self.font, store)
             .track_focus(&self.focus)
-            .bg(theme.color(ThemeColorName::Background))
-            .text_color(theme.color(ThemeColorName::Text))
-            .text_size(px(m.body))
-            .line_height(gpui_kit::relative(ui::ROW_LINE))
-            .child(ui::presses())
             .child(bar)
             .when_some(self.zoom_error.as_ref().filter(|_| shell), |root, error| {
                 root.child(ui::error_text_small("zoom-error", error.clone(), theme).debug_selector(|| "zoom-error".into()))

@@ -291,9 +291,10 @@ public struct DialogConfirmer: Confirmer {
         sheet.isOpaque = false
         sheet.backgroundColor = .clear
         let dialog = ConfirmDialog(
-            title: confirmation.title, description: confirmation.message, action: confirmation.action, danger: true,
+            title: confirmation.title, description: confirmation.message, action: confirmation.action, danger: confirmation.danger,
             identifier: confirmation.identifier, cancelTitle: confirmation.cancel,
             detail: Self.detail(confirmation, theme: settings.theme), windowHeight: window.contentLayoutRect.height,
+            alternativeKind: confirmation.danger ? .text : .danger,
             alternative: confirmation.other.map { title in
                 (title, { [weak sheet] in if let sheet { parent.endSheet(sheet, returnCode: .alertSecondButtonReturn) } })
             },

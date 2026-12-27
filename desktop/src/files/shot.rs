@@ -1,7 +1,7 @@
 //! Mirrors ProbeShots.swift. Reuse the terminal split and feed for the permissions sheet.
 use super::*;
 use crate::{shell::Shell, shot::ShotPage};
-async fn seed_search(core: &Core, executor: &gpui_kit::BackgroundExecutor) -> Result<(), String> {
+pub(crate) async fn connect(core: &Core, executor: &gpui_kit::BackgroundExecutor) -> Result<String, String> {
     let session = core.sessions().connect(rokan_app::backend::mock::SHOWCASE_HOSTS[0].into());
     let start = std::time::Instant::now();
     while !core
@@ -16,7 +16,7 @@ async fn seed_search(core: &Core, executor: &gpui_kit::BackgroundExecutor) -> Re
         }
         executor.timer(std::time::Duration::from_millis(10)).await;
     }
-    seed_recent(core, session).await
+    Ok(session)
 }
 pub(crate) async fn seed_recent(core: &Core, session: String) -> Result<(), String> {
     let files = core.files();
@@ -41,7 +41,8 @@ pub fn prepare(page: ShotPage, shell: Entity<Shell>, w: &mut Window, cx: &mut Ap
     let core = shell.read(cx).store.read(cx).core().clone();
     w.spawn(cx, async move |cx| {
         let executor = cx.background_executor().clone();
-        if let Err(e) = seed_search(&core, &executor).await {
+        let seeded = async { seed_recent(&core, connect(&core, &executor).await?).await };
+        if let Err(e) = seeded.await {
             eprintln!("SHOT search-files: {e}");
             return;
         }

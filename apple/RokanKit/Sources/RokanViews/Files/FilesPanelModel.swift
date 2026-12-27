@@ -401,8 +401,10 @@ enum FilesBody: Equatable {
         formBusy = false
     }
 
-    func run(_ status: PickStatus, _ action: @MainActor () async -> String?) async {
+    @discardableResult func run(_ status: PickStatus, _ action: @MainActor () async -> String?) async -> String? {
         let pick = status.start()
-        status.finish(pick, error: await action())
+        let error = await action()
+        status.finish(pick, error: error)
+        return error
     }
 }

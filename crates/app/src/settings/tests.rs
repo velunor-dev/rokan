@@ -26,6 +26,17 @@ async fn local_shell_round_trips_and_stays_local() {
     assert_eq!(Prefs::read(Some(br#"{"format":1,"local_shell":"nope"}"#)).local_shell, LocalShell::Auto);
 }
 
+#[tokio::test]
+async fn the_file_opener_round_trips() {
+    let (app, mock, _) = make(MockScenario::FirstRun).await;
+    assert_eq!(app.settings().state().file_opener, FileOpener::BuiltIn);
+    app.settings().set_file_opener(FileOpener::External).await.unwrap();
+    assert_eq!(saved(&mock)["file_opener"], "external");
+    let (again, _) = start(mock, "en").await;
+    assert_eq!(again.settings().state().file_opener, FileOpener::External);
+    assert_eq!(serde_json::to_value(FileOpener::BuiltIn).unwrap(), "built_in");
+}
+
 #[test]
 fn pin_preferences_round_trip_and_invalid_metrics_use_defaults() {
     let defaults = pin_document(json!({"format":1}));
@@ -309,6 +320,7 @@ fn defaults(ui_scale: u32) -> SettingsSnapshot {
         cost_lookup: true,
         cost_currency: CostCurrency::Region,
         command_bar: true,
+        file_opener: FileOpener::BuiltIn,
         editor_app: String::new(),
         editor_advanced: false,
         restore_connections: false,

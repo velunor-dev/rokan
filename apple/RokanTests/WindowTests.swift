@@ -614,6 +614,22 @@ import Testing
         #expect(viewMenu().items.contains { $0.keyEquivalent == "+" && $0.representedObject as? ShortcutAction == .toggleSidebar })
     }
 
+    @Test func aDocumentInFrontLeavesOnlyTheSharedMenuItems() async throws {
+        let fixture = try await Fixture.make(Fixture.populated)
+        defer { fixture.model.shutdown() }
+        let front = Box(false)
+        let target = MenuTarget(registry: ShortcutRegistry(), model: fixture.model, documentInFront: { front.value })
+        let enabled = { (action: ShortcutAction) in
+            let item = NSMenuItem()
+            item.representedObject = action
+            return target.validateMenuItem(item)
+        }
+        let (shared, others) = ([ShortcutAction.settings, .zoomIn, .zoomOut, .zoomReset], [ShortcutAction.find, .closeTab, .closePane, .newConnection])
+        #expect((shared + others).allSatisfy(enabled))
+        front.value = true
+        #expect(shared.allSatisfy(enabled) && !others.contains(where: enabled))
+    }
+
     @Test func menuFollowsLanguage() async throws {
         let (fixture, delegate) = try await present(Fixture.populated)
         defer { close(fixture, delegate) }

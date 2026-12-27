@@ -215,7 +215,7 @@ import UniformTypeIdentifiers
                 .environment(model.settings).environment(state).environment(model)
                 .environment(stores.sessions).environment(stores.hosts).environment(stores.editor).environment(stores.keys)
                 .environment(stores.importer).environment(stores.prompts)
-                .environment(stores.forwards).environment(stores.commands).environment(stores.files).environment(stores.transfers)
+                .environment(stores.forwards).environment(stores.commands).environment(stores.files).environment(stores.documents).environment(stores.transfers)
                 .environment(stores.ai).environment(stores.containers).environment(stores.monitor).environment(stores.activity).environment(stores.costs).environment(stores.plugins)
         )
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
@@ -272,6 +272,20 @@ import UniformTypeIdentifiers
         #expect(await settings.setEditorApp("/Applications/Some.app").message == nil)
         #expect(await settings.setEditorApp("Applications/Other.app").message?.isEmpty == false)
         #expect(settings.snapshot.editorApp == "/Applications/Some.app")
+    }
+
+    @Test func theFileOpenerIsSaved() async throws {
+        let fixture = try await Fixture.make(Fixture.populated)
+        defer { fixture.model.shutdown() }
+        let row = OpenerSetting(settings: fixture.model.settings, status: PickStatus())
+        #expect(row.selected == "built-in" && row.choices.map(\.value) == ["built-in", "external"])
+        for value in ["external", "built-in"] {
+            await row.pick(value).value
+            #expect(row.selected == value && row.status.error == nil)
+        }
+        fixture.app.mockFailNext(call: MockCall.saveSettings)
+        await row.pick("external").value
+        #expect(row.status.error != nil)
     }
 
     @Test func theEditorRowChoosesAndResets() async throws {

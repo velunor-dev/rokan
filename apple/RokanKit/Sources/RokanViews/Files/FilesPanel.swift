@@ -16,13 +16,16 @@ struct FilesPanel: View {
     @Environment(\.filePicker) private var picker
     @Environment(\.downloads) private var downloads
     @Environment(\.editorOpener) private var editor
+    @Environment(DocumentsStore.self) private var documents
+    @Environment(\.documentPresenter) private var presenter
     @Environment(\.pasteboard) private var pasteboard
     @State private var width: CGFloat = 0
 
     var body: some View {
         let actions = FileActions(
             store: files, model: window.files, status: window.filesStatus, confirmer: confirmer, transfers: transfers,
-            picker: picker, downloads: downloads, settings: settings, editor: editor, app: model, pasteboard: pasteboard
+            picker: picker, downloads: downloads, settings: settings, editor: editor,
+            documents: documents, presenter: presenter, app: model, pasteboard: pasteboard
         )
         let theme = settings.theme
         let forms = window.files

@@ -215,6 +215,7 @@ impl Store {
             ModelId::Editor
             | ModelId::Forwards
             | ModelId::Files
+            | ModelId::Documents
             | ModelId::Transfers
             | ModelId::Monitor
             | ModelId::Processes

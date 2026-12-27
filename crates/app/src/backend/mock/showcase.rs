@@ -271,6 +271,28 @@ pub(super) async fn overview(mock: Arc<MockBackend>, (sessions, forwards, files,
     feed(OVERVIEW[0].0, b"\x07") && feed(OVERVIEW[1].0, b"tail -f /var/log/app/app.log\r\n")
 }
 
+const EXAMPLE_CONF: &str = r#"server {
+    listen 443 ssl;
+    server_name example.com www.example.com;
+    root /var/www/example;
+
+    # 静态文件缓存 30 天
+    location ~* \.(js|css|png)$ {
+        expires 30d;
+        add_header Cache-Control "public";
+    }
+
+    location / {
+        try_files $uri $uri/ /index.php?$args;
+    }
+
+    location ~ \.php$ {
+        fastcgi_pass unix:/run/php/php8.2-fpm.sock;
+        include fastcgi_params;
+    }
+}
+"#;
+
 impl State {
     pub(super) fn skipped_rows(&self, source: Source) -> Vec<Skipped> {
         let mut skipped = self.import_skipped.clone();
@@ -543,6 +565,10 @@ impl State {
             remote.put_file("/home/mock/notes.txt", 12, modified, 0o644);
             remote.put_file("/home/mock/backup.tar.gz", 734_003_200, modified, 0o600);
             remote.put_other("/home/mock/app.sock");
+            remote.put_content("/etc/nginx/conf.d/example.conf", EXAMPLE_CONF, modified, 0o644);
+            remote.put_content("/etc/nginx/conf.d/legacy.conf", encoding_rs::GBK.encode(EXAMPLE_CONF).0, modified, 0o644);
+            remote.put_content("/usr/local/bin/app", b"\x7fELF\x02\x01\x01\0".repeat(2_048), modified, 0o755);
+            remote.put_file("/var/log/nginx/access.log", 3_435_973_836, modified, 0o644);
         }
     }
 

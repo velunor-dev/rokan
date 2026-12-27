@@ -41,6 +41,7 @@ import SwiftUI
     private var isolatedLog = IsolatedLog()
     #endif
     private(set) var windowController: MainWindowController?
+    private(set) var documentWindows: DocumentWindows?
     private(set) var promptPresenter: PromptPresenter?
     private(set) var conflictPresenter: PromptPresenter?
     private(set) var gate: QuitGate?
@@ -291,7 +292,14 @@ import SwiftUI
                 view.jumpPrompt(forward: forward)
             }
         }
-        registry.register(.settings) { model.navigate(to: .settings) }
+        let documentWindows = DocumentWindows(
+            app: model, documents: stores.documents, savesFrame: saveFrame, order: { [weak self] in self?.makeKeyAndOrderFront($0) },
+            unlock: { [weak self] in self?.raise(page: nil) }
+        )
+        self.documentWindows = documentWindows
+        registry.register(.settings) { [weak self] in
+            if documentWindows.inFront { self?.raise(page: .settings) } else { model.navigate(to: .settings) }
+        }
         registry.register(.newConnection) { [weak self] in
             guard let state = self?.windowController?.state else { return }
             Task { await state.newConnection(app: model, editor: stores.editor) }
@@ -338,7 +346,7 @@ import SwiftUI
         registry.register(.globalSearch) { [weak self] in self?.windowController?.state.focusSearch() }
         registry.register(.lock) { Task { await model.lockApp() } }
         self.model = model
-        menuTarget = MenuTarget(registry: registry, model: model)
+        menuTarget = MenuTarget(registry: registry, model: model, documentInFront: { documentWindows.inFront })
         let window = { @MainActor @Sendable [weak self] in self?.windowController?.window }
         let dialogs = DialogConfirmer(settings: settings, window: window)
         let confirmer = UnlockedConfirmer(model: model, presenter: dialogs)
@@ -363,6 +371,7 @@ import SwiftUI
             confirmer: confirmer, picker: picker, saver: saver, paths: paths, pasteboard: pasteboard, revealer: revealer, editor: editor,
             downloads: downloads
         )
+        .environment(\.documentPresenter, documentWindows)
         let windowController = MainWindowController(model: model, content: root, frameName: saveFrame ? "main" : nil)
         windowController.state.terminalReduceMotion = reduceMotion
         windowController.state.toasts.attach(to: windowController.window!, settings: settings)

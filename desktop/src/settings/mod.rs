@@ -375,8 +375,10 @@ mod tests {
     fn editor_app_row(cx: &mut TestAppContext) {
         let (store, _, cx) = fixture(cx, MockScenario::Showcase, "general");
         cx.update(|w, _| {
+            use gpui_kit::test::TestQueryExt as _;
             w.find("editor-choose");
             w.find("editor-reset");
+            assert_eq!(w.find_all_by_label(&t("ui-settings-file-opener")).len(), 1);
         });
         shutdown(&store, cx)
     }

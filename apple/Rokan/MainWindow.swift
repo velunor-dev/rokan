@@ -106,25 +106,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func layoutButtons() {
-        guard let window, let close = window.standardWindowButton(.closeButton),
-              let minimize = window.standardWindowButton(.miniaturizeButton), let zoom = window.standardWindowButton(.zoomButton),
-              let bar = close.superview, let container = bar.superview else { return }
-        let theme = model.settings.theme
-        let height = CGFloat(theme.metrics.h44)
-        if !window.styleMask.contains(.fullScreen) {
-            let frame = NSRect(x: container.frame.minX, y: window.frame.height - height, width: container.frame.width, height: height)
-            if container.frame != frame { container.frame = frame }
-            if bar.frame != container.bounds { bar.frame = container.bounds }
-        }
-        let target = bar.convert(NSPoint(x: theme.spacing(4), y: container.frame.midY), from: container.superview)
-        let dx = target.x - close.frame.minX
-        for button in [close, minimize, zoom] {
-            let frame = button.frame
-            let origin = NSPoint(x: frame.minX + dx, y: target.y - frame.height / 2)
-            if origin != frame.origin { button.setFrameOrigin(origin) }
-        }
-        let inset = zoom.convert(zoom.bounds, to: nil).maxX + theme.spacing(3)
-        if state.leadingInset != inset { state.leadingInset = inset }
+        window?.layoutTitleButtons(model.settings.theme, state)
     }
 
     private func observe() {

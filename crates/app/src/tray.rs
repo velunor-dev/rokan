@@ -2,8 +2,10 @@
 //! Display names come from the local connection catalog. Debug output omits names and rendered text.
 //! Recheck activity after import settles. Keep the interrupted work from a postponed relaunch
 //! until consent, rendering its counts in the current language when presentation is ready.
+//! A consent covers the edits made before its question, any later one asks again.
 
 use crate::app::{Core, ModelId};
+use crate::documents::Documents;
 use crate::forwards::{ForwardState, Forwards};
 use crate::i18n::{self, Arg, Text};
 use crate::monitor::Monitor;
@@ -136,42 +138,34 @@ pub(crate) struct Quit {
     #[cfg(feature = "mock")]
     snapshots: u64,
     pending: Option<Pending>,
-    confirmed: bool,
+    asked: u64,
+    confirmed: Option<u64>,
 }
 
 impl Quit {
-    fn decide(&mut self, request: Pending, summary: Option<String>) -> QuitStep {
-        let lang = i18n::current_tag();
-        let text = match request {
-            Pending::Settle => {
-                self.pending = Some(Pending::Settle);
-                return QuitStep::Wait;
-            }
-            Pending::Quit => {
-                self.pending = None;
-                let Some(message) = summary.filter(|_| !self.confirmed) else {
-                    return QuitStep::Go;
-                };
-                ConfirmText {
-                    title: Text::new("ui-quit-busy-title").render(lang),
-                    message,
-                    action: Text::new("ui-quit").render(lang),
+    fn decide(&mut self, request: Pending, message: Option<String>, edits: u64) -> QuitStep {
+        self.pending = Some(request);
+        self.asked = edits;
+        let (title, message, action) = match request {
+            Pending::Settle => return QuitStep::Wait,
+            Pending::Quit => ("ui-quit-busy-title", message.filter(|_| self.confirmed != Some(edits)), "ui-quit"),
+            Pending::Relaunch(_) => {
+                if message.is_none() {
+                    self.confirmed = Some(edits);
                 }
-            }
-            Pending::Relaunch(counts) => {
-                let Some(message) = counts.relaunch_summary(lang) else {
-                    self.confirmed = true;
-                    return QuitStep::Go;
-                };
-                ConfirmText {
-                    title: Text::new("ui-update-relaunch-title").render(lang),
-                    message,
-                    action: Text::new("ui-update-relaunch").render(lang),
-                }
+                ("ui-update-relaunch-title", message, "ui-update-relaunch")
             }
         };
-        self.pending = Some(request);
-        QuitStep::Ask(text)
+        let Some(message) = message else {
+            self.pending = None;
+            return QuitStep::Go;
+        };
+        let lang = i18n::current_tag();
+        QuitStep::Ask(ConfirmText {
+            title: Text::new(title).render(lang),
+            message,
+            action: Text::new(action).render(lang),
+        })
     }
 }
 
@@ -183,6 +177,7 @@ pub struct Tray {
     pub(crate) sessions: Arc<Sessions>,
     pub(crate) forwards: Arc<Forwards>,
     pub(crate) transfers: Arc<Transfers>,
+    pub(crate) documents: Arc<Documents>,
     pub(crate) monitor: Arc<Monitor>,
     pub(crate) pins: Arc<crate::pins::Pins>,
     pub(crate) tunnels: Arc<crate::tunnels::Tunnels>,
@@ -240,7 +235,7 @@ impl Tray {
                     transfers: transfers.unfinished,
                     tunnels: self.tunnels.running().into(),
                 };
-                let quit_summary = counts.quit_summary(&lang);
+                let quit_summary = lines(counts.quit_summary(&lang), self.unsaved(&lang));
                 TraySnapshot {
                     icon,
                     sessions,
@@ -261,7 +256,7 @@ impl Tray {
                     transfers_percent: transfers.percent.map(|percent| percent as u8),
                     transfers_summary: transfers.summary,
                     quit_pending: self.quit_pending(),
-                    busy: quit_summary.is_some(),
+                    busy: quit_summary.is_some() || self.documents.any(),
                     quit_summary,
                 }
             },
@@ -272,36 +267,42 @@ impl Tray {
                 state.transfers.clear();
                 state.transfers_percent = None;
                 state.transfers_summary.clear();
+                let lang = i18n::current_tag();
+                state.quit_summary = lines(state.counts.quit_summary(lang), self.unsaved(lang));
             },
         )
     }
 
     pub fn request_quit(&self, settling: bool) -> QuitStep {
         if settling {
-            self.request(Pending::Settle, None)
+            self.request(Pending::Settle)
         } else {
-            self.request(Pending::Quit, self.state().quit_summary)
+            self.request(Pending::Quit)
         }
     }
 
     pub fn request_relaunch(&self) -> QuitStep {
-        self.request(Pending::Relaunch(self.state().counts), None)
+        self.request(Pending::Relaunch(self.state().counts))
     }
 
     pub fn after_settle(&self) -> QuitStep {
-        let snapshot = self.state();
-        self.change_quit(|quit| match quit.pending {
-            None => QuitStep::Refuse,
-            Some(request @ Pending::Relaunch(_)) => quit.decide(request, None),
-            Some(_) => quit.decide(Pending::Quit, snapshot.quit_summary),
-        })
+        let pending = self.quit.lock().unwrap().pending;
+        let request = match pending {
+            None => return QuitStep::Refuse,
+            Some(Pending::Settle) => Pending::Quit,
+            Some(request) => request,
+        };
+        let (edits, message) = self.message(request);
+        self.change_quit(|quit| quit.decide(request, message, edits))
     }
 
     pub fn answer_quit(&self, yes: bool) {
         self.change_quit(|quit| {
             if matches!(quit.pending, Some(Pending::Quit | Pending::Relaunch(_))) {
                 quit.pending = None;
-                quit.confirmed |= yes;
+                if yes {
+                    quit.confirmed = Some(quit.asked);
+                }
             }
         });
     }
@@ -309,15 +310,39 @@ impl Tray {
 
 impl Tray {
     pub fn abandon_quit(&self) {
-        self.quit.lock().unwrap().confirmed = false;
+        self.quit.lock().unwrap().confirmed = None;
     }
 
-    fn request(&self, request: Pending, summary: Option<String>) -> QuitStep {
+    fn unsaved(&self, lang: &str) -> Option<String> {
+        let names = self.documents.unsaved();
+        if names.is_empty() {
+            return None;
+        }
+        let shown = self.core.while_unlocked(|| i18n::list(&names, lang));
+        let names = shown.unwrap_or_else(|| names.len().to_string());
+        Some(Text::new("tray-quit-unsaved").arg("names", Arg::Str(names)).render(lang))
+    }
+
+    fn message(&self, request: Pending) -> (u64, Option<String>) {
+        let edits = self.documents.edits();
+        let message = match request {
+            Pending::Settle => None,
+            Pending::Quit => self.state().quit_summary,
+            Pending::Relaunch(counts) => {
+                let lang = i18n::current_tag();
+                lines(counts.relaunch_summary(lang), self.unsaved(lang))
+            }
+        };
+        (edits, message)
+    }
+
+    fn request(&self, request: Pending) -> QuitStep {
+        let (edits, message) = self.message(request);
         self.change_quit(|quit| {
             if quit.pending.is_some() {
                 return QuitStep::Refuse;
             }
-            quit.decide(request, summary)
+            quit.decide(request, message, edits)
         })
     }
 
@@ -382,6 +407,10 @@ impl TrayCounts {
     }
 }
 
+fn lines(first: Option<String>, second: Option<String>) -> Option<String> {
+    first.into_iter().chain(second).reduce(|first, second| format!("{first}\n{second}"))
+}
+
 impl TransfersSnapshot {
     fn needs_attention(&self) -> bool {
         self.failed != 0 || !self.conflicts.is_empty() || !self.alerts.is_empty()
@@ -402,6 +431,78 @@ mod tests {
     use rokan_core::ssh::{FileError, ManagerError, SessionEvent, SftpError};
     use rokan_term::session::TermEvent;
     use std::time::Duration;
+
+    #[tokio::test]
+    async fn unsaved_files_are_named_before_quitting() {
+        let env = transfer::env().await;
+        let tray = env.app.tray();
+        let open = |row: &str| {
+            let place = crate::files::FilesPlace {
+                session: env.session.clone(),
+                dir: transfer::HOME.into(),
+                visit: env.visit(),
+            };
+            env.app.documents().open(place, row.into()).unwrap()
+        };
+        let documents = [open("b.txt"), open("big.bin")];
+        env.app.sessions().close_session(env.session.clone());
+        env.settle().await;
+        assert!(tray.state().busy);
+        assert_eq!(tray.request_quit(false), QuitStep::Go);
+
+        documents.iter().for_each(|document| document.edited(1));
+        let unsaved = "Unsaved files: b.txt, big.bin. Their changes will be lost when you quit.";
+        assert_eq!(tray.state().quit_summary.as_deref(), Some(unsaved));
+        assert!(matches!(tray.request_quit(false), QuitStep::Ask(text) if text.message == unsaved));
+        tray.answer_quit(false);
+        assert!(matches!(tray.request_relaunch(), QuitStep::Ask(text) if text.message == unsaved));
+        tray.answer_quit(false);
+
+        env.app.sessions().open_local();
+        let running = tray.state().counts.quit_summary("en").unwrap();
+        assert_eq!(tray.state().quit_summary, Some(format!("{running}\n{unsaved}")));
+        env.app.set_password(None, "a".into()).await.unwrap();
+        env.app.lock().await;
+        let hidden = unsaved.replace("b.txt, big.bin", "2");
+        assert_eq!(tray.state().quit_summary, Some(format!("{running}\n{hidden}")));
+
+        documents.iter().for_each(|document| document.close());
+        assert_eq!(tray.state().quit_summary, Some(running));
+    }
+
+    #[tokio::test]
+    async fn new_edits_end_an_earlier_consent_and_a_save_settles_a_relaunch() {
+        let env = transfer::env().await;
+        let tray = env.app.tray();
+        env.mock.remote(env.connection).put_content("/home/mock/b.txt", "b", transfer::TIME, 0o644);
+        let place = crate::files::FilesPlace {
+            session: env.session.clone(),
+            dir: transfer::HOME.into(),
+            visit: env.visit(),
+        };
+        let document = env.app.documents().open(place, "b.txt".into()).unwrap();
+        env.app.sessions().close_session(env.session.clone());
+        env.settle().await;
+        assert_eq!(tray.request_relaunch(), QuitStep::Go);
+        for change in 1..3 {
+            document.edited(change);
+            assert!(matches!(tray.request_quit(false), QuitStep::Ask(_)));
+            tray.answer_quit(true);
+            assert_eq!(tray.request_quit(false), QuitStep::Go);
+        }
+
+        document.edited(3);
+        assert!(matches!(tray.request_quit(false), QuitStep::Ask(_)));
+        document.edited(4);
+        tray.answer_quit(true);
+        assert!(matches!(tray.request_quit(false), QuitStep::Ask(_)));
+        tray.answer_quit(false);
+        assert!(matches!(tray.request_relaunch(), QuitStep::Ask(_)));
+        assert!(document.save(4, "c".into(), false).await);
+        assert_eq!(tray.after_settle(), QuitStep::Go);
+        assert!(!tray.quit_pending());
+        assert_eq!(tray.request_quit(false), QuitStep::Go);
+    }
 
     #[tokio::test]
     async fn quit_rechecks_activity_and_owns_the_request_until_answered() {

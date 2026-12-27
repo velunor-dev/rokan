@@ -21,12 +21,16 @@ import RokanKit
     let downloads: String
     let settings: SettingsStore
     let editor: any EditorOpener
+    let documents: DocumentsStore
+    let presenter: (any DocumentPresenter)?
     let app: AppModel
     let pasteboard: any RokanKit.Pasteboard
 
     func perform(_ action: FileAction, at place: FilesPlace, revision: UInt64, rows: [(id: String, name: String)]) async {
         switch action {
         case .open: if let row = rows.first { await open(at: place, row: row.id) }
+        case .openBuiltIn: if let row = rows.first { openBuiltIn(at: place, row: row.id, status.start()) }
+        case .openExternal: if let row = rows.first { await openExternal(at: place, row: row.id, status.start()) }
         case .rename: if let row = rows.first { rename(at: place, revision: revision, row: row.id, name: row.name) }
         case .newFolder: name(at: place, revision: revision, row: nil, draft: "")
         case .refresh: await model.run(status) { await store.refresh(session: place.session).message }
@@ -129,22 +133,42 @@ import RokanKit
 
     func open(at place: FilesPlace, row: String) async {
         let pick = status.start()
-        let lock = app.lockGeneration
         switch await store.enter(at: place, row: row) {
         case .failure(let refusal): status.finish(pick, error: refusal.message)
         case .success(true): status.finish(pick, error: nil)
         case .success(false):
-            switch await transfers.edit(at: place, row: row) {
-            case .failure(let refusal):
-                if shows(place) { status.fail(refusal.message) }
-            case .success(let path):
-                guard app.lockGeneration == lock else { return }
-                if await editor.open(path, with: settings.snapshot.editorApp) {
-                    status.finish(pick, error: nil)
-                } else if shows(place) {
-                    status.fail(L("ui-files-editor-failed"))
-                }
+            switch settings.snapshot.fileOpener {
+            case .builtIn: openBuiltIn(at: place, row: row, pick)
+            case .external: await openExternal(at: place, row: row, pick)
             }
+        }
+    }
+
+    private func openBuiltIn(at place: FilesPlace, row: String, _ pick: Int) {
+        switch documents.open(at: place, row: row) {
+        case .failure(let refusal): status.finish(pick, error: refusal.message)
+        case .success(let document):
+            status.finish(pick, error: nil)
+            presenter?.show(document, from: DocumentSource {
+                await edit(at: place, row: row)
+            } download: {
+                await transfers.download(at: place, rows: [row], to: downloads).message
+            })
+        }
+    }
+
+    private func openExternal(at place: FilesPlace, row: String, _ pick: Int) async {
+        guard let problem = await edit(at: place, row: row) else { return status.finish(pick, error: nil) }
+        if shows(place) { status.fail(problem) }
+    }
+
+    private func edit(at place: FilesPlace, row: String) async -> String? {
+        let lock = app.lockGeneration
+        switch await transfers.edit(at: place, row: row) {
+        case .failure(let refusal): return refusal.message
+        case .success(let path):
+            guard app.lockGeneration == lock, await !editor.open(path, with: settings.snapshot.editorApp) else { return nil }
+            return L("ui-files-editor-failed")
         }
     }
 
@@ -204,6 +228,8 @@ import RokanKit
     static func label(_ action: FileAction) -> (String, String) {
         switch action {
         case .open: (L("ui-files-action-open"), "files-menu-open")
+        case .openBuiltIn: (L("ui-files-action-open-built-in"), "files-menu-open-built-in")
+        case .openExternal: (L("ui-files-action-open-external"), "files-menu-open-external")
         case .download: (L("ui-files-download"), "files-menu-download")
         case .copyPath: (L("ui-files-copy-path"), "files-menu-copy-path")
         case .rename: (L("ui-files-action-rename"), "files-menu-rename")

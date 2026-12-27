@@ -89,6 +89,7 @@ public struct Root: View {
         .environment(stores.activity)
         .environment(stores.sessions)
         .environment(stores.files)
+        .environment(stores.documents)
         .environment(stores.hosts)
         .environment(stores.editor)
         .environment(stores.importer)

@@ -5,9 +5,12 @@
 //! The root binds focus as a gpui-base control root, so keyboard focus reveals the whole editor.
 //! Editors expose the multi-line text role, which tells them apart from single-line fields.
 //! A reader is read-only, not disabled: a disabled gpui-base editor takes no focus, so its text could not be selected.
+//! A document looks like the terminal and leaves the search keys to its window. A part of a large file starts at a line
+//! that may still be unknown, so its numbers stay blank until then, in a column as wide as they can get.
 use super::*;
 use base::input::{Editor, EditorLineNumberRenderer, EditorState, InputAccessibility, InputEditorStyle, LineDecoration};
 use gpui_kit::{Focusable as _, Hsla, Pixels, ShapedLine, TextStyle, base::A11yDisabledExt as _};
+use rokan_term::palette::Palette;
 pub fn state(label: impl Into<SharedString>, value: impl Into<SharedString>, read_only: bool, w: &mut Window, cx: &mut App) -> Entity<EditorState> {
     editor_state(label.into(), value.into(), true, read_only, w, cx)
 }
@@ -21,6 +24,16 @@ pub fn reader_state(label: impl Into<SharedString>, value: impl Into<SharedStrin
     state.update(cx, |s, cx| {
         s.set_soft_wrap(true, w, cx);
         s.set_readonly(true, cx)
+    });
+    state
+}
+
+pub fn document_state(label: impl Into<SharedString>, w: &mut Window, cx: &mut App) -> Entity<EditorState> {
+    let state = editor_state(label.into(), "".into(), true, false, w, cx);
+    state.update(cx, |s, cx| {
+        s.set_auto_close(false, w, cx);
+        s.set_soft_wrap(true, w, cx);
+        s.set_searchable(false, cx)
     });
     state
 }
@@ -69,6 +82,8 @@ struct Gutter {
     color: Hsla,
     gap: Pixels,
     width: Pixels,
+    above: Option<u64>,
+    digits: usize,
 }
 
 impl EditorLineNumberRenderer for Gutter {
@@ -77,7 +92,7 @@ impl EditorLineNumberRenderer for Gutter {
             return (px(0.), px(0.));
         }
         let font = w.text_system().resolve_font(&style.font());
-        let width = w.text_system().layout_width(font, self.size, '0') * digits;
+        let width = w.text_system().layout_width(font, self.size, '0') * digits.max(self.digits);
         (width.max(self.width), self.gap)
     }
 
@@ -85,7 +100,10 @@ impl EditorLineNumberRenderer for Gutter {
         let mut style = style.clone();
         style.font_size = self.size.into();
         style.color = self.color;
-        ().shape_line_number(number, false, &style, w, cx)
+        match self.above {
+            Some(above) => ().shape_line_number(number + above as usize, false, &style, w, cx),
+            None => w.text_system().shape_line("".into(), self.size, &[], None),
+        }
     }
 }
 
@@ -116,8 +134,37 @@ pub fn code_editor(state: &Entity<EditorState>, t: &Theme) -> CodeEditor {
             color: t.tertiary_label,
             gap: px(6. * t.metrics.scale),
             width: px(t.metrics.h44),
+            above: Some(0),
+            digits: 0,
         },
     )
+}
+pub fn document_editor(state: &Entity<EditorState>, palette: &Palette, (above, digits): (Option<u64>, usize), t: &Theme) -> CodeEditor {
+    let CodeEditor(state, style, surface, gutter) = code_editor(state, t);
+    let [foreground, background] = [palette.foreground, palette.background].map(terminal_color);
+    CodeEditor(
+        state,
+        InputEditorStyle {
+            foreground,
+            background,
+            editor_active_line: Some(foreground.opacity(0.06)),
+            ..style
+        },
+        surface
+            .bg(background)
+            .text_color(foreground)
+            .text_size(px(t.terminal_size))
+            .line_height(px((t.terminal_size * 1.5).round())),
+        Gutter {
+            gap: px(t.metrics.spacing[2]),
+            above,
+            digits,
+            ..gutter
+        },
+    )
+}
+pub fn terminal_color(color: rokan_term::vte::ansi::Rgb) -> Hsla {
+    gpui_kit::rgb(u32::from_be_bytes([0, color.r, color.g, color.b])).into()
 }
 impl Styled for CodeEditor {
     fn style(&mut self) -> &mut gpui_kit::StyleRefinement {

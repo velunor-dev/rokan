@@ -459,7 +459,7 @@ import Testing
         let shell = Shell(model: model, registry: ShortcutRegistry(), sessions: stores.sessions, samples: samples)
             .environment(model.settings).environment(window).environment(model).environment(stores.sessions).environment(stores.prompts)
             .environment(stores.hosts).environment(stores.editor).environment(stores.importer).environment(stores.keys)
-            .environment(stores.forwards).environment(stores.commands).environment(stores.files).environment(stores.transfers)
+            .environment(stores.forwards).environment(stores.commands).environment(stores.files).environment(stores.documents).environment(stores.transfers)
             .environment(stores.ai).environment(stores.containers).environment(stores.monitor).environment(stores.processes).environment(stores.activity).environment(stores.costs).environment(stores.plugins)
             .environment(\.updates, updates).environment(\._accessibilityReduceMotion, false)
         let hosting = NSHostingView(rootView: AnyView(shell))

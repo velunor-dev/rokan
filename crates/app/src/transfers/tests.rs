@@ -20,16 +20,16 @@ use std::time::{Duration, Instant};
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
-pub(super) const HOME: &str = "/home/mock";
-pub(super) const TIME: u64 = 1_700_000_000;
+pub(crate) const HOME: &str = "/home/mock";
+pub(crate) const TIME: u64 = 1_700_000_000;
 const FIVE: [&str; 5] = ["/l/1.bin", "/l/2.bin", "/l/3.bin", "/l/4.bin", "/l/5.bin"];
 
 pub(crate) type Env = crate::testing::Env<Fixture>;
 
 pub(crate) struct Fixture {
     pub(crate) transfers: Arc<Transfers>,
-    pub(super) connection: Uuid,
-    pub(super) session: String,
+    pub(crate) connection: Uuid,
+    pub(crate) session: String,
 }
 
 pub(crate) async fn env() -> Env {
@@ -120,7 +120,7 @@ impl Env {
         self.app.files().remote(session).map_or(0, |remote| remote.epoch)
     }
 
-    pub(super) fn visit(&self) -> u64 {
+    pub(crate) fn visit(&self) -> u64 {
         self.app.files().state(self.session.clone()).visit
     }
 

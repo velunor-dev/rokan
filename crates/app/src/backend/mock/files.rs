@@ -9,10 +9,13 @@
 //! when a test needs it.
 //! shortcut: invalid renames and removes succeed (a directory into its own subtree, of `/`, onto the
 //! name of an entry that is not `addressable`), refuse them when a test needs it.
+//! A file put without content answers reads with log lines made from the offset. One whose mode
+//! lacks the owner's write bit is not writable. The host runs no scripts unless `shell` is set.
 //! shortcut: a `fail_next` error is returned before a killed link's `Closed`, check the kill first
 //! when a test needs it.
 
 use super::*;
+use std::fmt::Write as _;
 
 pub struct MockRemote {
     pub(super) connection: Uuid,
@@ -26,13 +29,18 @@ pub(super) struct Remote {
     ignore_modes: bool,
     lsetstat: bool,
     windows: bool,
+    delay: Duration,
+    shell: Option<Box<Shell>>,
     nodes: Vec<Node>,
 }
+
+type Shell = dyn Fn(&str) -> Option<String> + Send;
 
 struct Node {
     dir: String,
     entry: Entry,
     to: Option<String>,
+    content: Option<Vec<u8>>,
 }
 
 impl MockRemote {
@@ -46,6 +54,8 @@ impl MockRemote {
                 ignore_modes: false,
                 lsetstat: false,
                 windows: false,
+                delay: Duration::ZERO,
+                shell: None,
                 nodes: Vec::new(),
             }),
         });
@@ -94,6 +104,34 @@ impl MockRemote {
         self.lock().put(path, meta, None);
     }
 
+    pub fn put_content(&self, path: &str, content: impl Into<Vec<u8>>, modified: u64, mode: u32) {
+        let content = content.into();
+        self.put_file(path, content.len() as u64, modified, mode);
+        self.lock().find(&clean("/", path)).content = Some(content);
+    }
+
+    pub fn report(&self, path: &str, size: u64, modified: Option<u64>) {
+        let mut remote = self.lock();
+        let node = remote.find(path);
+        (node.entry.meta.size, node.entry.meta.modified) = (Some(size), modified);
+    }
+
+    pub fn content(&self, path: &str) -> Option<Vec<u8>> {
+        self.lock().find(path).content.clone()
+    }
+
+    pub fn delay(&self, each: Duration) {
+        self.lock().delay = each;
+    }
+
+    pub fn shell(&self, answer: impl Fn(&str) -> Option<String> + Send + 'static) {
+        self.lock().shell = Some(Box::new(answer));
+    }
+
+    pub(super) fn host_output(&self, script: &str) -> Option<Vec<u8>> {
+        self.lock().shell.as_ref()?(script).map(String::into_bytes)
+    }
+
     pub fn put_link(&self, path: &str, to: &str) {
         self.lock().put(path, bare(Kind::Symlink), Some(to.to_owned()));
     }
@@ -107,6 +145,7 @@ impl MockRemote {
             dir: dir.to_owned(),
             entry,
             to: None,
+            content: None,
         });
     }
 
@@ -188,6 +227,7 @@ impl Remote {
                 owner: Some("root".into()),
             },
             to,
+            content: None,
         });
     }
 
@@ -200,6 +240,12 @@ impl Remote {
             .iter()
             .find(|node| node.dir == dir && node.entry.name == name && node.entry.addressable)
             .map(|node| (node.entry.meta.clone(), node.to.clone()))
+    }
+
+    fn find(&mut self, path: &str) -> &mut Node {
+        let (dir, name) = split(path);
+        let node = self.nodes.iter_mut().find(|node| node.dir == dir && node.entry.name == name);
+        node.expect("the file is not there")
     }
 
     fn lstat(&self, path: &str) -> Result<Metadata, SftpError> {
@@ -321,6 +367,7 @@ impl Remote {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct MockFiles {
     pub(super) mock: Arc<MockBackend>,
     pub(super) remote: Arc<MockRemote>,
@@ -343,12 +390,20 @@ impl MockFiles {
         detail: String,
         work: impl FnOnce(&mut Remote) -> BResult<T> + Send + 'a,
     ) -> BoxFuture<'a, BResult<T>> {
-        self.mock.run_with(op, Some(detail), move |_| {
+        let delay = self.remote.lock().delay;
+        let step = self.mock.run_with(op, Some(detail), move |_| {
             let mut remote = self.remote.lock();
             if remote.generation != self.generation {
                 return Err(file_error(SftpError::Closed));
             }
             work(&mut remote)
+        });
+        if delay.is_zero() {
+            return step;
+        }
+        Box::pin(async move {
+            tokio::time::sleep(delay).await;
+            step.await
         })
     }
 
@@ -432,6 +487,86 @@ impl FilesLink for MockFiles {
             remote.tree(&root).map_err(file_error)
         })
     }
+
+    fn open(&self, path: String) -> BoxFuture<'_, BResult<Arc<dyn FileReader>>> {
+        self.at(method::FILES_OPEN, path, |remote, path| {
+            let (path, _) = remote.stat(path)?;
+            Ok(Arc::new(MockReader { files: self.clone(), path }) as Arc<dyn FileReader>)
+        })
+    }
+
+    fn writable(&self, path: String) -> BoxFuture<'_, BResult<bool>> {
+        self.at(method::FILES_WRITABLE, path, |remote, path| {
+            Ok(remote.stat(path)?.1.mode.is_none_or(|mode| mode & 0o200 != 0))
+        })
+    }
+
+    fn replace(&self, path: String, bytes: Vec<u8>, expect: Option<(u64, u64)>, sent: Arc<AtomicU64>) -> BoxFuture<'_, BResult<Option<(u64, u64)>>> {
+        self.run(method::FILES_REPLACE, format!("{} {path}", method::FILES_REPLACE), move |remote| {
+            let path = clean(&remote.home, &path);
+            let (path, mut meta) = match remote.stat(&path) {
+                Err(SftpError::NotFound) if expect.is_none() => (
+                    path,
+                    Metadata {
+                        modified: Some(0),
+                        ..bare(Kind::File)
+                    },
+                ),
+                Err(SftpError::NotFound) => return Err(file_error(FileError::Exists)),
+                found => found.map_err(file_error)?,
+            };
+            if expect.is_some() && meta.size.zip(meta.modified) != expect {
+                return Err(file_error(FileError::Exists));
+            }
+            sent.store(bytes.len() as u64, Ordering::SeqCst);
+            (meta.size, meta.modified) = (Some(bytes.len() as u64), meta.modified.map(|at| at + 1));
+            let now = meta.size.zip(meta.modified);
+            remote.put(&path, meta, None);
+            remote.find(&path).content = Some(bytes);
+            Ok(now)
+        })
+    }
+}
+
+struct MockReader {
+    files: MockFiles,
+    path: String,
+}
+
+impl FileReader for MockReader {
+    fn meta(&self) -> BoxFuture<'_, BResult<Metadata>> {
+        self.files.at(method::FILES_META, self.path.clone(), |remote, path| remote.lstat(path))
+    }
+
+    fn read(&self, range: Range<u64>) -> BoxFuture<'_, BResult<Vec<u8>>> {
+        let detail = format!("{} {} {}..{}", method::FILES_READ, self.path, range.start, range.end);
+        self.files.run(method::FILES_READ, detail, move |remote| {
+            let meta = remote.lstat(&self.path).map_err(file_error)?;
+            let content = &remote.find(&self.path).content;
+            let size = content.as_ref().map_or(meta.size.unwrap_or(0), |content| content.len() as u64);
+            let (start, end) = (range.start.min(size), range.end.min(size));
+            Ok(match content {
+                Some(content) => content[start as usize..end as usize].to_vec(),
+                None => log_lines(start..end),
+            })
+        })
+    }
+}
+
+fn log_lines(range: Range<u64>) -> Vec<u8> {
+    const LINE: u64 = 64;
+    let lines = range.start / LINE..range.end.div_ceil(LINE);
+    let skip = (range.start - lines.start * LINE) as usize;
+    let mut text = String::with_capacity(((lines.end - lines.start) * LINE) as usize);
+    for n in lines {
+        let (hour, minute, second) = (n / 3600 % 24, n / 60 % 60, n % 60);
+        let (took, worker) = (n * 7 % 900, n % 16);
+        let _ = writeln!(
+            text,
+            "{hour:02}:{minute:02}:{second:02} GET /orders/{n:015} 200 {took:>5} ms worker-{worker:>02}...."
+        );
+    }
+    text.into_bytes()[skip..][..(range.end - range.start) as usize].to_vec()
 }
 
 impl MockBackend {

@@ -13,6 +13,7 @@
 // that work to ask(preparing:), so a lock during it drops the question even when the app is unlocked again by then.
 // QuitGate and the reset on the boot page use the presenter itself: both also ask while there is no open shell.
 import AppKit
+import class RokanCore.Document
 import struct RokanCore.ActionPrompt
 import struct RokanCore.HostForwardLine
 import enum RokanCore.PromptAnswer
@@ -48,6 +49,7 @@ public struct Confirmation: Equatable, Sendable {
     public let keepsTitle: String?
     public let keeps: [HostForwardLine]
     public let option: ConfirmationOption?
+    public let danger: Bool
 
     init(_ prompt: ActionPrompt) {
         self.init(title: prompt.title, message: prompt.message, action: prompt.action, other: prompt.other,
@@ -56,7 +58,7 @@ public struct Confirmation: Equatable, Sendable {
 
     public init(title: String, message: String, action: String, other: String? = nil, cancel: String, identifier: String,
                 warning: String? = nil, grants: [SecretGrant] = [], stopsTitle: String? = nil, stops: [HostForwardLine] = [],
-                keepsTitle: String? = nil, keeps: [HostForwardLine] = [], option: ConfirmationOption? = nil) {
+                keepsTitle: String? = nil, keeps: [HostForwardLine] = [], option: ConfirmationOption? = nil, danger: Bool = true) {
         self.title = title
         self.message = message
         self.action = action
@@ -70,6 +72,7 @@ public struct Confirmation: Equatable, Sendable {
         self.keepsTitle = keepsTitle
         self.keeps = keeps
         self.option = option
+        self.danger = danger
     }
 }
 
@@ -117,6 +120,21 @@ public protocol Revealer: Sendable {
 
 public protocol EditorOpener: Sendable {
     @MainActor func open(_ path: String, with app: String) async -> Bool
+}
+
+public struct DocumentSource {
+    public typealias Action = @MainActor () async -> String?
+
+    public let openExternal: Action
+    public let download: Action
+
+    public init(openExternal: @escaping Action, download: @escaping Action) {
+        (self.openExternal, self.download) = (openExternal, download)
+    }
+}
+
+public protocol DocumentPresenter: Sendable {
+    @MainActor func show(_ document: Document, from source: DocumentSource)
 }
 
 public protocol Pasteboard: Sendable {
@@ -377,5 +395,6 @@ extension EnvironmentValues {
     @Entry public var urlOpener: any URLOpener = WorkspaceOpener()
     @Entry public var revealer: any Revealer = WorkspaceRevealer()
     @Entry public var editorOpener: any EditorOpener = WorkspaceEditorOpener()
+    @Entry public var documentPresenter: (any DocumentPresenter)? = nil
     @Entry public var downloads: String = URL.downloadsDirectory.path
 }

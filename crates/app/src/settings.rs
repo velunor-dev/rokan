@@ -72,7 +72,7 @@ const DEFAULT_LIMIT: u32 = 85;
 pub const IDLE_MINUTES: [u32; 6] = [0, 1, 5, 15, 30, 60];
 pub const DESKTOP_REFRESH_SECONDS: [u32; 5] = [2, 5, 10, 30, 60];
 const DEFAULT_DESKTOP_REFRESH: u32 = 5;
-const PORTABLE: [&str; 36] = [
+const PORTABLE: [&str; 37] = [
     "language",
     "ui_scale",
     "density",
@@ -86,6 +86,7 @@ const PORTABLE: [&str; 36] = [
     "osc52_write",
     "option_as_meta",
     "command_bar",
+    "file_opener",
     "editor_advanced",
     "files_follow",
     "files_show_hidden",
@@ -110,7 +111,7 @@ const PORTABLE: [&str; 36] = [
     "layouts",
     "shortcuts",
 ];
-pub(crate) const MODELS: [ModelId; 30] = [
+pub(crate) const MODELS: [ModelId; 31] = [
     ModelId::Ai,
     ModelId::App,
     ModelId::Hosts,
@@ -127,6 +128,7 @@ pub(crate) const MODELS: [ModelId; 30] = [
     ModelId::Batch,
     ModelId::Commands,
     ModelId::Files,
+    ModelId::Documents,
     ModelId::Transfers,
     ModelId::Monitor,
     ModelId::CertAlerts,
@@ -169,6 +171,7 @@ pub struct SettingsSnapshot {
     pub cost_lookup: bool,
     pub cost_currency: CostCurrency,
     pub command_bar: bool,
+    pub file_opener: FileOpener,
     pub editor_app: String,
     pub editor_advanced: bool,
     pub restore_connections: bool,
@@ -208,6 +211,15 @@ pub enum LocalShell {
     PowerShell,
     Cmd,
     Wsl,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
+pub enum FileOpener {
+    #[default]
+    BuiltIn,
+    External,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -544,6 +556,7 @@ struct Prefs {
     cert_notice: bool,
     costs: CostPrefs,
     command_bar: bool,
+    file_opener: FileOpener,
     editor_app: Option<String>,
     editor_advanced: bool,
     files_follow: bool,
@@ -611,6 +624,7 @@ impl SettingsModel {
             cost_lookup: state.prefs.costs.lookup,
             cost_currency: state.prefs.costs.currency.clone(),
             command_bar: state.prefs.command_bar,
+            file_opener: state.prefs.file_opener,
             editor_app: state.prefs.editor_app.clone().unwrap_or_default(),
             editor_advanced: state.prefs.editor_advanced,
             restore_connections: state.prefs.restore_connections,
@@ -745,6 +759,10 @@ impl SettingsModel {
 
     pub async fn set_local_shell(&self, shell: LocalShell) -> Result<(), AppError> {
         self.prefs(|prefs| prefs.local_shell = shell).await
+    }
+
+    pub async fn set_file_opener(&self, opener: FileOpener) -> Result<(), AppError> {
+        self.prefs(|prefs| prefs.file_opener = opener).await
     }
 
     pub async fn set_cert_notice(&self, on: bool) -> Result<(), AppError> {
@@ -1397,6 +1415,10 @@ impl Store {
         self.state.lock().unwrap().prefs.local_shell
     }
 
+    pub(crate) fn file_opener(&self) -> FileOpener {
+        self.state.lock().unwrap().prefs.file_opener
+    }
+
     pub(crate) fn files_follow(&self) -> bool {
         self.state.lock().unwrap().prefs.files_follow
     }
@@ -1809,6 +1831,7 @@ impl Prefs {
                 .filter(|items| valid_widgets(items))
                 .unwrap_or_else(default_widgets),
             command_bar: field(&doc, "command_bar").unwrap_or(true),
+            file_opener: field(&doc, "file_opener").unwrap_or_default(),
             editor_app: field::<String>(&doc, "editor_app").filter(|path| Path::new(path).is_absolute()),
             editor_advanced: field(&doc, "editor_advanced").unwrap_or(false),
             files_follow: field(&doc, "files_follow").unwrap_or(true),
@@ -1908,6 +1931,7 @@ impl Prefs {
             "shortcuts": self.shortcuts,
         });
         // One more key in the json! above exceeds the recursion limit of the compiler.
+        doc["file_opener"] = json!(self.file_opener);
         doc["desktop_refresh_seconds"] = self.desktop_refresh_seconds.into();
         let chosen = [
             ("density", self.density.map(|density| json!(density))),

@@ -991,7 +991,7 @@ async fn rows_of_the_previous_epoch_are_not_actionable() {
     let earlier = env.state().visit;
     env.emit(SessionEvent::Disconnected(Disconnect::KeepaliveTimeout)).await;
     assert!(!env.state().actionable);
-    let copy_only = [false, false, true, false, false, false, false, false, false, false];
+    let copy_only = [false, false, false, true, false, false, false, false, false, false, false];
     assert_eq!(menu(&env, HOME, earlier, &["a"]), items(&copy_only));
     assert_eq!(menu(&env, HOME, earlier, &[]), items(&[false; 3]));
 
@@ -1000,7 +1000,7 @@ async fn rows_of_the_previous_epoch_are_not_actionable() {
     gate.entered().await;
     let now = env.state().visit;
     assert!(!env.state().actionable);
-    let stale = [false, false, false, false, false, false, false, false, false, true];
+    let stale = [false, false, false, false, false, false, false, false, false, false, true];
     assert_eq!(menu(&env, HOME, now, &["a"]), items(&stale));
     assert_eq!(env.state().status, FilesStatus::Ready);
     assert!(env.names().contains(&"report".to_owned()));
@@ -1020,7 +1020,10 @@ async fn rows_of_the_previous_epoch_are_not_actionable() {
     env.settle().await;
     assert_eq!(env.state().path, HOME);
     assert!(env.state().actionable);
-    assert_eq!(menu(&env, HOME, now, &["a"]), items(&[true; 10]));
+    assert_eq!(
+        menu(&env, HOME, now, &["a"]),
+        items(&[true, false, true, true, true, true, true, true, true, true, true])
+    );
     env.delete(&["report"]).await.unwrap();
     assert_eq!(env.writes(), [format!("{} /home/mock/report tree=false", method::FILES_REMOVE)]);
 }
@@ -1797,11 +1800,23 @@ fn menu(env: &Env, dir: &str, visit: u64, rows: &[&str]) -> Vec<(FileAction, boo
 }
 
 fn items(enabled: &[bool]) -> Vec<(FileAction, bool)> {
-    use FileAction::{CopyPath, Delete, Download, Move, NewFolder, Open, Permissions, Refresh, Rename, Upload};
+    use FileAction::{CopyPath, Delete, Download, Move, NewFolder, Open, OpenExternal, Permissions, Refresh, Rename, Upload};
     let actions: &[FileAction] = if enabled.len() == 3 {
         &[NewFolder, Upload, Refresh]
     } else {
-        &[Open, Download, CopyPath, Rename, Move, Permissions, Delete, NewFolder, Upload, Refresh]
+        &[
+            Open,
+            OpenExternal,
+            Download,
+            CopyPath,
+            Rename,
+            Move,
+            Permissions,
+            Delete,
+            NewFolder,
+            Upload,
+            Refresh,
+        ]
     };
     actions.iter().copied().zip(enabled.iter().copied()).collect()
 }
@@ -1833,26 +1848,29 @@ async fn the_menu_follows_the_selection() {
     env.open().await;
     env.go(dir).await.unwrap();
     let (v, bad) = (env.state().visit, env.row("bad").id);
-    let refused = [false, false, false, false, false, false, false, true, true, true];
-    let stale = [false, false, false, false, false, false, false, false, false, true];
+    let refused = [false, false, false, false, false, false, false, false, true, true, true];
+    let stale = [false, false, false, false, false, false, false, false, false, false, true];
     assert_eq!(menu(&env, dir, v, &[]), items(&[true, true, true]));
-    assert_eq!(menu(&env, dir, v, &["d"]), items(&[true; 10]));
-    assert_eq!(menu(&env, dir, v, &["f"]), items(&[true; 10]));
+    assert_eq!(
+        menu(&env, dir, v, &["d"]),
+        items(&[true, false, true, true, true, true, true, true, true, true, true])
+    );
+    assert_eq!(menu(&env, dir, v, &["f"]), items(&[true; 11]));
     assert_eq!(
         menu(&env, dir, v, &["l"]),
-        items(&[true, true, true, true, true, false, true, true, true, true])
+        items(&[true, true, true, true, true, true, false, true, true, true, true])
     );
     assert_eq!(
         menu(&env, dir, v, &["s"]),
-        items(&[false, false, true, true, true, false, true, true, true, true])
+        items(&[false, false, false, true, true, true, false, true, true, true, true])
     );
     assert_eq!(
         menu(&env, dir, v, &["d", "f"]),
-        items(&[false, true, true, false, true, true, true, true, true, true])
+        items(&[false, false, true, true, false, true, true, true, true, true, true])
     );
     assert_eq!(
         menu(&env, dir, v, &["f", "l"]),
-        items(&[false, true, true, false, true, false, true, true, true, true])
+        items(&[false, false, true, true, false, true, false, true, true, true, true])
     );
     assert_eq!(menu(&env, dir, v, &[bad.as_str()]), items(&refused));
     assert_eq!(menu(&env, dir, v, &["missing"]), items(&refused));
@@ -1861,6 +1879,9 @@ async fn the_menu_follows_the_selection() {
     assert_eq!(menu(&env, dir, v - 1, &[]), items(&[false, false, true]));
     let unknown = env.files.menu(Uuid::nil().to_string(), dir.into(), v, vec!["d".into()]);
     assert_eq!(unknown, []);
+
+    env.app.settings().set_file_opener(crate::settings::FileOpener::External).await.unwrap();
+    assert_eq!(menu(&env, dir, v, &["f"])[1], (FileAction::OpenBuiltIn, true));
 }
 
 #[tokio::test]
@@ -2528,10 +2549,13 @@ async fn drives_and_their_list_cannot_be_changed() {
     assert_eq!(menu(&env, "/", visit, &[]), items(&[false, false, true]));
     assert_eq!(
         menu(&env, "/", visit, &["D:"]),
-        items(&[true, true, true, false, false, false, false, false, false, true])
+        items(&[true, false, true, true, false, false, false, false, false, false, true])
     );
     env.go("/D:").await.unwrap();
-    assert_eq!(menu(&env, "/D:", env.state().visit, &["data"]), items(&[true; 10]));
+    assert_eq!(
+        menu(&env, "/D:", env.state().visit, &["data"]),
+        items(&[true, false, true, true, true, true, true, true, true, true, true])
+    );
 }
 
 #[tokio::test]

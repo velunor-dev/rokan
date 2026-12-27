@@ -44,6 +44,7 @@ use crate::containers::Containers;
 use crate::costs::Costs;
 use crate::deployments::RevokeTarget;
 use crate::desktops::Desktops;
+use crate::documents::Documents;
 use crate::editor::Editor;
 use crate::errors::error_text;
 use crate::files::Files;
@@ -123,6 +124,7 @@ pub enum ModelId {
     Batch,
     Commands,
     Files,
+    Documents,
     Transfers,
     Monitor,
     CertAlerts,
@@ -484,6 +486,7 @@ pub struct App {
     commands: Arc<Commands>,
     costs: Arc<Costs>,
     files: Arc<Files>,
+    documents: Arc<Documents>,
     transfers: Arc<Transfers>,
     monitor: Arc<Monitor>,
     processes: Arc<Processes>,
@@ -644,6 +647,7 @@ impl App {
         let files = Files::new(core.clone(), hosts.clone(), recents);
         let transfers = Transfers::new(core.clone(), files.clone());
         files.attach_transfers(&transfers);
+        let documents = Arc::new(Documents::new(core.clone(), hosts.clone(), files.clone()));
         let monitor = Arc::new(Monitor::new(core.clone(), hosts.clone(), prompts.clone()));
         pins.attach_monitor(&monitor);
         let editor = Arc::new(Editor::new(core.clone(), hosts.clone(), prompts.clone(), pins.clone()));
@@ -674,6 +678,7 @@ impl App {
                 sessions: sessions.clone(),
                 forwards: forwards.clone(),
                 transfers: transfers.clone(),
+                documents: documents.clone(),
                 monitor: monitor.clone(),
                 pins: pins.clone(),
                 tunnels: tunnels.clone(),
@@ -703,6 +708,7 @@ impl App {
             sessions,
             forwards,
             files,
+            documents,
             transfers,
             processes: Arc::new(Processes::new(core.clone(), monitor.clone())),
             monitor,
@@ -955,6 +961,10 @@ impl App {
         self.files.clone()
     }
 
+    pub fn documents(&self) -> Arc<Documents> {
+        self.documents.clone()
+    }
+
     pub fn transfers(&self) -> Arc<Transfers> {
         self.transfers.clone()
     }
@@ -1063,6 +1073,7 @@ impl App {
         let containers = self.containers.clone();
         let batches = self.batches.clone();
         let (commands, editor, import, files) = (self.commands.clone(), self.editor.clone(), self.import.clone(), self.files.clone());
+        let documents = self.documents.clone();
         let costs = self.costs.clone();
         let windows_setup = self.windows_setup.clone();
         let (prompts, sessions, rechecks) = (self.prompts.clone(), self.sessions.clone(), self.rechecks.clone());
@@ -1079,6 +1090,7 @@ impl App {
             commands.forget();
             costs.forget();
             files.forget_recent();
+            documents.redraw();
             editor.close();
             windows_setup.close();
             import.forget();
@@ -1268,6 +1280,7 @@ impl Core {
                     | ModelId::Hosts
                     | ModelId::Forwards
                     | ModelId::Transfers
+                    | ModelId::Documents
                     | ModelId::Batch
                     | ModelId::Monitor
                     | ModelId::Pins

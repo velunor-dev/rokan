@@ -25,7 +25,7 @@
 use super::registry::{self, Registries};
 use super::{
     AgentFault, AgentInfo, BResult, Backend, BackendError, BoxFuture, CheckedBackup, DesktopLink, DockerFuture, DockerLink, DockerOperation as Operation,
-    DockerStream, FilesLink, ForwardLink, ImportSource, Inspection, Installed, Keep, KeychainWrite, LIST_LIMIT, LeftPart, LocalEntry, MonitorError,
+    DockerStream, FileReader, FilesLink, ForwardLink, ImportSource, Inspection, Installed, Keep, KeychainWrite, LIST_LIMIT, LeftPart, LocalEntry, MonitorError,
     MonitorLink, OpenState, PinLink, PluginFile, RestoreStage, SessionEvents, SourceKind, SourceProbe, TerminalLink, ThemeFile, TransferEvents, TransferLink,
 };
 use super::{ServerError, ServerStatus};
@@ -56,10 +56,10 @@ use rokan_core::local_fs::rename_durable;
 use rokan_core::platform_secrets::SecretDraft;
 use rokan_core::recent::RecentPath;
 use rokan_core::ssh::{
-    AgentArch, AgentError, AgentSystem, AgentTarget, CollectError, Collector, ConnectionManager, DeployRequest, Endpoint, Entry, Extension, FileError,
-    ForwardChannel, ForwardStats, Guard, Kept, Kind, Leftover, Line, ManagerError, Metadata, Mode, Open, OpensshRemoval, OpensshSource, Route, RunningForward,
-    RunningPin, RunningTransfer, Settings, Sftp, SftpError, Shell, Source, SshTerminal, TransferEvent, TransferProgress, TransferRequest, Tree, TrialReport,
-    TrustKind, Upload, UserPrompts, remote_tree, remove_tree,
+    AgentArch, AgentError, AgentSystem, AgentTarget, ChannelError, CollectError, Collector, CommandEnd, ConnectionManager, DeployRequest, Endpoint, Entry,
+    ExecSpec, Extension, FileError, FileHandle, ForwardChannel, ForwardStats, Guard, Kept, Kind, Leftover, Line, ManagerError, Metadata, Mode, Open,
+    OpensshRemoval, OpensshSource, Route, RunningForward, RunningPin, RunningTransfer, Settings, Sftp, SftpError, Shell, Source, SshTerminal, TransferEvent,
+    TransferProgress, TransferRequest, Tree, TrialReport, TrustKind, Upload, UserPrompts, remote_tree, remove_tree, replace_file,
 };
 use rokan_core::ssh::{Docker, ManageFault, Preview, Snapshot};
 use rokan_core::vault::backup::{self, BackupError};
@@ -81,9 +81,11 @@ use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Write};
 use std::mem;
+use std::ops::Range;
 #[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, UNIX_EPOCH};
 use tokio::runtime::Handle;
@@ -97,6 +99,7 @@ const THEMES: &str = "themes";
 const PLUGINS: &str = "plugins";
 const CATALOG: &str = "https://dl.rokan.dev/plugins";
 const IMPORT_LIMIT: u64 = 16 * 1024 * 1024;
+const HOST_OUTPUT: Duration = Duration::from_secs(300);
 
 pub struct RealConfig {
     pub data_dir: PathBuf,
@@ -821,6 +824,53 @@ impl FilesLink for SftpLink {
 
     fn tree(&self, root: String) -> BoxFuture<'_, BResult<Tree>> {
         Box::pin(async move { remote_tree(&self.sftp, &root).await.map_err(BackendError::File) })
+    }
+
+    fn open(&self, path: String) -> BoxFuture<'_, BResult<Arc<dyn FileReader>>> {
+        Box::pin(async move {
+            let handle = self.sftp.open_read(&path).await.map_err(remote)?;
+            Ok(Arc::new(SftpReader {
+                sftp: self.sftp.clone(),
+                handle,
+            }) as Arc<dyn FileReader>)
+        })
+    }
+
+    fn writable(&self, path: String) -> BoxFuture<'_, BResult<bool>> {
+        Box::pin(async move {
+            match self.sftp.open_write(&path).await {
+                // Windows refuses to read a file that is open for writing.
+                Ok(handle) if self.windows => self.sftp.close(handle).await.map(|()| true).map_err(remote),
+                Ok(_) => Ok(true),
+                Err(SftpError::PermissionDenied | SftpError::Failure(_)) => Ok(false),
+                Err(error) => Err(remote(error)),
+            }
+        })
+    }
+
+    fn replace(&self, path: String, bytes: Vec<u8>, expect: Option<(u64, u64)>, sent: Arc<AtomicU64>) -> BoxFuture<'_, BResult<Option<(u64, u64)>>> {
+        Box::pin(async move {
+            let written = replace_file(&self.sftp, &path, self.windows, &mut &bytes[..], expect, &sent, &mut false)
+                .await
+                .map_err(BackendError::File)?;
+            let now = self.sftp.stat(&path).await.ok();
+            Ok(now.and_then(|now| now.size.zip(now.modified)).filter(|(size, _)| *size == written))
+        })
+    }
+}
+
+struct SftpReader {
+    sftp: Arc<Sftp>,
+    handle: FileHandle,
+}
+
+impl FileReader for SftpReader {
+    fn meta(&self) -> BoxFuture<'_, BResult<Metadata>> {
+        Box::pin(async { self.sftp.fstat(&self.handle).await.map_err(remote) })
+    }
+
+    fn read(&self, range: Range<u64>) -> BoxFuture<'_, BResult<Vec<u8>>> {
+        Box::pin(async { self.sftp.read_range(&self.handle, range).await.map_err(remote) })
     }
 }
 
@@ -2159,6 +2209,34 @@ impl Backend for RealBackend {
         })
     }
 
+    fn host_output(&self, connection: Uuid, route: rokan_core::ssh::Route, script: String) -> BoxFuture<'_, BResult<Option<Vec<u8>>>> {
+        let manager = self.manager();
+        Box::pin(async move {
+            let manager = manager?;
+            let spec = ExecSpec {
+                connection,
+                route,
+                mode: Mode::NonInteractive,
+                script: format!("/bin/sh -c {}", rokan_core::collect::quote(&script)),
+                stdin_tail: None,
+                timeout: Some(HOST_OUTPUT),
+                stdout_limit: 4096,
+                stderr_limit: 0,
+                follow: true,
+                stopped: manager.lock_changes(),
+            };
+            match manager.exec(spec).await {
+                Ok(ran) => match ran.end {
+                    CommandEnd::Exited(code) => Ok((code == Some(0)).then_some(ran.stdout)),
+                    CommandEnd::TimedOut => Err(remote(SftpError::Timeout)),
+                    CommandEnd::Stopped => Err(BackendError::Unavailable),
+                },
+                Err(ManagerError::Channel(ChannelError::Rejected(_) | ChannelError::Refused(_))) => Ok(None),
+                Err(error) => Err(BackendError::Manager(error)),
+            }
+        })
+    }
+
     fn kept(&self, connection: Uuid) -> BoxFuture<'_, BResult<Option<Vec<Kept>>>> {
         let manager = self.manager();
         Box::pin(async move { manager?.kept_of(connection).await.map_err(BackendError::Manager) })
@@ -2535,7 +2613,6 @@ mod tests {
     use rokan_ssh_testkit::{ExecAnswers, ServerConfig, SftpConfig, TestServer};
     use std::future::ready;
     use std::sync::mpsc;
-    use std::time::Duration;
     use tokio::time::timeout;
 
     #[test]

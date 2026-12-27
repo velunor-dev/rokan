@@ -854,6 +854,7 @@ mod probe {
                 capture: rokan_core::ssh::CommandCapture,
                 stopped: tokio::sync::watch::Receiver<bool>,
             ) -> BoxFuture<'_, BResult<rokan_core::ssh::CommandEnd>>;
+            fn host_output(&self, connection: Uuid, route: rokan_core::ssh::Route, script: String) -> BoxFuture<'_, BResult<Option<Vec<u8>>>>;
             fn kept(&self, connection: Uuid) -> BoxFuture<'_, BResult<Option<Vec<Kept>>>>;
             fn end_kept(&self, line: Line, name: Uuid) -> BoxFuture<'_, BResult<()>>;
             fn forwards(&self) -> BoxFuture<'_, BResult<Vec<Forward>>>;
@@ -1188,6 +1189,7 @@ async fn browse_upload_and_download_end_to_end() {
 async fn sftp_backend(root: &Path) -> (TestServer, Env, Arc<RealBackend>, ConnectionProfile) {
     let server = TestServer::start(ServerConfig {
         sftp: Some(SftpConfig::new(root.to_owned())),
+        exec_home: Some(root.to_owned()),
         ..ServerConfig::default()
     })
     .await;
@@ -1522,6 +1524,167 @@ async fn browsing(app: &App, session: &str) -> (String, u64) {
     .await;
     let state = files.state(session.to_owned());
     (state.path, state.visit)
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_remote_file_is_edited_in_memory() {
+    use rokan_app::documents::{DocumentProblem, DocumentStatus};
+    use rokan_app::files::FilesPlace;
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("app.conf");
+    fs::write(&file, "a = 1\r\nb = 2\r\n").unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o640)).unwrap();
+    std::os::unix::fs::symlink("app.conf", root.path().join("link")).unwrap();
+    let (server, _env, app, session) = connected_session(root.path()).await;
+    let (dir, visit) = browsing(&app, &session).await;
+    let before = server.sftp().ops().len();
+    let open = |row: &str| {
+        let (session, dir) = (session.clone(), dir.clone());
+        app.documents().open(FilesPlace { session, dir, visit }, row.into()).unwrap()
+    };
+    let document = open("app.conf");
+    let ready = || document.state().status == DocumentStatus::Ready;
+    until("the file is loaded", LONG, ready).await;
+    let ops: Vec<_> = server.sftp().ops()[before..]
+        .iter()
+        .map(|op| op.split(' ').next().unwrap().to_owned())
+        .collect();
+    assert_eq!(ops.iter().filter(|op| *op == "open").count(), 2, "{ops:?}");
+    assert!(ops.iter().all(|op| ["open", "fstat", "read", "close"].contains(&op.as_str())), "{ops:?}");
+    let reads = server.sftp().reads();
+    assert_eq!(reads.iter().map(|(_, at, len)| (*at, *len)).collect::<Vec<_>>(), [(0, 14)]);
+    let text = document.text(0, 0).unwrap();
+    assert_eq!((text.text.as_str(), text.done), ("a = 1\nb = 2\n", true));
+
+    document.edited(1);
+    assert!(document.save(1, "a = 3\nb = 2\n".into(), false).await, "{:?}", document.state().problem);
+    assert_eq!(fs::read(&file).unwrap(), b"a = 3\r\nb = 2\r\n");
+    assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o640);
+    assert!(document.save(2, "a = 4\nb = 2\n".into(), false).await, "{:?}", document.state().problem);
+
+    fs::write(&file, "changed by someone else").unwrap();
+    assert!(!document.save(3, "mine\n".into(), false).await);
+    assert!(matches!(document.state().problem, Some(DocumentProblem::Changed { .. })));
+    assert_eq!(fs::read(&file).unwrap(), b"changed by someone else");
+    assert!(document.save(3, "mine\n".into(), true).await);
+    assert_eq!(fs::read(&file).unwrap(), b"mine\r\n");
+    assert_eq!(fs::read_dir(root.path()).unwrap().count(), 2);
+
+    let link = open("link");
+    until("the link is loaded", LONG, || link.state().status == DocumentStatus::Ready).await;
+    assert!(link.save(1, "through the link\r\n".into(), false).await);
+    assert_eq!(fs::read(&file).unwrap(), b"through the link\r\n");
+    assert!(fs::symlink_metadata(root.path().join("link")).unwrap().is_symlink());
+    shutdown_with_timeout(app).await;
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_large_remote_file_is_searched_and_counted_on_the_host() {
+    use rokan_app::documents::{DocumentStatus, FoundText, PartAt};
+    use rokan_app::files::FilesPlace;
+    use std::fmt::Write as _;
+    const LINES: u64 = 1_700_000;
+    let root = tempfile::tempdir().unwrap();
+    let name = "it's a log";
+    let mut text = String::new();
+    for n in 0..LINES {
+        writeln!(text, "{n:08} GET /items/{n:08} 'quoted' back\\slash and some words..").unwrap();
+    }
+    let line = text.len() as u64 / LINES;
+    fs::write(root.path().join(name), &text).unwrap();
+    let (server, _env, app, session) = connected_session(root.path()).await;
+    let (dir, visit) = browsing(&app, &session).await;
+    let document = app.documents().open(FilesPlace { session, dir, visit }, name.into()).unwrap();
+    until("the file is loaded", LONG, || document.state().status == DocumentStatus::Ready).await;
+    assert!(document.state().partial);
+
+    let read = server.sftp().moved();
+    assert_eq!(document.line_at(1_600_000 * line + 5).await, Some(1_600_001));
+    assert_eq!(document.line_at(1_500_000 * line).await, Some(1_500_001));
+    let at = document.locate("1650001".into()).await.unwrap();
+    assert_eq!(at, 1_650_000 * line);
+    let query = "/01234567 'quoted' back\\slash".to_owned();
+    let start = 1_234_567 * line + 19;
+    let found = Ok(Some(FoundText {
+        start,
+        end: start + query.len() as u64,
+    }));
+    assert_eq!(document.find(query.clone(), 0, true).await, found);
+    assert_eq!(document.find(query.clone(), text.len() as u64, false).await, found);
+    assert_eq!(document.find(query, start + 1, true).await, Ok(None));
+    assert_eq!(server.sftp().moved(), read);
+
+    let part = document.part(PartAt::Around { offset: at }).await.unwrap();
+    assert!(part.text == text[part.start as usize..part.end as usize]);
+    assert!(part.text[(at - part.start) as usize..].starts_with("01650000 GET"));
+    shutdown_with_timeout(app).await;
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rotated_or_truncated_log_ends_the_document() {
+    use rokan_app::documents::{Document, DocumentStatus, PartAt};
+    use rokan_app::files::FilesPlace;
+    const SIZE: u64 = 200 * 1024 * 1024;
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("access.log");
+    let fill = || {
+        fs::write(&path, "an old line\n".repeat(30_000)).unwrap();
+        fs::File::options().write(true).open(&path).unwrap().set_len(SIZE).unwrap();
+    };
+    fill();
+    let (_server, _env, app, session) = connected_session(root.path()).await;
+    let (dir, visit) = browsing(&app, &session).await;
+    let document = app.documents().open(FilesPlace { session, dir, visit }, "access.log".into()).unwrap();
+    let ready = async |document: &Document, size: u64| {
+        until("the file is loaded", LONG, || document.state().status != DocumentStatus::Loading).await;
+        assert_eq!((document.state().status, document.state().size), (DocumentStatus::Ready, size));
+    };
+    let failed = |document: &Document| matches!(document.state().status, DocumentStatus::Failed { .. });
+    ready(&document, SIZE).await;
+
+    fs::rename(&path, root.path().join("access.log.1")).unwrap();
+    fs::write(&path, "a zebra\n").unwrap();
+    assert!(document.find("zebra".into(), 0, true).await.is_err());
+    assert!(failed(&document));
+    document.reload(None);
+    ready(&document, 8).await;
+
+    fill();
+    document.reload(None);
+    ready(&document, SIZE).await;
+    fs::File::options().write(true).open(&path).unwrap().set_len(6400).unwrap();
+    assert!(document.part(PartAt::Around { offset: SIZE / 2 }).await.is_err());
+    assert!(failed(&document));
+    shutdown_with_timeout(app).await;
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_host_script_ends_with_its_caller() {
+    let root = tempfile::tempdir().unwrap();
+    let (_server, _env, backend, profile) = sftp_backend(root.path()).await;
+    let route = backend.open_files(profile.id, false, None).await.unwrap().route();
+    let run = |script: String| backend.host_output(profile.id, route.clone(), script);
+    assert_eq!(run("printf 'a b'".into()).await.unwrap().unwrap(), b"a b");
+    assert_eq!(run("echo a; exit 64".into()).await.unwrap(), None);
+
+    let marks = root.path().join("marks");
+    let size = || fs::metadata(&marks).map_or(0, |meta| meta.len());
+    let endless = run(format!("while :; do echo x >>'{}'; sleep 0.05; done", marks.display()));
+    tokio::select! {
+        _ = endless => panic!("the script never ends"),
+        () = until("the script runs", LONG, || size() > 4) => {}
+    }
+    until("the script has ended", LONG, || {
+        let before = size();
+        std::thread::sleep(Duration::from_millis(500));
+        size() == before
+    })
+    .await;
 }
 
 #[cfg(unix)]

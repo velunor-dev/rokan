@@ -278,6 +278,7 @@ import RokanCore
     public let manage: ManageStore
     public let containers: ContainersStore
     public let processes: ProcessesStore
+    public let documents: DocumentsStore
     public let costs: CostsStore
     public let plugins: PluginsStore
 
@@ -307,6 +308,7 @@ import RokanCore
         containers = ContainersStore(containers: app.containers(), bridge: bridge)
         model.onLock { [containers] in containers.clearWindow() }
         processes = ProcessesStore(processes: app.processes(), bridge: bridge)
+        documents = DocumentsStore(documents: app.documents(), bridge: bridge)
         costs = CostsStore(costs: app.costs(), bridge: bridge)
         plugins = PluginsStore(plugins: app.plugins(), bridge: bridge)
     }

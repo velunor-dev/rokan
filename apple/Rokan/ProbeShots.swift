@@ -403,6 +403,13 @@ enum ShotPage: String, CaseIterable {
     case hostDesktopStopped = "host-desktop-stopped"
     case windowsAgentStates = "windows-agent-states"
     case windowsAgentUninstall = "windows-agent-uninstall"
+    case document
+    case documentFind = "document-find"
+    case documentChanged = "document-changed"
+    case documentLarge = "document-large"
+    case documentBinary = "document-binary"
+    case documentClose = "document-close"
+    case documentLocked = "document-locked"
     #endif
 
     var scenario: String {
@@ -480,7 +487,7 @@ extension Probe {
     }
 
     func shoot(_ page: ShotPage, path: String) async throws {
-        guard let window = controller.window, let content = window.contentView else { Self.fail("missing screenshot window") }
+        guard var window = controller.window, var content = window.contentView else { Self.fail("missing screenshot window") }
         let timeout = Task {
             try await Task.sleep(for: .seconds(page.rawValue == "tunnel-confirm-slow" ? 110 : 50))
             Self.fail("timed out capturing \(page.rawValue)")
@@ -498,7 +505,7 @@ extension Probe {
         ) {
             Self.name(model.screen) == expected && controller.state.visible ? window.screen : nil
         }
-        let narrow = page.rawValue.contains("plugins-narrow") || ["route-narrow", "tunnel-form-states-narrow"].contains(page.rawValue)
+        let narrow = page.rawValue.contains("plugins-narrow") || page.rawValue.hasPrefix("document") || ["route-narrow", "tunnel-form-states-narrow"].contains(page.rawValue)
         let design = narrow ? NSSize(width: 960, height: 600) :
             ["overview-narrow", "update-narrow", "latency-matrix-narrow", "costs-narrow", "desktops-narrow"].contains(page.rawValue) ? NSSize(width: 1024, height: 640) : MainWindowController.designSize
         let room = window.contentRect(forFrameRect: display.visibleFrame).size
@@ -590,6 +597,9 @@ extension Probe {
              .desktopsCollapsed, .desktopsStatesMore, .desktopsInspectorClosed, .desktopsHover, .hostDesktopAccess, .hostDesktopStopped, .windowsAgentStates,
              .windowsAgentUninstall:
             await prepareDesktops(page, window: window)
+        case .document, .documentFind, .documentChanged, .documentLarge, .documentBinary, .documentClose, .documentLocked:
+            window = try await prepareDocument(page, size: size)
+            content = window.contentView!
         case .aiSecrets, .aiSecretEdit, .aiSecretImported:
             let ai = stores.ai
             ai.section = .secrets
@@ -1466,6 +1476,7 @@ extension Probe {
                 model.batches.stop(run: run.id, host: row.target.id)
             }
         }
+        for document in delegate.documentWindows?.windows ?? [] { document.close() }
         for session in sessions.snapshot.sessions where !existingSessions.contains(session.id) {
             sessions.closeSession(session: session.id)
         }
@@ -1891,6 +1902,85 @@ extension Probe {
         _ = await Self.until("the answer") {
             page == .windowsSetupBusy ? setup.snapshot.busy.map { _ in true } : Self.element("windows-setup-info-error", in: sheet).map { _ in true }
         }
+    }
+
+    private func prepareDocument(_ page: ShotPage, size: NSSize) async throws -> NSWindow {
+        _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+        let (files, host) = (stores.files, "5c020000-0000-4000-8000-000000000000")
+        let (dir, name) = switch page {
+        case .documentLarge: ("/var/log/nginx", "access.log")
+        case .documentBinary: ("/usr/local/bin", "app")
+        default: ("/etc/nginx/conf.d", "example.conf")
+        }
+        let session = sessions.connect(connection: host)
+        _ = await Self.until("the connected session") {
+            sessions.snapshot.sessions.contains { $0.id == session && $0.status == .connected } ? true : nil
+        }
+        guard await files.open(session: session).message == nil, await files.go(session: session, path: dir).message == nil else {
+            Self.fail("files open failed")
+        }
+        let place = await Self.until("the listing of \(dir)") { files.snapshot.status == .ready && files.snapshot.path == dir ? files.place : nil }
+        let document = try stores.documents.open(at: place, row: name).get()
+        delegate.documentWindows?.show(document, from: DocumentSource(openExternal: { nil }, download: { nil }))
+        let window = await Self.until("the document window") { delegate.documentWindows?.windows.first }
+        window.setContentSize(size)
+        if page == .documentBinary {
+            _ = await Self.until("the binary page") { Self.element("document-binary", in: window) }
+            return window
+        }
+
+        let content = window.contentView!
+        func press(_ code: UInt16, _ modifiers: NSEvent.ModifierFlags = .command) {
+            guard let key = NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code
+            ), window.performKeyEquivalent(with: key) else { Self.fail("the document ignored key \(code)") }
+        }
+        func type(_ text: String, into identifier: String) async -> NSTextView {
+            let editor = await Self.until("the editor of \(identifier)") {
+                Self.find(in: content) { (field: NSTextField) in field.accessibilityIdentifier() == identifier }?.currentEditor() as? NSTextView
+            }
+            editor.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+            return editor
+        }
+        let text = await Self.until("the text") {
+            Self.find(in: content) { (view: NSTextView) in
+                view.accessibilityIdentifier() == "document-text" && !view.string.isEmpty && (view.isEditable || page == .documentLarge)
+            }
+        }
+        if page == .documentLarge {
+            press(37)
+            await type("50%", into: "document-goto").doCommand(by: #selector(NSResponder.insertNewline(_:)))
+            _ = await Self.until("the middle of the file") {
+                Self.element("document-position", in: window).flatMap { ($0.value(forKey: "accessibilityValue") as? String)?.hasPrefix("50%") == true ? true : nil }
+            }
+        } else {
+            let value = (text.string as NSString).range(of: "30d")
+            text.insertText("30d", replacementRange: value)
+            text.setSelectedRange(NSRange(location: value.location - "expires ".count + 3, length: 0))
+        }
+        _ = await Self.until("the colours") {
+            text.layoutManager?.temporaryAttribute(.foregroundColor, atCharacterIndex: page == .documentLarge ? text.selectedRange().location : 0, effectiveRange: nil)
+        }
+        switch page {
+        case .documentFind:
+            press(3, [.command, .option])
+            _ = await type("location", into: "document-find-text")
+            _ = await Self.until("the matches") { Self.element("document-find-text-note", in: window) }
+        case .documentChanged:
+            guard app.mockPut(connection: host, path: "\(dir)/\(name)", entry: .file(size: 20, modified: 1, mode: 0o644)) else { Self.fail("mockPut failed") }
+            press(1)
+            _ = await Self.until("the notice") { Self.element("document-overwrite", in: window) }
+        case .documentClose:
+            press(13)
+            _ = await Self.until("the question") { window.attachedSheet }
+        case .documentLocked:
+            try await app.setPassword(current: nil, newPassword: "shot")
+            await model.lockApp()
+            _ = await Self.until("the lock") { Self.element("document-unlock", in: window) }
+        default: break
+        }
+        return window
     }
 
     private func prepareDesktops(_ page: ShotPage, window: NSWindow) async {
@@ -2936,6 +3026,9 @@ extension Probe {
                                           bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { fail("cannot allocate screenshot") }
             return context
         }
+        func placed(_ rect: NSRect) -> NSRect {
+            content.isFlipped ? NSRect(x: rect.minX, y: bounds.height - rect.maxY, width: rect.width, height: rect.height) : rect
+        }
         let main = cached(content)
         let backing = canvas(main.width, main.height)
         backing.scaleBy(x: CGFloat(main.width) / bounds.width, y: CGFloat(main.height) / bounds.height)
@@ -2945,7 +3038,7 @@ extension Probe {
         if lights {
             for type in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
                 guard let button = window.standardWindowButton(type) else { fail("missing window button") }
-                backing.draw(cached(button), in: content.convert(button.bounds, from: button))
+                backing.draw(cached(button), in: placed(content.convert(button.bounds, from: button)))
             }
         }
         var checks = panes.map { view, line in
@@ -2958,7 +3051,7 @@ extension Probe {
         if nextSheet == nil && editor != nil { fail("editor sheet disappeared") }
         while let sheet = nextSheet, let view = sheet.contentView {
             let screen = sheet.convertToScreen(view.convert(view.bounds, to: nil))
-            let rect = content.convert(window.convertFromScreen(screen), from: nil)
+            let rect = placed(content.convert(window.convertFromScreen(screen), from: nil))
             if editor == nil || !hasEditor(in: sheet) {
                 backing.setFillColor(sheet.backgroundColor.withAlphaComponent(1).cgColor)
                 backing.fill(rect)

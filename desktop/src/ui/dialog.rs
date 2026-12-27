@@ -236,8 +236,8 @@ impl ConfirmDialog {
                 .gap(px(m.spacing[if self.danger { 5 } else { 1 }]))
                 .mt(px(m.spacing[4]))
                 .items_center()
-                .when_some(self.alternative, |row, button| row.child(button).child(div().flex_1()))
-                .when(!self.single, |row| row.child(cancel))
+                .when_some(self.alternative, |row, button| row.child(own_enter(button)).child(div().flex_1()))
+                .when(!self.single, |row| row.child(own_enter(cancel)))
                 .child(confirm),
         );
         Modal {
@@ -251,6 +251,9 @@ impl ConfirmDialog {
             ..form_popup(self.title, popup, reply, t)
         }
     }
+}
+fn own_enter(button: ButtonFace) -> Div {
+    div().key_context("OwnEnter").child(button)
 }
 #[derive(IntoElement)]
 pub struct Modal {
@@ -356,17 +359,22 @@ impl RenderOnce for Modal {
             if !cx.has_global::<Live>() {
                 cx.set_global(Live::default())
             }
-            let window = w.window_handle().window_id();
+            let handle = w.window_handle();
+            let window = handle.window_id();
             cx.global::<Live>().0.borrow_mut().entry(view).or_insert((window, 0)).1 += 1;
-            cx.on_release_in(w, move |_: &mut bool, w, cx| {
+            // The window may be gone by then.
+            cx.on_release(move |_: &mut bool, cx| {
                 let mut live = cx.global::<Live>().0.borrow_mut();
                 let last = live.get_mut(&view).is_some_and(|(_, count)| {
                     *count -= 1;
                     *count == 0
                 });
-                if last {
-                    live.remove(&view);
-                    drop(live);
+                if !last {
+                    return;
+                }
+                live.remove(&view);
+                drop(live);
+                let _ = handle.update(cx, |_, w, cx| {
                     if crate::sheet::leaving(view, w, cx) {
                         exit(view, None, true, w, cx)
                     }
@@ -377,7 +385,7 @@ impl RenderOnce for Modal {
                             w.defer(cx, move |w, cx| shell.update(cx, |s, cx| s.uncovered(w, cx)));
                         })
                     }
-                }
+                });
             })
             .detach();
             false
@@ -1421,6 +1429,47 @@ mod tests {
             });
             key(cx, key_name);
             s.read_with(cx, |s, _| assert_eq!(s.events, [expected], "{key_name}"));
+        }
+    }
+    #[gpui_kit::test]
+    fn enter_presses_the_button_beside_the_default_one(cx: &mut TestAppContext) {
+        for (id, expected) in [("other", 7), ("dialog-cancel", 0)] {
+            for danger in [false, true] {
+                let render = if danger {
+                    |s: &Fixture, cx: &mut Context<Fixture>| dialog(s, true, cx)
+                } else {
+                    |s: &Fixture, cx: &mut Context<Fixture>| dialog(s, false, cx)
+                };
+                let (s, cx) = fixture(cx, 100, render);
+                for _ in 0..3 {
+                    key(cx, "tab");
+                    if cx.update(|w, _| w.find(id).focused() == Some(true)) {
+                        break;
+                    }
+                }
+                key(cx, "enter");
+                s.read_with(cx, |s, _| assert_eq!(s.events, [expected], "{danger} {id}"));
+            }
+        }
+        fn dialog(s: &Fixture, danger: bool, cx: &mut Context<Fixture>) -> Div {
+            if !s.events.is_empty() {
+                return div();
+            }
+            let other = button("Other", ButtonKind::Secondary, ControlSize::Regular)
+                .id("other")
+                .on_click(cx.listener(|s, _, _, cx| {
+                    s.events.push(7);
+                    cx.notify()
+                }));
+            let reply = cx.listener(|s, confirmed: &bool, _, cx| {
+                s.events.push(*confirmed as usize);
+                cx.notify()
+            });
+            div().child(
+                confirm_dialog("Apply", "Change this item?", "Continue", danger)
+                    .alternative(other.build(&s.theme))
+                    .build(&s.theme, reply),
+            )
         }
     }
     #[gpui_kit::test]

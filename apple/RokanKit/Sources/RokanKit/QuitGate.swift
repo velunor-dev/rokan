@@ -1,6 +1,7 @@
 // AppKit needs a synchronous reply before the import or confirmation can finish.
 // Holding the presentation may raise the window and change the language. Ask Rust for
 // current wording after that transition and release the hold before replying.
+// A document may change while the question is up, so a yes is asked of Rust again before quitting.
 import RokanCore
 
 @MainActor public final class QuitGate {
@@ -22,8 +23,12 @@ import RokanCore
             tray.refresh()
             Task {
                 await settle?()
-                let ready = step == .wait ? tray.model.afterSettle() : step
-                done(await present(ready, identifier: "quit-busy"))
+                var next = step == .wait ? tray.model.afterSettle() : step
+                while await present(next, identifier: "quit-busy") {
+                    next = tray.model.requestQuit(settling: false)
+                    if next == .go { return done(true) }
+                }
+                done(false)
             }
         }
         return step

@@ -287,6 +287,32 @@ fn files_drop_uploads_into_folder_row(cx: &mut TestAppContext) {
     shutdown(&store, cx)
 }
 #[gpui_kit::test]
+fn a_double_click_opens_where_the_setting_says(cx: &mut TestAppContext) {
+    let (store, files, core, cx) = selected(cx, 2);
+    let (windows, copies) = (cx.windows().len(), core.mock_transfers());
+    let name = files.read_with(cx, |f, _| f.row(2, |r| r.name.clone()).unwrap());
+    let row = in_line(cx, "Cargo.toml", "ui-files-edit").center().y;
+    let row = gpui_kit::point(cx.debug_bounds("files-table").unwrap().left() + px(80.), row);
+    assert_eq!(name, "Cargo.toml");
+    let offers = |cx: &mut VisualTestContext, id: &str| {
+        menu_item(&files, id, cx);
+        crate::shot::press("escape", cx)
+    };
+    offers(cx, "ui-files-action-open-external");
+    for _ in 0..2 {
+        cx.update(|w, cx| click(row, 2, w, cx));
+        wait_until(cx, |cx| cx.windows().len() == windows + 1);
+    }
+    assert_eq!(core.mock_transfers(), copies);
+    futures::executor::block_on(core.settings().set_file_opener(FileOpener::External)).unwrap();
+    wait_until(cx, |cx| store.read_with(cx, |s, _| s.settings().file_opener == FileOpener::External));
+    offers(cx, "ui-files-action-open-built-in");
+    cx.update(|w, cx| click(row, 2, w, cx));
+    wait_until(cx, |_| core.mock_transfers() > copies);
+    assert_eq!(cx.windows().len(), windows + 1);
+    shutdown(&store, cx)
+}
+#[gpui_kit::test]
 fn edit_opens_local_copy_and_watch_starts_after_first_edit(cx: &mut TestAppContext) {
     let (store, files, core, cx) = selected(cx, 2);
     let index = core.mock_transfers();
@@ -294,7 +320,7 @@ fn edit_opens_local_copy_and_watch_starts_after_first_edit(cx: &mut TestAppConte
     futures::executor::block_on(model.set_parallel(6)).unwrap();
     let name = files.read_with(cx, |s, _| s.row(2, |r| r.name.clone()).unwrap());
     crate::os::open::OPENED.take();
-    cx.update(|w, cx| actions::perform(&store, FileAction::Open, w, cx));
+    cx.update(|w, cx| actions::perform(&store, FileAction::OpenExternal, w, cx));
     wait_until(cx, |_| core.mock_transfers() > index);
     assert!(!files.read_with(cx, |s, _| s.watching));
     let row = model
@@ -465,46 +491,53 @@ fn a_refresh_leaves_the_name_bar_to_its_own_result(cx: &mut TestAppContext) {
         shutdown(&store, cx)
     }
 }
-#[gpui_kit::test]
-fn a_menu_item_never_acts_on_a_newer_listing(cx: &mut TestAppContext) {
-    let (store, files, core, cx) = selected(cx, 2);
-    let (session, name) = files.read_with(cx, |f, _| (f.browser.session.clone().unwrap(), f.browser.selection[0].clone()));
+fn menu_item(files: &Entity<FilesStore>, id: &str, cx: &mut VisualTestContext) -> gpui_kit::Point<gpui_kit::Pixels> {
     files.update(cx, |f, cx| {
         f.menu = Some((gpui_kit::point(px(200.), px(200.)), cx.new(|_| true)));
         cx.notify()
     });
-    let at = |cx: &mut VisualTestContext| cx.update(|w, _| w.try_find_by_label(&t("ui-delete")).map(|e| e.bounds().center()));
+    let mut at = None;
     crate::bridge::poll_until(|| {
         cx.executor().advance_clock(std::time::Duration::from_millis(16));
         draw(cx);
-        at(cx).is_some()
+        at = cx.update(|w, _| w.try_find_by_label(&t(id)).map(|e| e.bounds().center()));
+        at.is_some()
     });
+    at.unwrap()
+}
+fn click(position: gpui_kit::Point<gpui_kit::Pixels>, click_count: usize, w: &mut Window, cx: &mut App) {
+    let button = gpui_kit::MouseButton::Left;
+    for event in [
+        gpui_kit::PlatformInput::MouseDown(gpui_kit::MouseDownEvent {
+            position,
+            button,
+            click_count,
+            ..Default::default()
+        }),
+        gpui_kit::PlatformInput::MouseUp(gpui_kit::MouseUpEvent {
+            position,
+            button,
+            click_count,
+            ..Default::default()
+        }),
+    ] {
+        w.dispatch_event(event, cx);
+    }
+}
+#[gpui_kit::test]
+fn a_menu_item_never_acts_on_a_newer_listing(cx: &mut TestAppContext) {
+    let (store, files, core, cx) = selected(cx, 2);
+    let (session, name) = files.read_with(cx, |f, _| (f.browser.session.clone().unwrap(), f.browser.selection[0].clone()));
+    let delete = menu_item(&files, "ui-delete", cx);
     let place = files.read_with(cx, |f, _| f.browser.place.clone().unwrap());
     let model = core.files();
     let revision = model.state(session.clone()).revision;
     futures::executor::block_on(model.rename(session.clone(), place.dir.clone(), place.visit, revision, name.clone(), "kept".into())).unwrap();
     futures::executor::block_on(model.make_folder(session, place.dir.clone(), place.visit, name.clone())).unwrap();
     model.select_ids(place, vec![name]);
-    let position = at(cx).unwrap();
     cx.update(|w, cx| {
         files.update(cx, |f, cx| f.refresh(cx));
-        let (button, click_count) = (gpui_kit::MouseButton::Left, 1);
-        for event in [
-            gpui_kit::PlatformInput::MouseDown(gpui_kit::MouseDownEvent {
-                position,
-                button,
-                click_count,
-                ..Default::default()
-            }),
-            gpui_kit::PlatformInput::MouseUp(gpui_kit::MouseUpEvent {
-                position,
-                button,
-                click_count,
-                ..Default::default()
-            }),
-        ] {
-            w.dispatch_event(event, cx);
-        }
+        click(delete, 1, w, cx)
     });
     draw(cx);
     assert!(cx.update(|w, _| w.try_find("dialog-confirm").is_none()));

@@ -31,6 +31,7 @@ use rokan_app::{
     i18n::t,
     icons::Icon,
     layout::Dock,
+    settings::FileOpener,
 };
 use rokan_core::ssh::shown_path;
 use std::sync::Arc;

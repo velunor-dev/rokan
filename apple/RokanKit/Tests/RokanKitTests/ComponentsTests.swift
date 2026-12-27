@@ -346,7 +346,7 @@ import Testing
         (String(repeating: "x\n", count: 20_000), Array(stride(from: 0, to: 40_000, by: 2))),
     ])
     func numberedTextKnowsItsLines(text: String, starts: [Int]) {
-        let editor = NumberedText.Editor(frame: .zero)
+        let editor = NumberedTextView()
         editor.string = text
         #expect(editor.starts == starts)
         for (index, start) in starts.enumerated().suffix(3) {
@@ -356,6 +356,21 @@ import Testing
         editor.setSelectedRange(NSRange(location: 0, length: 0))
         editor.insertText("first\n", replacementRange: editor.selectedRange())
         #expect(editor.starts == [0] + starts.map { $0 + 6 })
+    }
+
+    @Test func numberedTextFollowsEdits() {
+        var random = SystemRandomNumberGenerator()
+        let editor = NumberedTextView()
+        for _ in 0..<500 {
+            let length = editor.textStorage!.length
+            let at = Int.random(in: 0...length, using: &random)
+            let range = NSRange(location: at, length: min(Int.random(in: 0...6, using: &random), length - at))
+            let text = ["", "\n", "a", "\r\n", "b\n\nc", "插件😀\n", "\n\n\n", "long enough"].randomElement(using: &random)!
+            editor.insertText(text, replacementRange: range)
+            let units = Array(editor.string.utf16)
+            let starts = [0] + units.indices.filter { units[$0] == 0x0A }.map { $0 + 1 }
+            #expect(editor.starts + (editor.open ? [units.count] : []) == starts && editor.open == (starts.last == units.count))
+        }
     }
 
     private static func tabs(_ count: Int) -> [RokanViews.Choice<Int>] {

@@ -25,6 +25,7 @@ mod path;
 mod pin;
 pub mod policy;
 mod reconnect;
+mod replace;
 mod sftp;
 mod socks;
 mod systemd;
@@ -62,18 +63,18 @@ pub use manager::{ConnectionManager, Line, TrustKind};
 pub use openssh::{OpensshRemoval, OpensshSource, WINDOWS_SETUP};
 pub use path::{shown_path, windows_path, windows_target, windows_writable};
 pub use pin::RunningPin;
+pub use replace::replace_file;
 pub use rokan_collect::systemd::Service;
 pub use rokan_collect::{Listing, Past, Process, Signal, Signalled, Target};
 pub use rokan_ssh::auth::{AuthError, KbdPrompt, KbdRequest};
 pub use rokan_ssh::channel::{ChannelError, CloseReason};
-pub use rokan_ssh::sftp::{CopyError, Entry, Extension, Kind, Metadata, Sftp, SftpError};
+pub use rokan_ssh::sftp::{CopyError, Entry, Extension, Handle as FileHandle, Kind, Metadata, Sftp, SftpError};
 pub use rokan_ssh::transport::{ConnectError, Disconnect, ProxyKind};
 pub use rokan_ssh::trust::{KeySource, KnownKey, TrustState, Undecidable};
 pub use rokan_ssh::{BoxFuture, Endpoint};
 pub use terminal::{Keeping, Open, SessionEvent, Shell, SshTerminal};
 pub use transfer::{
-    Direction, Discarded, FileError, Leftover, Route, RunningTransfer, TransferEvent, TransferProgress, TransferRequest, destination, settle, split_local,
-    split_remote,
+    Direction, Discarded, FileError, Leftover, Route, RunningTransfer, TransferEvent, TransferProgress, TransferRequest, split_local, split_remote,
 };
 pub use tree::{Tree, TreeEntry, local_tree, remote_tree, remove_tree};
 pub use trial::{TrialReport, hidden};

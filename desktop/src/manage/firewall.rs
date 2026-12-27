@@ -876,7 +876,8 @@ mod tests {
                 change(&mut m.firewall.forwards);
                 cx.notify()
             });
-            draw(cx)
+            // `draw` would first take in a refresh, which puts the real view back.
+            cx.update(|w, cx| w.draw(cx).clear(cx))
         };
         show(&|view| (view.error, view.note) = (Some("Unreadable".into()), Some("Translated".into())), cx);
         assert!(!shows_empty(cx) && cx.debug_bounds("forward-note").is_some());
@@ -900,8 +901,8 @@ mod tests {
             if focused(cx) == [true] {
                 break;
             }
-            cx.simulate_keystrokes("tab");
-            draw(cx)
+            cx.update(|w, cx| w.press("tab", cx));
+            show(&|_| (), cx)
         }
         assert_eq!(focused(cx), [true]);
         show(&|view| view.banners = vec![banner("Gone on the other server")], cx);

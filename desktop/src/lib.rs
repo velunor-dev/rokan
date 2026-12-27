@@ -11,6 +11,7 @@ pub mod cloud;
 pub mod containers;
 pub mod costs;
 pub mod dock;
+pub mod document;
 pub mod editor;
 pub mod files;
 pub mod forwards;

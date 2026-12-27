@@ -480,22 +480,22 @@ impl Sftp {
         self.budget.acquire().await.map_err(|_| CopyError::Remote(SftpError::Closed))
     }
 
-    async fn block(&self, handle: &Handle, mut at: u64, end: u64) -> Result<Vec<u8>, CopyError> {
+    async fn block(&self, handle: &Handle, mut at: u64, end: u64) -> Result<Vec<u8>, SftpError> {
         let mut block = Vec::with_capacity((end - at) as usize);
         while at < end {
             if self.is_closed() {
-                return Err(CopyError::Remote(SftpError::Closed));
+                return Err(SftpError::Closed);
             }
             let want = (end - at) as u32;
             let data = match self.raw.read(&handle.id, at, want).await {
-                Err(Error::Status(status)) if status.status_code == StatusCode::Eof => return Err(CopyError::Short),
-                data => data.map_err(|error| CopyError::Remote(self.fail(error)))?.data,
+                Err(Error::Status(status)) if status.status_code == StatusCode::Eof => break,
+                data => data.map_err(|error| self.fail(error))?.data,
             };
             if data.is_empty() {
-                return Err(CopyError::Short);
+                break;
             }
             if data.len() > want as usize {
-                return Err(CopyError::Remote(SftpError::Protocol("read answered more than requested".to_owned())));
+                return Err(SftpError::Protocol("read answered more than requested".to_owned()));
             }
             at += data.len() as u64;
             block.extend_from_slice(&data);
@@ -511,21 +511,33 @@ impl Sftp {
             tokio::select! {
                 biased;
                 Some(block) = blocks.next(), if !blocks.is_empty() => {
-                    let (permit, block): (SemaphorePermit<'_>, Vec<u8>) = block?;
+                    let (permit, block, want): (SemaphorePermit<'_>, Vec<u8>, u64) = block?;
                     to.write_all(&block).await.map_err(CopyError::Local)?;
                     moved.fetch_add(block.len() as u64, Ordering::SeqCst);
                     drop(permit);
+                    if (block.len() as u64) < want {
+                        return Err(CopyError::Short);
+                    }
                 }
                 permit = &mut asking, if next < range.end => {
                     let permit = permit?;
                     asking.set(self.permit());
                     let end = range.end.min(next + BLOCK as u64);
-                    let block = self.block(handle, next, end);
-                    blocks.push_back(async move { block.await.map(|block| (permit, block)) });
+                    let (block, want) = (self.block(handle, next, end), end - next);
+                    blocks.push_back(async move { block.await.map(|block| (permit, block, want)).map_err(CopyError::Remote) });
                     next = end;
                 }
                 else => return Ok(()),
             }
+        }
+    }
+
+    pub async fn read_range(&self, handle: &Handle, range: Range<u64>) -> Result<Vec<u8>, SftpError> {
+        let mut read = Vec::new();
+        match self.download(handle, range, &mut read, &AtomicU64::new(0)).await {
+            Ok(()) | Err(CopyError::Short) => Ok(read),
+            Err(CopyError::Remote(error)) => Err(error),
+            Err(CopyError::Local(error)) => unreachable!("{error}"),
         }
     }
 

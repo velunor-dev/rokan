@@ -7,9 +7,10 @@
 // Escape and restore it on cancellation, but never steal it back when another view takes focus. An action menu returns
 // focus to its trigger only on Escape: an outside click or the window losing key dismisses it where focus is.
 //
-// A popover keeps the focus behind its content, or every button in it would draw the ring of its focused parent. It is
-// cut at the room beside its button, so content that can be higher reads popoverRoom and scrolls. What is higher than the
-// room in a sheet opens in a window of its own (DropdownWindow).
+// A popover keeps the focus behind its content, or every button in it would draw the ring of its focused parent. With
+// hasField it leaves the focus to a field that takes it on appearing, and Escape with it. It is cut at the room beside
+// its button, so content that can be higher reads popoverRoom and scrolls. What is higher than the room in a sheet
+// opens in a window of its own (DropdownWindow).
 //
 // Choices of one group stand together below its name, a line above it; the name is no choice.
 //
@@ -31,6 +32,7 @@ struct DropdownRequest {
     var menu: ActionMenu?
     var point: CGPoint?
     var popover: (@MainActor () -> AnyView)?
+    var hasField = false
 }
 
 extension [Choice<String>] {
@@ -306,7 +308,7 @@ struct DropdownLayer: View {
                         .clipShape(RoundedRectangle(cornerRadius: CGFloat(theme.metrics.radiusPanel)))
                         .floating(radius: CGFloat(theme.metrics.radiusPanel))
                         .background { Color.clear.focusable(interactions: .edit).focused($focused).focusEffectDisabled() }
-                        .onAppear { focused = true }
+                        .onAppear { if !request.hasField { focused = true } }
                         .onExitCommand { close(restore: false) }
                         .modifier(PopupSurface(button: button, frame: frame))
                         .offset(x: frame.minX, y: frame.minY)

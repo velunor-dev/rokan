@@ -11,6 +11,9 @@
 //! The input context is shared by the windows of a thread, so nothing is cancelled unless this window has the focus. A
 //! change made without it, such as the lock screen appearing behind another program, is noticed when the window is active
 //! again, which draws it.
+//!
+//! `end` does the same without a change of focus, for what is about to take the text as it is. Cancelling is safe there
+//! too, though GPUI holds its input handler while it handles a key: of these messages it only looks at the ones taken.
 use gpui_kit::{App, WeakFocusHandle, Window};
 use std::{cell::RefCell, ptr};
 use windows_sys::Win32::{
@@ -25,10 +28,18 @@ use windows_sys::Win32::{
 const SUBCLASS: usize = 2;
 thread_local! {static FOCUSED: RefCell<Option<WeakFocusHandle>> = const { RefCell::new(None) };}
 
+fn focused(w: &Window) -> Option<HWND> {
+    super::tray::hwnd(w).filter(|hwnd| unsafe { GetFocus() } == *hwnd)
+}
+
+pub(crate) fn end(w: &Window) {
+    if let Some(hwnd) = focused(w) {
+        cancel(hwnd)
+    }
+}
+
 pub(crate) fn follow_focus(w: &Window, cx: &App) {
-    if let Some(hwnd) = super::tray::hwnd(w)
-        && unsafe { GetFocus() } == hwnd
-    {
+    if let Some(hwnd) = focused(w) {
         let focused = w.focused(cx).map(|f| f.downgrade());
         if FOCUSED.replace(focused.clone()) != focused {
             cancel(hwnd);

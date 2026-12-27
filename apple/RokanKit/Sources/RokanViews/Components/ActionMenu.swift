@@ -222,12 +222,12 @@ extension View {
         }
     }
 
-    func rokanPopover(isPresented: Binding<Bool>, @ViewBuilder content: @escaping @MainActor () -> some View) -> some View {
+    func rokanPopover(isPresented: Binding<Bool>, hasField: Bool = false, @ViewBuilder content: @escaping @MainActor () -> some View) -> some View {
         anchorPreference(key: DropdownKey.self, value: .bounds) { anchor in
             guard isPresented.wrappedValue else { return nil }
             return DropdownRequest(anchor: anchor, choices: [], selected: "", panel: nil,
                                    close: { _ in isPresented.wrappedValue = false }, dismiss: { isPresented.wrappedValue = false },
-                                   popover: { AnyView(content()) })
+                                   popover: { AnyView(content()) }, hasField: hasField)
         }
     }
 }

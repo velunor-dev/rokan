@@ -287,6 +287,10 @@ import RokanCore
         return await Self.write { try await model.setEditorAdvanced(on: on) }
     }
 
+    public func setFileOpener(_ opener: FileOpener) async throws {
+        try await apply { try await model.setFileOpener(opener: opener) }
+    }
+
     @discardableResult public func setEditorApp(_ path: String) async -> Result<Void, StoreError> {
         defer { updateSnapshot() }
         return await Self.write { try await model.setEditorApp(path: path) }

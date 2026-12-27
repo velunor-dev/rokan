@@ -320,7 +320,7 @@ private extension StoreScene {
         let (model, stores) = (s.fixture.model, s.stores)
         model.page = .manage
         s.show(Shell(model: model, registry: ShortcutRegistry(), sessions: stores.sessions)
-            .environment(stores.commands).environment(stores.files).environment(stores.transfers).environment(stores.ai).environment(stores.activity))
+            .environment(stores.commands).environment(stores.files).environment(stores.documents).environment(stores.transfers).environment(stores.ai).environment(stores.activity))
         s.recorder.changes.withLock { $0.form = { form in
             guard case .running(let steps, nil) = form.stage else { return }
             form.stage = .running(steps: steps, slow: TunnelWait(title: "Slow", hint: "", facts: [], keepWaiting: "Wait"))

@@ -55,6 +55,13 @@ pub enum ShotPage {
     TooltipTerminalTab,
     FilesPermissions,
     SearchFiles,
+    Document,
+    DocumentFind,
+    DocumentChanged,
+    DocumentLarge,
+    DocumentBinary,
+    DocumentClose,
+    DocumentLocked,
     Transfers,
     TransfersPopover,
     TransferDetail,
@@ -441,6 +448,13 @@ const PAGES: &[(&str, ShotPage, &str)] = &[
     ("tooltip-terminal-tab", ShotPage::TooltipTerminalTab, "overview"),
     ("files-permissions", ShotPage::FilesPermissions, "overview"),
     ("search-files", ShotPage::SearchFiles, "showcase"),
+    ("document", ShotPage::Document, "showcase"),
+    ("document-find", ShotPage::DocumentFind, "showcase"),
+    ("document-changed", ShotPage::DocumentChanged, "showcase"),
+    ("document-large", ShotPage::DocumentLarge, "showcase"),
+    ("document-binary", ShotPage::DocumentBinary, "showcase"),
+    ("document-close", ShotPage::DocumentClose, "showcase"),
+    ("document-locked", ShotPage::DocumentLocked, "showcase"),
     ("transfers", ShotPage::Transfers, "overview"),
     ("transfers-popover", ShotPage::TransfersPopover, "overview"),
     ("transfer-detail", ShotPage::TransferDetail, "overview"),
@@ -802,17 +816,27 @@ pub(crate) fn wait_ready(window: &mut gpui_kit::VisualTestContext) {
         })
     });
 }
+#[cfg(test)]
+pub(crate) fn is_ready(cx: &mut gpui_kit::TestAppContext) -> bool {
+    cx.update(|cx| cx.default_global::<ShotReady>().0)
+}
 
 impl ShotPage {
     pub(crate) fn name(self) -> &'static str {
         PAGES.iter().find(|p| p.1 == self).unwrap().0
     }
-    pub(crate) fn ready(self, window: &Window) {
+    fn line(self) -> String {
         let name = self.name();
+        match name.starts_with("document") {
+            true => format!("SHOT {name} ready {}", crate::document::shot::title(self)),
+            false => format!("SHOT {name} ready"),
+        }
+    }
+    pub(crate) fn ready(self, window: &Window) {
         window.on_next_frame(move |w, _| {
             w.refresh();
             w.on_next_frame(move |_, _cx| {
-                println!("SHOT {name} ready");
+                println!("{}", self.line());
                 #[cfg(test)]
                 {
                     _cx.default_global::<ShotReady>().0 = true;
@@ -852,6 +876,7 @@ pub fn prepare(page: ShotPage, shell: Entity<Shell>, window: &mut Window, cx: &m
         }
         ShotPage::ProcessBars => crate::processes::shot::prepare(page, shell, window, cx),
         ShotPage::BenchConfirm | ShotPage::BenchResult | ShotPage::BenchCompare => crate::bench::shot::prepare(page, shell, window, cx),
+        p if p.name().starts_with("document") => crate::document::shot::prepare(page, shell, window, cx),
         p if p.name().starts_with("latency-") => crate::latency::shot::prepare(page, shell, window, cx),
         p if p.name().starts_with("tunnel-") => crate::tunnels::shot::prepare(page, shell, window, cx),
         p if p.name().starts_with("topology") => crate::topology::shot::prepare(page, shell, window, cx),
@@ -1188,7 +1213,7 @@ pub(crate) fn check_output(pages: &[ShotPage]) -> bool {
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(output.status.success(), "{stdout}\n{}", String::from_utf8_lossy(&output.stderr));
     for &page in pages {
-        let line = format!("SHOT {} ready", page.name());
+        let line = page.line();
         assert_eq!(stdout.lines().filter(|s| *s == line).count(), 1, "{line} in {stdout}");
     }
     true

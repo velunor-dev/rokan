@@ -65,7 +65,7 @@ use crate::i18n::{self, Arg, Text};
 use crate::icons::Icon;
 use crate::recents::Recents;
 use crate::sessions::{ConfirmText, Sessions};
-use crate::settings::{self, SortState};
+use crate::settings::{self, FileOpener, SortState};
 use crate::sort::Columns;
 use crate::text::TextQuery;
 use crate::transfers::Transfers;
@@ -154,6 +154,8 @@ pub struct FilesPage {
 #[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum FileAction {
     Open,
+    OpenBuiltIn,
+    OpenExternal,
     Download,
     CopyPath,
     Rename,
@@ -173,7 +175,8 @@ pub fn file_action_destructive(action: FileAction) -> bool {
 #[cfg_attr(feature = "uniffi", uniffi::export)]
 pub fn file_action_icon(action: FileAction) -> Icon {
     match action {
-        FileAction::Open => Icon::ArrowSquareOut,
+        FileAction::Open | FileAction::OpenExternal => Icon::ArrowSquareOut,
+        FileAction::OpenBuiltIn => Icon::FileText,
         FileAction::Download => Icon::TrayArrowDown,
         FileAction::CopyPath => Icon::Copy,
         FileAction::Rename => Icon::PencilSimple,
@@ -240,6 +243,13 @@ pub(crate) struct Place {
     pub connection: Uuid,
     pub route: Route,
     pub dir: String,
+}
+
+pub(crate) struct Picked {
+    pub name: String,
+    pub path: String,
+    pub kind: Kind,
+    pub size: Option<u64>,
 }
 
 pub(crate) struct Source {
@@ -596,7 +606,11 @@ impl Files {
     }
 
     pub fn menu(&self, session: String, dir: String, visit: u64, rows: Vec<String>) -> Vec<FileMenuItem> {
-        use FileAction::{CopyPath, Delete, Download, Move, NewFolder, Open, Permissions, Refresh, Rename, Upload};
+        use FileAction::{CopyPath, Delete, Download, Move, NewFolder, Open, OpenBuiltIn, OpenExternal, Permissions, Refresh, Rename, Upload};
+        let other = match self.inner.core.settings.file_opener() {
+            FileOpener::BuiltIn => OpenExternal,
+            FileOpener::External => OpenBuiltIn,
+        };
         let view = self.inner.view();
         let mut state = self.inner.lock();
         let Some(browser) = arranged(&mut state, &session, &view) else {
@@ -625,6 +639,7 @@ impl Files {
         if !rows.is_empty() {
             items.extend([
                 item(Open, matches!(one, Some(Kind::Dir | Kind::Symlink | Kind::File))),
+                item(other, matches!(one, Some(Kind::Symlink | Kind::File))),
                 item(Download, all && !kinds.contains(&Some(Kind::Other))),
                 item(CopyPath, listed),
                 item(Rename, writable && one.is_some()),
@@ -996,6 +1011,19 @@ impl Files {
         Ok(place)
     }
 
+    pub(crate) fn picked(&self, place: &FilesPlace, row: &str) -> Result<(Place, Picked), AppError> {
+        let mut state = self.inner.lock();
+        let (_, browser) = connected(&mut state, &place.session)?;
+        let (entry, path) = browser.pick(&browser.shown(), row)?;
+        let picked = Picked {
+            name: entry.name.clone(),
+            path,
+            kind: entry.meta.kind,
+            size: entry.meta.size,
+        };
+        Ok((browser.place(&place.dir, place.visit)?, picked))
+    }
+
     pub(crate) async fn sources(&self, session: &str, dir: &str, visit: u64, rows: &[String]) -> Result<(Place, Vec<Source>), AppError> {
         let (trip, place, picked) = {
             let mut state = self.inner.lock();
@@ -1019,13 +1047,7 @@ impl Files {
                 }
                 _ => (kind, size),
             };
-            let refused = |id| Err(app_error(&Text::new(id).arg("name", Arg::Str(name.clone()))));
-            let folder = match (kind, target) {
-                (_, Kind::File) => false,
-                (Kind::Dir, _) => true,
-                (Kind::Symlink, Kind::Dir) => return refused("transfer-folder-link"),
-                _ => return refused("files-special"),
-            };
+            let folder = is_folder(kind, target, &name).map_err(|text| app_error(&text))?;
             let size = size.filter(|_| !folder);
             sources.push(Source { path, name, folder, size });
         }
@@ -1043,6 +1065,16 @@ impl Files {
     #[cfg(test)]
     pub(crate) fn seq(&self) -> u64 {
         self.inner.lock().seq
+    }
+}
+
+pub(crate) fn is_folder(kind: Kind, target: Kind, name: &str) -> Result<bool, Text> {
+    let refused = |id| Err(Text::new(id).arg("name", Arg::Str(name.to_owned())));
+    match (kind, target) {
+        (_, Kind::File) => Ok(false),
+        (Kind::Dir, _) => Ok(true),
+        (Kind::Symlink, Kind::Dir) => refused("transfer-folder-link"),
+        _ => refused("files-special"),
     }
 }
 

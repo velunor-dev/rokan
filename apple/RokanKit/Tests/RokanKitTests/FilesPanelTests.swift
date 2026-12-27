@@ -285,7 +285,7 @@ import Testing
         let b = try await opened(1)
         #expect(files.files.state(session: a) == files.files.state(session: b))
         let panel = FilesPanel().environment(fixture.model.settings).environment(fixture.model).environment(window).environment(files)
-            .environment(stores.sessions).environment(stores.transfers)
+            .environment(stores.sessions).environment(stores.transfers).environment(stores.documents)
         let hosting = NSHostingView(rootView: AnyView(panel))
         let frame = hosting.testWindow(width: 1200, height: 300)
         defer { frame.close() }

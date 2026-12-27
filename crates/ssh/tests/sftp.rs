@@ -493,6 +493,24 @@ async fn the_sftp_subsystem_needs_the_run_password() {
 }
 
 #[tokio::test]
+async fn a_range_is_read_whole_and_ends_with_the_file() {
+    let f = fixture().await;
+    let data = pattern(5 * BLOCK + 9);
+    std::fs::write(f.local("a"), &data).unwrap();
+    let handle = f.sftp.open_read(&f.path("a")).await.unwrap();
+    let len = data.len() as u64;
+    for limit in [BLOCK as u32, 1000] {
+        f.server.sftp().short_reads(limit);
+        for range in [0..len, 7..3 * BLOCK as u64, 0..len + 10, BLOCK as u64..20 * BLOCK as u64, len..len + 1, 0..0] {
+            let want = &data[range.start as usize..range.end.min(len) as usize];
+            assert!(f.sftp.read_range(&handle, range.clone()).await.unwrap() == want, "{limit} {range:?}");
+        }
+    }
+    f.server.sftp().fail_read(&f.path("a"));
+    assert!(matches!(f.sftp.read_range(&handle, 0..len).await, Err(SftpError::Failure(_))));
+}
+
+#[tokio::test]
 async fn download_copies_a_range_in_order() {
     for (case, size, start, limit) in [("offset", (1 << 20) + 5, 7, None), ("short reads", 300 * 1024, 0, Some(1000))] {
         println!("{case}");

@@ -20,6 +20,8 @@ struct FilesToolbar: View {
     @Environment(\.filePicker) private var picker
     @Environment(\.downloads) private var downloads
     @Environment(\.editorOpener) private var editor
+    @Environment(DocumentsStore.self) private var documents
+    @Environment(\.documentPresenter) private var presenter
     @Environment(\.pasteboard) private var pasteboard
 
     private static let rowActions: [(action: FileAction, identifier: String, labelID: String)] = [
@@ -62,7 +64,8 @@ struct FilesToolbar: View {
     private var actions: FileActions {
         FileActions(
             store: files, model: window.files, status: window.filesStatus, confirmer: confirmer, transfers: transfers,
-            picker: picker, downloads: downloads, settings: settings, editor: editor, app: app, pasteboard: pasteboard
+            picker: picker, downloads: downloads, settings: settings, editor: editor,
+            documents: documents, presenter: presenter, app: app, pasteboard: pasteboard
         )
     }
 

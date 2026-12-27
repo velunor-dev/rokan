@@ -1315,6 +1315,13 @@ impl Backend for MockBackend {
         }))
     }
 
+    fn host_output(&self, connection: Uuid, _: rokan_core::ssh::Route, script: String) -> BoxFuture<'_, BResult<Option<Vec<u8>>>> {
+        self.run_with(method::HOST_OUTPUT, None, move |state| {
+            state.ready()?;
+            Ok(state.remote(connection).host_output(&script))
+        })
+    }
+
     fn run_command(
         &self,
         connection: Uuid,

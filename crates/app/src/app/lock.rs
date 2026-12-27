@@ -212,7 +212,8 @@ impl Core {
         self.lock.lock().unwrap().locked = false;
         if let Some(app) = self.app.get().and_then(std::sync::Weak::upgrade) {
             app.cloud.load_if_needed().await;
-            app.cloud.resume()
+            app.cloud.resume();
+            app.documents.redraw();
         }
         self.load_records().await;
         self.reconcile_monitor();

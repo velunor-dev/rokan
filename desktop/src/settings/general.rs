@@ -1,6 +1,6 @@
 //! Mirrors GeneralSection.swift. A save dialog that spans a lock must not export.
 use super::*;
-use rokan_app::{diag, i18n::LanguageChoice};
+use rokan_app::{diag, i18n::LanguageChoice, settings::FileOpener};
 use std::path::{Path, PathBuf};
 
 pub(super) const SECTION: Section = Section {
@@ -12,6 +12,23 @@ pub(super) const SECTION: Section = Section {
 impl SettingsView {
     pub(super) fn language(&mut self, value: LanguageChoice, cx: &mut Context<Self>) {
         self.pick("ui-language", value, cx, async |m, v| m.set_language(v).await)
+    }
+
+    fn opener_row(&self, cx: &Context<Self>) -> Div {
+        let values = [FileOpener::BuiltIn, FileOpener::External];
+        let current = self.pending("ui-settings-file-opener").unwrap_or(&self.store.read(cx).settings().file_opener);
+        let selected = values.iter().position(|v| v == current).unwrap_or_default();
+        let choices = ["ui-settings-file-opener-built-in", "ui-settings-file-opener-external"]
+            .map(|id| ui::Choice::new(t(id)))
+            .into();
+        let control = ui::dropdown(
+            t("ui-settings-file-opener"),
+            choices,
+            selected,
+            self.theme(cx),
+            cx.listener(move |s, i: &usize, _, cx| s.pick("ui-settings-file-opener", values[*i], cx, async |m, v| m.set_file_opener(v).await)),
+        );
+        self.row("ui-settings-file-opener", None, control, cx)
     }
 
     fn choose_editor(&mut self, cx: &mut Context<Self>) {
@@ -206,6 +223,7 @@ impl SettingsView {
                     self.row("ui-settings-launch", None, launch, cx),
                     #[cfg(windows)]
                     login,
+                    self.opener_row(cx),
                     self.row("ui-settings-editor", Some(t("ui-settings-editor-hint")), editor, cx),
                 ],
                 w,

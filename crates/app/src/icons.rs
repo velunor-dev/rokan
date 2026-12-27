@@ -203,6 +203,8 @@ mod tests {
             (host(H::PinToMenuBar), Icon::PushPin, false),
             (host(H::UnpinFromMenuBar), Icon::PushPinSlash, false),
             (file(F::Open), Icon::ArrowSquareOut, false),
+            (file(F::OpenBuiltIn), Icon::FileText, false),
+            (file(F::OpenExternal), Icon::ArrowSquareOut, false),
             (file(F::Download), Icon::TrayArrowDown, false),
             (file(F::CopyPath), Icon::Copy, false),
             (file(F::Rename), Icon::PencilSimple, false),

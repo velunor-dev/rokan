@@ -672,7 +672,7 @@ async fn prepare_upload(job: &Job, stop: &mut Stop, live: &Attachment, slot: &mu
     }
     match &existing {
         Some(found) if found.kind != Kind::File => return Err(FileError::NotAFile.into()),
-        Some(found) if !request.overwrite || unexpected(request, found) => return Err(FileError::Exists.into()),
+        Some(found) if !request.overwrite || unexpected(request.expect, found) => return Err(FileError::Exists.into()),
         _ => {}
     }
     let claim = Claim::new(&job.manager, Target::Remote(request.connection, dest.clone())).ok_or(FileError::Busy)?;
@@ -780,7 +780,7 @@ async fn send(
     if request.overwrite && request.expect.is_some() {
         match stop.or(sftp.stat(&up.dest)).await? {
             Ok(found) if found.kind != Kind::File => return Err(FileError::NotAFile.into()),
-            Ok(found) if unexpected(request, &found) => return Err(FileError::Exists.into()),
+            Ok(found) if unexpected(request.expect, &found) => return Err(FileError::Exists.into()),
             Ok(_) | Err(SftpError::NotFound) => {}
             Err(error) => return Err(error.into()),
         }
@@ -797,17 +797,15 @@ pub fn split_remote(remote: &str) -> Option<(&str, &str)> {
     }
 }
 
-fn unexpected(request: &TransferRequest, found: &Metadata) -> bool {
-    request
-        .expect
-        .is_some_and(|(size, modified)| (found.size, found.modified) != (Some(size), Some(modified)))
+pub(super) fn unexpected(expect: Option<(u64, u64)>, found: &Metadata) -> bool {
+    expect.is_some_and(|(size, modified)| (found.size, found.modified) != (Some(size), Some(modified)))
 }
 
 fn part_named(path: &[u8]) -> bool {
     path.to_ascii_lowercase().ends_with(PART.as_bytes())
 }
 
-pub async fn destination(sftp: &Sftp, parent: &str, name: &str) -> Result<(String, Option<Metadata>), SftpError> {
+pub(super) async fn destination(sftp: &Sftp, parent: &str, name: &str) -> Result<(String, Option<Metadata>), SftpError> {
     let dir = sftp.realpath(parent).await?;
     let path = format!("{}/{name}", dir.strip_suffix('/').unwrap_or(&dir));
     let found = match sftp.lstat(&path).await {
@@ -831,7 +829,7 @@ async fn fresh(sftp: &Sftp, part: &str, mode: u32) -> Result<Handle, SftpError> 
     }
 }
 
-pub async fn settle(sftp: &Sftp, handle: &Handle, replaced: Option<&Metadata>, resumed: bool, wanted: u32) -> Result<(), SftpError> {
+pub(super) async fn settle(sftp: &Sftp, handle: &Handle, replaced: Option<&Metadata>, resumed: bool, wanted: u32) -> Result<(), SftpError> {
     if replaced.is_some() || resumed || wanted & 0o600 != 0o600 {
         let part = sftp.fstat(handle).await?;
         let mut current = part.mode.map(|mode| mode & 0o777);
@@ -864,7 +862,7 @@ pub async fn settle(sftp: &Sftp, handle: &Handle, replaced: Option<&Metadata>, r
     Ok(())
 }
 
-async fn publish(sftp: &Sftp, part: &str, dest: &str, overwrite: bool) -> Result<(), FileError> {
+pub(super) async fn publish(sftp: &Sftp, part: &str, dest: &str, overwrite: bool) -> Result<(), FileError> {
     if overwrite && sftp.supports(Extension::PosixRename) {
         return Ok(sftp.rename_over(part, dest).await?);
     }
@@ -1203,7 +1201,7 @@ pub(super) fn local(error: io::Error) -> FileError {
     FileError::Local(error.kind())
 }
 
-fn copy_error(error: CopyError) -> FileError {
+pub(super) fn copy_error(error: CopyError) -> FileError {
     match error {
         CopyError::Remote(error) => FileError::Remote(error),
         CopyError::Local(error) => local(error),
@@ -1212,4 +1210,4 @@ fn copy_error(error: CopyError) -> FileError {
 }
 
 #[cfg(all(test, unix))]
-mod tests;
+pub(super) mod tests;

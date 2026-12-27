@@ -15,6 +15,9 @@
 //! Check a supplied file route before dialing. `FilesLink::route` must be a local read.
 //! `look_up_domain` takes a name in its ASCII form.
 //! `list_ahead` never shares the session of a `FilesLink`, never dials and does not say why it failed.
+//! `FilesLink::replace` returns the size and time of what it wrote, or `None` if they are not known.
+//! `FileReader::read` is short only at the end of the file. Never open what may be a FIFO, it blocks
+//! the whole session.
 //! Private mkdir needs mode verification. A false `set_mode` result means the operation
 //! could follow a link. Local entry metadata follows links while the link flag describes
 //! the path itself. Transfer errors arrive through `Finished`. After a run ends, only
@@ -43,9 +46,11 @@ mod registry;
 
 use std::future::Future;
 use std::io;
+use std::ops::Range;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::atomic::AtomicU64;
 
 use crate::ai::{EnvSource, InstallResult, SecretGrant};
 use crate::app::{RootAccess, RootChangeOutcome};
@@ -238,6 +243,14 @@ pub trait FilesLink: Send + Sync {
     fn set_mode(&self, path: String, mode: u32) -> BoxFuture<'_, BResult<bool>>;
     fn remove(&self, path: String, tree: bool) -> BoxFuture<'_, BResult<()>>;
     fn tree(&self, root: String) -> BoxFuture<'_, BResult<Tree>>;
+    fn open(&self, path: String) -> BoxFuture<'_, BResult<Arc<dyn FileReader>>>;
+    fn writable(&self, path: String) -> BoxFuture<'_, BResult<bool>>;
+    fn replace(&self, path: String, bytes: Vec<u8>, expect: Option<(u64, u64)>, sent: Arc<AtomicU64>) -> BoxFuture<'_, BResult<Option<(u64, u64)>>>;
+}
+
+pub trait FileReader: Send + Sync {
+    fn meta(&self) -> BoxFuture<'_, BResult<Metadata>>;
+    fn read(&self, range: Range<u64>) -> BoxFuture<'_, BResult<Vec<u8>>>;
 }
 
 pub type TransferEvents = Box<dyn Fn(TransferEvent) + Send + Sync>;
@@ -587,6 +600,8 @@ pub trait Backend: Send + Sync {
         capture: rokan_core::ssh::CommandCapture,
         stopped: tokio::sync::watch::Receiver<bool>,
     ) -> BoxFuture<'_, BResult<rokan_core::ssh::CommandEnd>>;
+    // What a line of shell prints. `None` if the host has no such shell, or the script did not exit with 0.
+    fn host_output(&self, connection: Uuid, route: rokan_core::ssh::Route, script: String) -> BoxFuture<'_, BResult<Option<Vec<u8>>>>;
 
     fn kept(&self, connection: Uuid) -> BoxFuture<'_, BResult<Option<Vec<Kept>>>>;
     fn end_kept(&self, line: Line, name: Uuid) -> BoxFuture<'_, BResult<()>>;

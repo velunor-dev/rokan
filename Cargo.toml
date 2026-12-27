@@ -24,6 +24,7 @@ curve25519-dalek = "=5.1.0"
 des = "0.9.0"
 domain-expiry = { version = "0.1", default-features = false }
 ed25519-dalek = { version = "3.0.0", features = ["hazmat"] }
+chardetng = "1.0.0"
 encoding_rs = "0.8.44"
 fluent-bundle = "0.16.0"
 fluent-syntax = "0.12.0"
@@ -62,9 +63,11 @@ sha1 = "0.11"
 sha2 = { version = "0.11", features = ["zeroize"] }
 signal-hook = "0.4.3"
 ssh-key = { version = "=0.7.0-rc.12", default-features = false, features = ["alloc", "ed25519", "rsa", "p256", "p384", "p521", "encryption", "getrandom"] }
+syntect = { version = "5.3.0", default-features = false, features = ["parsing", "regex-onig"] }
 tempfile = "3"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync", "macros", "io-util"] }
 tokio-socks = "0.5.3"
+two-face = { version = "0.5.3", default-features = false, features = ["syntect-onig"] }
 unic-langid = "0.9.6"
 unicode-normalization = "0.1.26"
 unicode-segmentation = "=1.13.3"
