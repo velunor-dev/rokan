@@ -43,7 +43,7 @@ private extension StoreScene {
         for change in [TunnelChange.target(target: .host), .host(connection: host), .port(text: "5432")] { store.update { $0.edit(change: change) } }
         try await fixture.waitUntil(seconds: 8) { store.form?.services.isEmpty == false }
         store.update { $0.edit(change: open ? .service(address: nil, port: 8080) : .service(address: "127.0.0.1", port: 5432)) }
-        #expect(store.form?.canContinue == true)
+        try await fixture.waitUntil(seconds: 8) { store.form?.canContinue == true }
     }
 
     func option(_ via: TunnelVia) throws -> String {
