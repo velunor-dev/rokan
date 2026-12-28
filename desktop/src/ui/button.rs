@@ -52,8 +52,6 @@ pub enum ButtonKind {
 pub enum ButtonState {
     #[default]
     Normal,
-    Hover,
-    Pressed,
     Disabled,
     Focused,
 }
@@ -191,22 +189,8 @@ impl Button {
                 t.color(if self.kind == DangerText { TextAlert } else { TextSecondary }),
             ),
         };
-        let fill = if on && self.state != ButtonState::Pressed {
-            t.color(SelectionSegment)
-        } else {
-            match self.state {
-                ButtonState::Hover => hover,
-                ButtonState::Pressed => pressed,
-                _ => normal,
-            }
-        };
-        let ink = if on {
-            t.color(StatusInfo)
-        } else if self.kind == Text && matches!(self.state, ButtonState::Hover | ButtonState::Pressed) {
-            t.color(TextEmphasis)
-        } else {
-            fg
-        };
+        let fill = if on { t.color(SelectionSegment) } else { normal };
+        let ink = if on { t.color(StatusInfo) } else { fg };
         let feedback = !on && self.state == ButtonState::Normal;
         let b = base::Button::new(self.id.clone())
             .when(self.enter, own_enter)
@@ -225,9 +209,7 @@ impl Button {
             .line_height(gpui_kit::relative(ROW_LINE))
             .text_color(ink)
             .font_weight(if primary { SEMIBOLD } else { MEDIUM })
-            .when(!text && self.kind != Accent && self.state != ButtonState::Pressed, |e| {
-                raised(e, t, primary, on)
-            })
+            .when(!text && self.kind != Accent, |e| raised(e, t, primary, on))
             .hover(|s| s.text_color(if self.kind == Text && !on { t.color(TextEmphasis) } else { ink }))
             .active(|s| if feedback { s.shadow(vec![]) } else { s.bg(pressed).shadow(vec![]) })
             .when(disabled, |e| e.opacity(t.metrics.disabled_opacity))

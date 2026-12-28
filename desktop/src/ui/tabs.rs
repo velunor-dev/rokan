@@ -21,7 +21,6 @@ pub struct Choice {
     pub(crate) group: Option<String>,
     pub detail: Option<SharedString>,
     pub enabled: bool,
-    pub hovered: bool,
     pub icon: Option<Glyph>,
     pub(crate) titled: bool,
     pub(crate) status: Option<Status>,
@@ -40,7 +39,6 @@ impl Choice {
             titled: true,
             status: None,
             enabled: true,
-            hovered: false,
         }
     }
     pub fn brief(mut self, brief: impl Into<SharedString>) -> Self {
@@ -148,10 +146,6 @@ pub struct Strip {
 impl Strip {
     pub fn sliding(mut self, on: bool) -> Self {
         self.sliding = on;
-        self
-    }
-    pub fn tab_stop(mut self, tab_stop: bool) -> Self {
-        self.bar = self.bar.tab_stop(tab_stop);
         self
     }
     pub(crate) fn trailing(mut self, width: f32, hidden: usize, menu: ActionMenu) -> Self {
@@ -313,8 +307,7 @@ pub(super) fn choices_bar(
                     if segmented {
                         hover_fill(e, t.color(HoverRow), None, t)
                     } else {
-                        let edge = motion::Feedback::new(t.color(Separator), px(radius).into(), t.motion).outline(m.separator);
-                        e.child(if c.hovered { edge.lit(true) } else { edge })
+                        e.child(motion::Feedback::new(t.color(Separator), px(radius).into(), t.motion).outline(m.separator))
                     }
                 })
                 .when(!c.enabled, |e| e.opacity(m.disabled_opacity))

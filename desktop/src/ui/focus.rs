@@ -185,10 +185,6 @@ impl Outlined<base::Button> {
 }
 
 impl Outlined<base::Switch> {
-    pub(crate) fn sample(mut self) -> Self {
-        self.control = self.control.tab_stop(false);
-        self
-    }
     pub fn on_change(mut self, change: impl Fn(bool, &ClickEvent, &mut Window, &mut App) + 'static) -> Self {
         self.control = self.control.on_change(change);
         self
@@ -196,10 +192,6 @@ impl Outlined<base::Switch> {
 }
 
 impl Outlined<base::Checkbox> {
-    pub(crate) fn sample(mut self) -> Self {
-        self.control = self.control.tab_stop(false);
-        self
-    }
     pub fn on_change(mut self, change: impl Fn(base::CheckboxState, &ClickEvent, &mut Window, &mut App) + 'static) -> Self {
         self.control = self.control.on_change(change);
         self

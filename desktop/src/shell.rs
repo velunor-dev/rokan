@@ -17,7 +17,6 @@
 use crate::{
     bridge::Store,
     dock::{DockArea, panels},
-    gallery::Gallery,
     overview::HostsView,
     shortcuts::*,
     status_bar::StatusBar,
@@ -220,7 +219,6 @@ pub struct Shell {
     pub(crate) store: Entity<Store>,
     hosts: Entity<HostsView>,
     prompts: Entity<crate::prompts::Prompts>,
-    gallery: Option<Entity<Gallery>>,
     focus: FocusHandle,
     pub(crate) terminal_page: Entity<TerminalPage>,
     terminal: Option<Entity<TerminalView>>,
@@ -380,7 +378,6 @@ impl Shell {
             toast: cx.new(|cx| ui::Toast::new(store.clone(), cx)),
             store,
             hosts,
-            gallery: None,
             focus: cx.focus_handle(),
             terminal_page,
             terminal: None,
@@ -495,7 +492,7 @@ impl Shell {
         if changed && self.screen == BootScreen::Locked {
             self.store.read(cx).overview.clone().update(cx, |s, cx| s.reset(cx));
         }
-        if self.screen == BootScreen::Shell && self.gallery.is_none() {
+        if self.screen == BootScreen::Shell {
             if tabs > self.tabs
                 && page != AppPage::Terminal
                 && !(page == AppPage::Manage
@@ -541,11 +538,6 @@ impl Shell {
             }
         })
     }
-    pub(crate) fn show_gallery(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.gallery = Some(cx.new(|_| Gallery::new(self.store.clone())));
-        self.focus.focus(window, cx);
-        cx.notify();
-    }
 
     pub(crate) fn panel(&mut self, id: Option<String>, w: &mut Window, cx: &mut Context<Self>) {
         self.tray_panel = Some(cx.new(|cx| crate::tray::Panel::new(self.store.clone(), false, id, w, cx)));
@@ -589,7 +581,7 @@ impl Shell {
             || ui::any_dialog(w.window_handle().window_id(), cx)
     }
     pub(crate) fn uncovered(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.screen == BootScreen::Shell && self.gallery.is_none() {
+        if self.screen == BootScreen::Shell {
             self.sync_terminal(w, cx);
             if w.focused(cx).is_none_or(|f| !f.is_rendered(w)) {
                 self.refocus(w, cx)
@@ -667,13 +659,12 @@ impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(windows)]
         crate::os::ime::follow_focus(window, cx);
-        let shell = self.screen == BootScreen::Shell && self.gallery.is_none();
+        let shell = self.screen == BootScreen::Shell;
         let name = match self.screen {
             BootScreen::Starting => "",
             BootScreen::Welcome => "welcome",
             BootScreen::Locked => "locked",
-            BootScreen::Shell if shell => "shell",
-            BootScreen::Shell => "gallery",
+            BootScreen::Shell => "shell",
             _ => "problem",
         };
         if !name.is_empty()
@@ -690,10 +681,9 @@ impl Render for Shell {
                 crate::titlebar::captions(window, cx),
                 window,
                 div(),
-                div().when(
-                    matches!(self.screen, BootScreen::Shell | BootScreen::RestorePending | BootScreen::NeedsRestart),
-                    |e| e.child(TitleBar::menu(s.theme(), self.store.clone())),
-                ),
+                div().when(matches!(self.screen, BootScreen::RestorePending | BootScreen::NeedsRestart), |e| {
+                    e.child(TitleBar::menu(s.theme(), self.store.clone()))
+                }),
             )
             .into_any_element()
         };
@@ -774,8 +764,6 @@ impl Render for Shell {
             if self.spinner && ui::motion::active(window) {
                 body = body.child(div().absolute().top(px(m.spacing[1])).right(px(m.spacing[1])).child(ui::spinner(theme)))
             }
-        } else if name == "gallery" {
-            body = body.children(self.gallery.clone())
         } else {
             body = body
                 .flex()

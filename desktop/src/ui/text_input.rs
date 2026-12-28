@@ -247,7 +247,6 @@ pub struct TextInput<'a> {
     mono: bool,
     large_mask: bool,
     reveal: Option<(ElementId, bool)>,
-    focused: bool,
     escape: Option<Listener<Escape>>,
     holds_press: bool,
     trailing: Option<gpui_kit::AnyElement>,
@@ -271,7 +270,6 @@ pub fn text_input<'a>(input: &'a Entity<InputState>, theme: &'a Theme) -> TextIn
         mono: false,
         large_mask: false,
         reveal: None,
-        focused: false,
         escape: None,
         holds_press: false,
         trailing: None,
@@ -307,10 +305,6 @@ impl TextInput<'_> {
         self.reveal = Some((id.into(), !self.input.read(cx).is_editable()));
         self
     }
-    pub fn focused(mut self, focused: bool) -> Self {
-        self.focused = focused;
-        self
-    }
     pub fn on_escape(mut self, escape: impl Fn(&Escape, &mut Window, &mut App) + 'static) -> Self {
         self.escape = Some(std::rc::Rc::new(escape));
         self
@@ -326,7 +320,7 @@ impl TextInput<'_> {
     fn field(&self, invalid: bool) -> FieldView {
         let t = self.theme;
         let m = &t.metrics;
-        let field = input_surface(t, invalid, self.focused)
+        let field = input_surface(t, invalid)
             .when(self.compact, |e| e.h(px(m.h24)).text_size(px(m.caption)))
             .when(self.mono, |e| e.font_family(t.terminal_family.clone()))
             .when_some(self.icon, |e, g| e.child(icon(g, px(m.icon_small), t.color(Icon))));
@@ -435,11 +429,11 @@ impl TextInput<'_> {
     }
 }
 
-pub(crate) fn input_surface(t: &Theme, invalid: bool, focused: bool) -> gpui_kit::Div {
-    input_look(div().flex().items_center().gap(px(t.metrics.spacing[1])).w_full(), t, invalid, focused)
+pub(crate) fn input_surface(t: &Theme, invalid: bool) -> gpui_kit::Div {
+    input_look(div().flex().items_center().gap(px(t.metrics.spacing[1])).w_full(), t, invalid)
 }
 
-pub(crate) fn input_look<E: Styled>(field: E, t: &Theme, invalid: bool, focused: bool) -> E {
+pub(crate) fn input_look<E: Styled>(field: E, t: &Theme, invalid: bool) -> E {
     let m = &t.metrics;
     field
         .h(px(m.h32))
@@ -453,14 +447,8 @@ pub(crate) fn input_look<E: Styled>(field: E, t: &Theme, invalid: bool, focused:
                 .blur_radius(px(m.radius_bar))
                 .inset(),
         ])
-        .border(px(if invalid || focused { m.accent_line } else { m.separator }))
-        .border_color(t.color(if invalid {
-            StatusWarn
-        } else if focused {
-            StatusInfo
-        } else {
-            Separator
-        }))
+        .border(px(if invalid { m.accent_line } else { m.separator }))
+        .border_color(t.color(if invalid { StatusWarn } else { Separator }))
 }
 
 #[derive(IntoElement)]

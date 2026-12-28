@@ -344,7 +344,6 @@ pub(super) struct Hover {
     tip: Tip,
     fill: Option<(Hsla, Pixels)>,
     glyph: Option<(Svg, Hsla)>,
-    forced: bool,
     pinned: bool,
     pointed: bool,
 }
@@ -355,7 +354,6 @@ impl Hover {
             tip,
             fill: None,
             glyph: None,
-            forced: false,
             pinned: false,
             pointed: false,
         }
@@ -366,10 +364,6 @@ impl Hover {
     }
     pub(super) fn glyph(mut self, glyph: Svg, lit: Hsla) -> Self {
         self.glyph = Some((glyph, lit));
-        self
-    }
-    pub(super) fn forced(mut self, forced: bool) -> Self {
-        self.forced = forced;
         self
     }
 }
@@ -407,7 +401,7 @@ impl Element for Hover {
         if self.pointed {
             visit(w, cx, |f| f.seen = true);
         }
-        let lit = self.forced || self.pointed;
+        let lit = self.pointed;
         let m = self.tip.motion;
         let fill = self
             .fill

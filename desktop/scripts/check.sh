@@ -54,7 +54,7 @@ forbid "Selected text takes its colour from the base theme, which ui::style_base
 forbid "Inputs in pages take the same selection colour by leaving selection out of their style" '^desktop/src/ui/' \
     -E '[^a-z_]selection: .*(color\(|input_selection|rgba?\(|hsla\()'
 forbid "Take weights from ui::SEMIBOLD and ui::MEDIUM, which are bold on Windows, where YaHei has neither" \
-    '^desktop/src/(ui/mod|gallery)\.rs:' -E 'FontWeight::(SEMIBOLD|MEDIUM)'
+    '^desktop/src/ui/mod\.rs:' -E 'FontWeight::(SEMIBOLD|MEDIUM)'
 forbid "Controls keep the default arrow, as in the native app" '' 'PointingHand'
 lowercase_contains='to_(ascii_)?lowercase\(\)\.contains'
 named_clock='\{hour(:[^}]*)?\}[^"]*\{minute|\.hour\(\)[^;]*\.minute\(\)'

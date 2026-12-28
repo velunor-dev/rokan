@@ -36,7 +36,7 @@ pub struct TextArea {
 pub fn text_area(input: &Entity<TextareaState>, rows: usize, invalid: bool, t: &Theme) -> TextArea {
     let m = &t.metrics;
     TextArea {
-        surface: input_surface(t, invalid, false)
+        surface: input_surface(t, invalid)
             .h(px(m.h20 * rows as f32 + 2. * m.spacing[1]))
             .py(px(m.spacing[1] - m.accent_line))
             .line_height(px(m.h20))

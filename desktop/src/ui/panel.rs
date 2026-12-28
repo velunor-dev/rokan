@@ -119,7 +119,7 @@ pub fn sidebar(top: impl IntoElement, t: &Theme) -> Div {
     let top = div().flex_none().mx(-inset).mt(-inset).mb(-gap).child(crate::dock::SidebarTop(row));
     div().size_full().flex().flex_col().p(inset).gap(gap).child(top)
 }
-pub fn panel_shell(title: impl Into<SharedString>, meta: Option<SharedString>, trailing: impl IntoElement, t: &Theme) -> Div {
+pub fn panel_shell(title: impl Into<SharedString>, meta: Option<SharedString>, t: &Theme) -> Div {
     let m = &t.metrics;
     let header = panel_header(t)
         .child(
@@ -137,9 +137,7 @@ pub fn panel_shell(title: impl Into<SharedString>, meta: Option<SharedString>, t
                     .text_size(px(m.caption))
                     .child(d),
             )
-        })
-        .child(div().flex_1())
-        .child(trailing);
+        });
     div()
         .flex()
         .flex_col()

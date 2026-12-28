@@ -267,7 +267,7 @@ impl Spec {
             Mark::Panel(edge, open) => (None, Some(panel_mark(edge, open, t)), open),
         };
         let hover = (!disabled).then(|| {
-            let hover = Hover::new(Tip::new(s.help.unwrap_or_else(|| s.label.clone()), t)).forced(matches!(s.state, ButtonState::Hover | ButtonState::Pressed));
+            let hover = Hover::new(Tip::new(s.help.unwrap_or_else(|| s.label.clone()), t));
             match fill {
                 Some(fill) => hover.fill(t.color(fill), radius),
                 None => hover,
@@ -913,7 +913,7 @@ mod tests {
                     .items_start()
                     .child(icon(Glyph::Folder, px(t.metrics.icon), t.color(Icon)))
                     .child(icon_button("Bell", Glyph::Bell, IconButtonSize::Toolbar).build(t))
-                    .child(icon_button("More", Glyph::DotsThree, IconButtonSize::Inline).state(ButtonState::Hover).build(t))
+                    .child(icon_button("More", Glyph::DotsThree, IconButtonSize::Inline).build(t))
                     .child(icon_button("enabled", Glyph::DotsThree, IconButtonSize::Inline).look(IconLook::Bare).build(t))
                     .child(
                         icon_button("disabled", Glyph::DotsThree, IconButtonSize::Inline)
@@ -954,7 +954,7 @@ mod tests {
             );
             for (name, ink) in [
                 ("Bell", view.0.color(Icon)),
-                ("More", view.0.color(TextEmphasis)),
+                ("More", view.0.color(Icon)),
                 ("tab", view.0.color(TextEmphasis)),
                 ("enabled", view.0.color(Icon)),
                 ("disabled", view.0.color(TextDisabled)),

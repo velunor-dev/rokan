@@ -16,7 +16,6 @@ pub mod editor;
 pub mod files;
 pub mod forwards;
 mod frame;
-pub mod gallery;
 pub mod global_search;
 pub mod icons;
 pub mod import;
@@ -104,7 +103,6 @@ pub struct Args {
     pub shot: Option<shot::ShotPage>,
     pub smoke: bool,
     pub glyphs: bool,
-    pub gallery: bool,
     pub perf: Option<PerfMode>,
 }
 
@@ -127,7 +125,6 @@ pub fn parse_args(args: impl Iterator<Item = String>) -> Result<Args, String> {
     };
     let mut args = argv.into_iter();
     let (mut mock, mut smoke, mut glyphs, mut perf) = (None, false, false, None);
-    let mut gallery = false;
     let (mut lang, mut shot) = (None, None);
     let (mut real, mut cli, mut backup_out) = (false, None, None);
     while let Some(arg) = args.next() {
@@ -177,7 +174,6 @@ pub fn parse_args(args: impl Iterator<Item = String>) -> Result<Args, String> {
                     backup_out = Some(PathBuf::from(value));
                 }
             }
-            "--gallery" => gallery = true,
             "--glyphs" => glyphs = true,
             "--perf" => {
                 let name = args.next().ok_or("--perf <mode> is required")?;
@@ -186,14 +182,14 @@ pub fn parse_args(args: impl Iterator<Item = String>) -> Result<Args, String> {
             _ => return Err(format!("unknown argument: {arg}")),
         }
     }
-    if hidden && (real || shot.is_some() || smoke || perf.is_some() || gallery || glyphs) {
+    if hidden && (real || shot.is_some() || smoke || perf.is_some() || glyphs) {
         return Err("--hidden cannot be combined with probes".into());
     }
-    if shot.is_some() && (mock.is_none() || smoke || perf.is_some() || gallery || glyphs) {
+    if shot.is_some() && (mock.is_none() || smoke || perf.is_some() || glyphs) {
         return Err("--shot requires --mock without other probes".into());
     }
     let mode = if real {
-        if mock.is_some() || smoke || glyphs || gallery || perf.is_some() {
+        if mock.is_some() || smoke || glyphs || perf.is_some() {
             return Err("--smoke-real cannot be combined with mock modes".into());
         }
         Mode::SmokeReal { cli, backup_out }
@@ -220,7 +216,7 @@ pub fn parse_args(args: impl Iterator<Item = String>) -> Result<Args, String> {
             Some(_) if matches!(perf, Some(PerfMode::ManageIdle | PerfMode::ManageHidden | PerfMode::ManageFollow)) => Mode::Mock(MockScenario::Management),
             Some(_) if matches!(perf, Some(PerfMode::ContainersLogs | PerfMode::ForwardsLive | PerfMode::PinsLive)) => Mode::Mock(MockScenario::Showcase),
             Some(s) => Mode::Mock(s),
-            None if glyphs || gallery || perf.is_some() => return Err("--mock <scenario> is required".into()),
+            None if glyphs || perf.is_some() => return Err("--mock <scenario> is required".into()),
             None if !cfg!(target_os = "macos") || (cfg!(test) && (callback.is_some() || hidden || quit)) => Mode::Real,
             None => return Err("real backend runs on Windows and Linux".into()),
         }
@@ -234,20 +230,19 @@ pub fn parse_args(args: impl Iterator<Item = String>) -> Result<Args, String> {
         shot,
         smoke,
         glyphs,
-        gallery,
         perf,
     })
 }
 
 impl Args {
     fn single_instance(&self) -> bool {
-        matches!(self.mode, Mode::Real | Mode::Mock(_)) && self.shot.is_none() && !(self.smoke || self.perf.is_some() || self.glyphs || self.gallery)
+        matches!(self.mode, Mode::Real | Mode::Mock(_)) && self.shot.is_none() && !(self.smoke || self.perf.is_some() || self.glyphs)
     }
 }
 
 #[test]
 fn probes_run_independently() {
-    for option in ["", "--smoke", "--perf idle", "--glyphs", "--gallery"] {
+    for option in ["", "--smoke", "--perf idle", "--glyphs"] {
         let args = parse_args(format!("--mock showcase {option}").split_whitespace().map(String::from)).unwrap();
         assert_eq!(args.single_instance(), option.is_empty(), "{option}");
     }
@@ -337,13 +332,7 @@ pub fn run(args: Args) {
         }
 
         let system = SystemInfo {
-            locale: args.lang.unwrap_or_else(|| {
-                if args.gallery {
-                    "zh-Hans".into()
-                } else {
-                    os::locale().unwrap_or_else(|| "en-US".into())
-                }
-            }),
+            locale: args.lang.or_else(os::locale).unwrap_or_else(|| "en-US".into()),
             preferred_scale: 100,
         };
         let real = matches!(source, bridge::Source::Real { .. });
@@ -356,10 +345,7 @@ pub fn run(args: Args) {
             settings.update(cx, |view, cx| view.init_updates(real, cx));
         }
         let root = store.clone();
-        let setup = move |shell: &mut Shell, window: &mut gpui_kit::Window, cx: &mut gpui_kit::Context<Shell>| {
-            if args.gallery {
-                shell.show_gallery(window, cx);
-            }
+        let setup = move |shell: &mut Shell, cx: &mut gpui_kit::Context<Shell>| {
             if let Some(mode) = args.perf {
                 if mode == PerfMode::HostsScroll {
                     shell.hosts().read(cx).track_fetches();
@@ -378,7 +364,7 @@ pub fn run(args: Args) {
         // A hidden start on Linux opens no window, so the one that opens later is not hidden.
         main_window::install(&store, settings, !args.hidden || cfg!(target_os = "linux"), Box::new(setup), cx);
         #[cfg(not(target_os = "macos"))]
-        let in_tray = args.shot.is_none() && !args.smoke && !args.gallery && !args.glyphs;
+        let in_tray = args.shot.is_none() && !args.smoke && !args.glyphs;
         if args.glyphs {
             let (mut session, mut fed) = (None, false);
             cx.observe(&store, move |store, cx| {
@@ -599,7 +585,6 @@ mod tests {
                     lang: None,
                     shot: None,
                     smoke: false,
-                    gallery: false,
                     glyphs: false,
                     perf: None
                 })
@@ -615,7 +600,6 @@ mod tests {
                 callback: None,
                 lang: None,
                 shot: None,
-                gallery: false,
                 smoke: true,
                 glyphs: false,
                 perf: None
@@ -631,7 +615,6 @@ mod tests {
                 lang: None,
                 shot: None,
                 smoke: false,
-                gallery: false,
                 glyphs: true,
                 perf: None
             })

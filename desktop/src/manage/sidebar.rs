@@ -310,7 +310,7 @@ impl Render for Sidebar {
             let name = gpui_kit::SharedString::from(name);
             let text = div().debug_selector(|| "manage-host-name".into()).child(name.clone());
             let label = ui::middle_text(name, px(m.body), false, text);
-            ui::input_look(picker.flex_1().w_full().min_w_0().justify_start(), theme, false, false)
+            ui::input_look(picker.flex_1().w_full().min_w_0().justify_start(), theme, false)
                 .when(selected, |e| e.child(ui::status_dot("host-status", status, theme)))
                 .child(label.flex_1())
                 .when(!user.is_empty(), |e| {

@@ -11,7 +11,7 @@ use gpui_kit::{
     WindowOptions,
 };
 
-type Setup = Box<dyn FnOnce(&mut Shell, &mut Window, &mut Context<Shell>)>;
+type Setup = Box<dyn FnOnce(&mut Shell, &mut Context<Shell>)>;
 type Job = Box<dyn FnOnce(&mut App)>;
 
 /// What a window left in the tray passes on.
@@ -166,7 +166,7 @@ fn open(
         cx.new(|cx| {
             let mut shell = Shell::new(store, w, cx);
             if let Some(setup) = setup {
-                setup(&mut shell, w, cx)
+                setup(&mut shell, cx)
             }
             shell
         })
@@ -234,7 +234,7 @@ pub(crate) mod tests {
             let store = attach(Source::Mock(MockScenario::Showcase), system(), cx);
             let settings = SettingsView::build(&store, cx);
             cx.set_global(Main::default()); // a test may start the app again
-            install(&store, settings, true, Box::new(|_, _, _| {}), cx);
+            install(&store, settings, true, Box::new(|_, _| {}), cx);
             store
         })
     }
@@ -257,7 +257,7 @@ pub(crate) mod tests {
     pub(crate) fn own(store: &Entity<Store>, cx: &mut VisualTestContext) {
         cx.update(|w, cx| {
             let settings = crate::sheet::root(w, cx).unwrap().read(cx).settings.clone();
-            install(store, settings, true, Box::new(|_, _, _| {}), cx)
+            install(store, settings, true, Box::new(|_, _| {}), cx)
         })
     }
 

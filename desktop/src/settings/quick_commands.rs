@@ -227,7 +227,7 @@ impl SettingsView {
                     .build(theme),
             );
         Some(
-            ui::panel_shell(title, None, div(), theme).flex_none().child(
+            ui::panel_shell(title, None, theme).flex_none().child(
                 div()
                     .flex()
                     .flex_col()
@@ -353,7 +353,7 @@ impl SettingsView {
         let theme = store.theme();
         let motion = theme.motion;
         let m = &theme.metrics;
-        let mut list = ui::panel_shell(t("ui-quick-command"), Some(format!("{total} · {}", t("ui-quick-order")).into()), div(), theme)
+        let mut list = ui::panel_shell(t("ui-quick-command"), Some(format!("{total} · {}", t("ui-quick-order")).into()), theme)
             .flex_none()
             .child(
                 div()

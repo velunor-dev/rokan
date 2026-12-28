@@ -44,7 +44,7 @@ tips() { printf '%s\n' "${shared}" "$@" ${one_sided[@]+"${one_sided[@]%%:*}"} | 
 en="$(defined "${locales}/en.ftl")"
 zh="$(defined "${locales}/zh-Hans.ftl")"
 shots="$({
-    find "${root}/crates/app/src" "${root}/desktop/src" -name '*.rs' ! -name 'gallery.rs' ! -name 'shot.rs'
+    find "${root}/crates/app/src" "${root}/desktop/src" -name '*.rs' ! -name 'shot.rs'
     find "${root}/apple/Rokan" "${root}/apple/RokanKit/Sources" -name '*.swift' ! -name 'ComponentsGallery.swift' ! -name 'ProbeShots.swift'
 } | tr '\n' '\0' | xargs -0 perl -nle 'print "$ARGV:$.: $1" while /"(ui-shot-[^"]*)"/g; close ARGV if eof')"
 unsupported="$(sources -nle 'print "$ARGV:$.: $_" if m{/\*|#"|"""}; close ARGV if eof')"
