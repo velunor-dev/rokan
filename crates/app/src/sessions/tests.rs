@@ -309,7 +309,6 @@ async fn hosts_show_login_failure_until_a_session_connects() {
     env.connect(0);
     env.settle().await;
     assert_eq!(status(), HostStatus::Connected { sessions: 2 });
-    assert_eq!(env.sessions.state().connected_hosts, 1);
 }
 
 #[tokio::test]

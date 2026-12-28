@@ -20,7 +20,7 @@ impl StatusBar {
         Self(store)
     }
     pub fn counts(s: &Store) -> (u32, usize) {
-        (s.sessions().connected_hosts, s.sessions().sessions.len())
+        (s.hosts().connected, s.sessions().sessions.len())
     }
 }
 impl Render for StatusBar {

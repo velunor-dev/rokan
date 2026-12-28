@@ -313,7 +313,6 @@ struct State {
     language: &'static str,
     next_switch: u64,
     switches: HashMap<String, (u64, bool)>,
-    sessions_seq: u64,
     connected_hosts: Vec<String>,
     loads: u64,
     changes: u64,

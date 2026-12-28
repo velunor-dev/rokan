@@ -688,7 +688,7 @@ async fn removal_results_are_announced() {
             assert_eq!(env.monitor.agent(id.to_string()).unwrap().note, about(key, key), "a probe keeps it");
         }
         forwards.delete(forward).await.unwrap();
-        let _ = env.app.pins().removed(&[id]).await;
+        let _ = env.app.background().removed(&[id]).await;
         env.push_on(&[(id, 9, 9)]);
         assert_eq!(env.monitor.agent(id.to_string()), None, "a new line knows nothing of it");
         env.push(&[]);

@@ -4,17 +4,17 @@ use crate::backend::mock::{MockBackend, MockScenario, method};
 use crate::backend::{Backend, BackendError};
 use crate::sessions::HostKeyKind;
 use crate::testing::{AFTER_SNAPSHOT_READ, make, settle, start, system};
-use rokan_core::ssh::{Disconnect, Endpoint, Keeping};
+use rokan_core::ssh::{Disconnect, Endpoint, ManagerError, SessionEvent};
 use serde_json::{Value, json};
 use std::time::Duration;
 
-async fn env() -> (Arc<App>, Arc<MockBackend>, Vec<String>) {
+pub(crate) async fn env() -> (Arc<App>, Arc<MockBackend>, Vec<String>) {
     let (app, mock, _) = make(MockScenario::Populated { connections: 7, groups: 0 }).await;
     let ids = mock.connections().await.unwrap().iter().map(|p| p.id.to_string()).collect();
     (app, mock, ids)
 }
 
-fn saved(mock: &MockBackend) -> Value {
+pub(crate) fn saved(mock: &MockBackend) -> Value {
     serde_json::from_slice(&mock.settings().unwrap()).unwrap()
 }
 
@@ -170,14 +170,14 @@ async fn wake_asks_live_and_interrupted_lines_and_retry_also_redials_blocked_pin
 
     let links = mock.pin_links();
     links[1].emit(SessionEvent::Disconnected(Disconnect::Local));
-    p.system_woke();
+    app.background().system_woke();
     assert_eq!((links[0].reconnects(), links[1].reconnects()), (1, 1));
-    p.retry(ids[0].clone());
-    p.retry(ids[1].clone());
+    app.background().retry(ids[0].clone());
+    app.background().retry(ids[1].clone());
     assert_eq!((links[0].reconnects(), links[1].reconnects()), (1, 2));
     for (id, link) in ids[2..].iter().zip(&links[2..]) {
         assert_eq!(link.reconnects(), 0);
-        p.retry(id.clone());
+        app.background().retry(id.clone());
         assert_eq!(link.reconnects(), 1);
     }
 }
@@ -189,12 +189,12 @@ async fn start_is_idempotent_uses_the_backend_catalog_and_keeps_settings_on_load
     let before = json!({"format":1,"pinned_hosts":ids});
     mock.set_settings(Some(before.to_string().into_bytes()));
     let (app, _) = start(mock.clone(), "en").await;
-    let p = app.pins();
+    let (p, background) = (app.pins(), app.background());
     mock.fail_next(method::CONNECTIONS, BackendError::Unavailable);
-    assert!(p.start().await.is_err());
+    assert!(background.start().await.is_err());
     assert_eq!(saved(&mock), before);
     assert!(mock.pin_links().is_empty());
-    let (a, b) = tokio::join!(p.start(), p.start());
+    let (a, b) = tokio::join!(background.start(), background.start());
     a.unwrap();
     b.unwrap();
     assert_eq!(mock.pin_links().len(), 2);
@@ -209,7 +209,7 @@ async fn saved_pin_with_an_incomplete_jump_waits_for_retry() {
     mock.set_incomplete_pin_route(id, hop);
     mock.set_settings(Some(json!({"format":1,"pinned_hosts":[id]}).to_string().into_bytes()));
     let (app, _) = start(mock.clone(), "en").await;
-    app.pins().start().await.unwrap();
+    app.background().start().await.unwrap();
     let row = &app.pins().state().rows[0];
     assert_eq!(row.state, PinState::Failed);
     assert_eq!(row.reason, Some(Text::new("error-connection-incomplete").render("en")));
@@ -222,11 +222,11 @@ async fn start_before_settings_load_leaves_restore_available() {
     let id = Uuid::from_u128(1);
     mock.set_settings(Some(json!({"format":1,"pinned_hosts":[id]}).to_string().into_bytes()));
     let app = App::with_backend(mock.clone(), Arc::new(crate::testing::Recorder::default()), tokio::runtime::Handle::current());
-    let pins = app.pins();
-    assert!(pins.start().await.is_err());
+    let (pins, background) = (app.pins(), app.background());
+    assert!(background.start().await.is_err());
     app.start(system("en"));
     settle(&app).await;
-    pins.start().await.unwrap();
+    background.start().await.unwrap();
     assert_eq!(pins.state().rows[0].connection, id.to_string());
 }
 
@@ -337,134 +337,6 @@ fn texts_exist_in_both_languages() {
         crate::i18n::tests::assert_complete(&text);
         assert_ne!(text.render("en"), text.render("zh-Hans"));
     }
-}
-
-#[tokio::test(start_paused = true)]
-async fn pin_tracks_line_changes_and_reopens_the_collector_after_reconnect() {
-    let (app, mock, ids) = env().await;
-    let pins = app.pins();
-    pins.pin(ids[0].clone()).await.unwrap();
-    let link = mock.pin_links()[0].clone();
-    let id = Uuid::parse_str(&ids[0]).unwrap();
-    let line = || pins.inner.state.lock().unwrap().rows[&id].line;
-    let first = mock.line(id);
-    assert_eq!(line(), Some(first));
-    assert_eq!(pins.state().rows[0].state, PinState::Live);
-    for event in [
-        SessionEvent::Disconnected(Disconnect::KeepaliveTimeout),
-        SessionEvent::Reconnecting {
-            attempt: 1,
-            delay: Duration::ZERO,
-        },
-    ] {
-        link.emit(event);
-        assert_eq!(pins.state().rows[0].state, PinState::Reconnecting);
-        assert_eq!(line(), None);
-    }
-    let second = mock.line(Uuid::nil());
-    link.emit(SessionEvent::Bound(second));
-    assert_eq!(line(), Some(second));
-    assert_eq!(pins.state().rows[0].state, PinState::Live);
-    for event in [SessionEvent::Reconnected, SessionEvent::Exited(Some(1)), SessionEvent::Keeping(Keeping::On)] {
-        link.emit(event);
-        assert_eq!(line(), Some(second));
-        assert_eq!(pins.state().rows[0].state, PinState::Live);
-    }
-
-    link.emit(SessionEvent::Disconnected(Disconnect::Local));
-    assert!(app.monitor().state().hosts.is_empty());
-    link.emit(SessionEvent::Bound(Line(150)));
-    link.emit(SessionEvent::Reconnected);
-    tokio::time::advance(Duration::from_secs(1)).await;
-    crate::testing::until("collector opens on the reconnected line", || {
-        mock.monitor_lines().last().is_some_and(|(_, line)| *line == Line(150))
-    })
-    .await;
-    assert_eq!(mock.monitor_lines().last(), Some(&(id, Line(150))));
-    link.emit(SessionEvent::ReconnectFailed(ManagerError::Locked));
-    assert_eq!(line(), None);
-    assert_eq!(pins.state().rows[0].state, PinState::Failed);
-    link.emit(SessionEvent::ReconnectFailed(ManagerError::Profile(ConnectionError::Incomplete {
-        connection: id,
-    })));
-    assert_eq!(pins.state().rows[0].reason, Some(Text::new("error-connection-incomplete").render("en")));
-    link.emit(SessionEvent::ReconnectFailed(ManagerError::Connect(ConnectError::Io {
-        hop: 0,
-        error: "remote-controlled text".into(),
-    })));
-    assert_eq!(pins.state().rows[0].reason, Some(Text::new("pin-failed").render("en")));
-}
-
-#[tokio::test]
-async fn pin_replacement_finishes_once_despite_cancellation_or_overlap() {
-    for case in ["cancel", "overlap"] {
-        let (app, mock, ids) = env().await;
-        let pins = app.pins();
-        pins.pin(ids[0].clone()).await.unwrap();
-        let old = mock.pin_links()[0].clone();
-        let stop = old.hold_stop();
-        let first = tokio::spawn({
-            let pins = pins.clone();
-            async move { pins.trust_changed().await }
-        });
-        stop.entered().await;
-        if case == "cancel" {
-            first.abort();
-            assert!(first.await.unwrap_err().is_cancelled());
-            assert_eq!(mock.pin_links().len(), 1);
-            stop.release();
-            settle(&app).await;
-        } else {
-            let id = Uuid::parse_str(&ids[0]).unwrap();
-            let generation = || pins.inner.state.lock().unwrap().rows[&id].generation;
-            let replacing = generation();
-            let second = tokio::spawn({
-                let pins = pins.clone();
-                async move { pins.trust_changed().await }
-            });
-            crate::testing::until("second replacement registered", || generation() > replacing).await;
-            let before_stop = mock.pin_links().len();
-            stop.release();
-            first.await.unwrap();
-            second.await.unwrap();
-            assert_eq!(before_stop, 1);
-        }
-        assert_eq!(old.stops(), 1, "{case}");
-        assert_eq!(mock.pin_links().len(), 2);
-        assert_eq!(pins.state().rows[0].state, PinState::Live);
-    }
-}
-
-#[tokio::test]
-async fn pin_replacement_on_another_host_can_launch_while_one_stop_is_held() {
-    let (app, mock, ids) = env().await;
-    let pins = app.pins();
-    for id in &ids[..2] {
-        pins.pin(id.clone()).await.unwrap();
-    }
-    let links = mock.pin_links();
-    let stops = [links[0].hold_stop(), links[1].hold_stop()];
-    let caller = tokio::spawn({
-        let pins = pins.clone();
-        async move { pins.trust_changed().await }
-    });
-    let held = tokio::select! {
-        () = stops[0].entered() => 0,
-        () = stops[1].entered() => 1,
-    };
-    let other = 1 - held;
-    stops[other].release();
-    crate::testing::until("other host did not relaunch while the first stop was held", || {
-        pins.state().rows[other].state == PinState::Live
-    })
-    .await;
-    assert_eq!(links[held].stops(), 0);
-    assert_eq!(links[other].stops(), 1);
-    assert_eq!(mock.pin_links().len(), 3);
-    stops[held].release();
-    caller.await.unwrap();
-    assert_eq!(mock.pin_links().len(), 4);
-    assert!(pins.state().rows.iter().all(|row| row.state == PinState::Live));
 }
 
 #[tokio::test]

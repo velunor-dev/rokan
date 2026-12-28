@@ -235,13 +235,9 @@ impl Forwards {
 }
 
 impl Forwards {
-    pub(crate) fn update_sessions(&self, seq: u64, counts: &HashMap<Uuid, HostStatus>) -> bool {
+    pub(crate) fn update_connected(&self, statuses: &HashMap<Uuid, HostStatus>) -> bool {
         let mut state = self.inner.lock();
-        if seq <= state.sessions_seq {
-            return false;
-        }
-        state.sessions_seq = seq;
-        let mut hosts: Vec<_> = counts
+        let mut hosts: Vec<_> = statuses
             .iter()
             .filter(|(_, status)| matches!(status, HostStatus::Connected { .. }))
             .map(|(id, _)| id.to_string())

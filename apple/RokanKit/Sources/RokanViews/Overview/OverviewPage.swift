@@ -63,7 +63,9 @@ import SwiftUI
         case .loginFailed: await perform(.edit, rows: [host])
         case .failed(let session): await run { hosts.retry(session: session) }
         case .hostKey(let session, _): hosts.focus(session: session)
-        case .connected: await terminal(host.id)
+        case .connected, .background(_, terminal: true): await terminal(host.id)
+        case .background(reason: nil, _): hosts.disconnect(id: host.id)
+        case .background: hosts.retryInBackground(id: host.id)
         }
     }
 
@@ -149,6 +151,12 @@ import SwiftUI
                 } catch { return error.message }
             }
         case .openPreview: model.desktops.allowPreview(host.id, on: true)
+        case .connect:
+            if hosts.hosts.requiresEdit(id: host.id) {
+                await perform(.edit, rows: [host])
+            } else {
+                await run { await hosts.connectInBackground(id: host.id).message }
+            }
         case .host: await connection(host)
         }
     }

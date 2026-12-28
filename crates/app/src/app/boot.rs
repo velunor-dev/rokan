@@ -213,9 +213,9 @@ impl App {
             let _ = tokio::join!(files.reload_recent(), commands.reload());
         });
         if first {
-            let (pins, hosts, keys, forwards) = (self.pins(), self.hosts(), self.keys(), self.forwards());
+            let (background, hosts, keys, forwards) = (self.background(), self.hosts(), self.keys(), self.forwards());
             self.core.spawn(async move {
-                let _ = tokio::join!(pins.start(), hosts.reload(), keys.reload(), forwards.reload());
+                let _ = tokio::join!(background.start(), hosts.reload(), keys.reload(), forwards.reload());
             });
             let (core, sessions) = (self.core.clone(), self.sessions());
             self.core.spawn(async move {

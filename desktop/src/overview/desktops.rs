@@ -371,6 +371,10 @@ impl Cards {
                 w.dispatch_action(Box::new(crate::shortcuts::InstallAgent { connection: row.id }), cx)
             }
             TileAction::OpenPreview => self.perform(HostAction::OpenPreview, index, w, cx),
+            TileAction::Connect => {
+                let actions = self.store.read(cx).overview.clone();
+                actions.update(cx, |a, cx| a.connect_desktop(row.id, w, cx))
+            }
             TileAction::Host => {
                 let actions = self.store.read(cx).overview.clone();
                 actions.update(cx, |a, cx| a.connection(row.id, w, cx))

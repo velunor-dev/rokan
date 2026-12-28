@@ -209,7 +209,7 @@ async fn preview_rows_and_actions() {
     assert_eq!(first.proxy.as_deref(), Some("socks5://u@proxy.example:1080"));
     assert_eq!(rows[1].proxy.as_deref(), Some("http://[fd00::1]:3128"));
     assert!(first.proxy_password);
-    assert_eq!(first.auth, "SSH agent");
+    assert_eq!(first.auth, "Local ssh-agent");
     let incomplete = "Private key authentication not imported, key to be linked manually";
     assert_eq!(first.details, [incomplete, "Ignored: ForwardAgent, LocalForward"]);
     assert_eq!(

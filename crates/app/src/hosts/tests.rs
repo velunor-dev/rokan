@@ -286,7 +286,7 @@ async fn rows_paging() {
     assert!(page(u32::MAX, u32::MAX).is_empty());
     let row = &hosts.rows(0, 1).rows[0];
     assert_eq!((row.port, row.user.as_str(), row.status.clone()), (22, "root", HostStatus::Idle));
-    assert_eq!((row.group.as_str(), row.auth.as_str()), ("", "SSH agent"));
+    assert_eq!((row.group.as_str(), row.auth.as_str()), ("", "Local ssh-agent"));
     assert!(!row.last_used.is_empty());
     assert_eq!(hosts.rows(10, 1).rows[0].last_used, "");
 
@@ -449,6 +449,7 @@ async fn menu_items() {
             (favorite, true),
             (CopyAddress, true),
             (MoveToGroup, true),
+            (Disconnect, false),
             (Delete, true),
         ];
         if pin {
@@ -481,6 +482,7 @@ async fn menu_items() {
     let connected = HashMap::from([(Uuid::parse_str(&plain).unwrap(), HostStatus::Connected { sessions: 1 })]);
     hosts.set_sessions(1, connected);
     assert_eq!(items(&[&plain, &broken])[2], (MonitorLatency, true));
+    assert!(items(&[&plain]).contains(&(Disconnect, true)));
     assert!(hosts.set_favorite(vec!["nope".into()], true).await.is_err());
     hosts.set_tags(plain.clone(), vec![" lab ".into(), "lab".into()]).await.unwrap();
     assert_eq!(hosts.state().tags, ["lab"]);

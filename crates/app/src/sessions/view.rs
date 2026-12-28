@@ -33,8 +33,6 @@ pub struct SessionsSnapshot {
     pub sync_input: bool,
     #[cfg_attr(feature = "uniffi", uniffi(default = []))]
     pub sync_choices: Vec<SyncChoice>,
-    #[cfg_attr(feature = "uniffi", uniffi(default = 0))]
-    pub connected_hosts: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

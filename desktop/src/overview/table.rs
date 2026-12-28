@@ -1080,6 +1080,13 @@ mod tests {
             (HostStatus::Connected { sessions: 12 }, t("ui-host-status-connected")),
             (HostStatus::LoginFailed { reason: "denied".into() }, t("ui-host-login-failed")),
             (HostStatus::Failed { session: String::new() }, "sentence".into()),
+            (
+                HostStatus::Background {
+                    reason: Some("denied".into()),
+                    terminal: false,
+                },
+                "sentence".into(),
+            ),
         ] {
             (row.status, row.status_text) = (status, "sentence".into());
             assert_eq!(cells::text(&row, "status"), Some(text));

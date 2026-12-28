@@ -10,7 +10,7 @@ pub(crate) fn dot(status: &HostStatus, theme: &Theme, w: &Window, diameter: f32)
     let state = match status {
         HostStatus::Connected { .. } => ui::Status::Ok,
         HostStatus::Idle => ui::Status::Offline,
-        HostStatus::Connecting { .. } | HostStatus::Reconnecting { .. } => {
+        HostStatus::Connecting { .. } | HostStatus::Reconnecting { .. } | HostStatus::Background { reason: None, .. } => {
             return if ui::motion::active(w) {
                 ui::spinner(theme).into_any_element()
             } else {
@@ -56,6 +56,9 @@ pub(crate) fn connection(status: &HostStatus) -> &'static str {
         HostStatus::LoginFailed { .. } => "ui-host-login-edit",
         HostStatus::Failed { .. } => "ui-retry",
         HostStatus::HostKey { .. } => "ui-host-key-review",
+        HostStatus::Background { terminal: true, .. } => "ui-host-action-connect",
+        HostStatus::Background { reason: None, .. } => "ui-cancel",
+        HostStatus::Background { .. } => "ui-retry",
     }
 }
 pub(super) fn primary(row: &HostRow, s: &Store) -> Option<AnyElement> {
@@ -102,7 +105,10 @@ pub(super) fn merged(row: &table::CachedRow, s: &Store, cx: &App) -> Option<Div>
         }
         ref status => (
             row.status(),
-            if matches!(status, HostStatus::Connecting { .. } | HostStatus::Reconnecting { .. }) {
+            if matches!(
+                status,
+                HostStatus::Connecting { .. } | HostStatus::Reconnecting { .. } | HostStatus::Background { reason: None, .. }
+            ) {
                 StatusWarn
             } else {
                 TextAlert

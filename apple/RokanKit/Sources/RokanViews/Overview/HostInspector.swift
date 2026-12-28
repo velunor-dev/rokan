@@ -211,7 +211,7 @@ struct HostInspector: View {
                     Task { await actions.perform(.forwardToHost, rows: [row]) }
                 }
                 MenuEntry(title: L("ui-host-action-copy-address"), icon: hostActionIcon(action: .copyAddress), identifier: "host-detail-copy") { actions.copyAddress(row.id) }
-                if model.connected {
+                if actions.hosts.hosts.canDisconnect(id: row.id) {
                     MenuEntry(title: L("ui-host-action-disconnect"), icon: .x, danger: true, identifier: "host-detail-disconnect") { actions.hosts.disconnect(id: row.id) }
                 }
             } label: {

@@ -1,6 +1,6 @@
 //! Host deletion shared by the table and editor. Check the whole batch for
 //! revocation requirements before deleting anything. Report jump dependencies before
-//! asking for revocation. Once admitted, deletions can partially succeed. Clean up pins,
+//! asking for revocation. Once admitted, deletions can partially succeed. Clean up background connections,
 //! recent paths and forwards for committed deletions even if other rows failed.
 
 use super::Inner;
@@ -74,7 +74,11 @@ impl Inner {
             app.costs().unlist(&deleted).await;
         }
         self.recents.deleted(&deleted);
-        let cleanup = if deleted.is_empty() { Ok(()) } else { self.pins.removed(&deleted).await };
+        let cleanup = if deleted.is_empty() {
+            Ok(())
+        } else {
+            self.background.removed(&deleted).await
+        };
         let _ = self.reload().await;
         if monitor_changed {
             self.core.notify(crate::app::ModelId::Monitor);

@@ -271,6 +271,43 @@ import Testing
         #expect(scene.s.stores.sessions.snapshot.focused != session)
     }
 
+    @Test func connectingFromACardOpensNoTerminal() async throws {
+        let scene = try await Scene.make(nil)
+        defer { scene.s.close() }
+        let host = try #require(await scene.s.fixture.app.mockDesktops(scene: .mixed)?.first)
+        let row = { scene.hosts.hosts.row(id: host) }
+        try await scene.s.until { scene.desktops.tile(scene.desktops.cards[host], row: row()!)?.action == .connect }
+        let before = scene.hosts.snapshot.connected
+        scene.s.fixture.app.mockFailNext(call: MockCall.startPin)
+        await scene.s.actions.act(.connect, on: try #require(row()), monitor: scene.s.stores.monitor)
+        try await scene.s.until { row()?.status == .background(reason: L("pin-failed"), terminal: false) }
+
+        scene.hosts.selected = row()
+        scene.s.show(HostInspectorPanel())
+        try await scene.s.press("host-detail-retry")
+        try await scene.s.until { row()?.status == .connected(sessions: 0) && scene.hosts.snapshot.connected == before + 1 }
+        #expect(scene.s.fixture.model.page == .overview && scene.s.stores.sessions.snapshot.sessions.isEmpty)
+
+        try await scene.s.press("host-detail-more")
+        try await scene.s.press("host-detail-disconnect")
+        try await scene.s.until { row()?.status == .idle && scene.hosts.snapshot.connected == before }
+        try await scene.s.press("host-detail-more")
+        try await scene.s.until { scene.s.element("host-detail-edit") != nil }
+        #expect(scene.s.element("host-detail-disconnect") == nil)
+    }
+
+    @Test func aHostKeyInTheBackgroundIsReviewedInATerminal() async throws {
+        let scene = try await Scene.make(nil)
+        defer { scene.s.close() }
+        let host = try #require(await scene.s.fixture.app.mockDesktops(scene: .mixed)?.first)
+        let row = { scene.hosts.hosts.row(id: host) }
+        #expect(scene.s.fixture.app.mockHostKeyIssue(kind: .mismatch, source: .rokan, session: nil))
+        await scene.s.actions.act(.connect, on: try #require(row()), monitor: scene.s.stores.monitor)
+        try await scene.s.until { row()?.status == .background(reason: L("pin-key-changed"), terminal: true) }
+        await scene.s.actions.connection(try #require(row()))
+        #expect(scene.s.fixture.model.page == .terminal && scene.s.stores.sessions.snapshot.sessions.count == 1)
+    }
+
     @Test func installingFromACardChoosesIt() async throws {
         let scene = try await Scene.make(.states)
         defer { scene.s.close() }

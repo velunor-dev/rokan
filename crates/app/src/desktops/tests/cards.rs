@@ -433,7 +433,7 @@ async fn tiles_follow_the_work_on_the_agent() {
 
         monitor.sessions(2, HashMap::new());
         let offline = follow(net.bare).await.unwrap();
-        assert!(!offline.busy && !offline.failed && offline.action == Some(TileAction::Host), "{monitored}");
+        assert!(!offline.busy && !offline.failed && offline.action == Some(TileAction::Connect), "{monitored}");
     }
 }
 
@@ -449,6 +449,7 @@ async fn tiles_match_the_board() {
     let admin = tf("desktop-agent-admin-note", &[("user", Arg::Str("alex".into()))]);
     let last = tf("ui-host-last-connected", &[("when", Arg::Str("yesterday".into()))]);
     let host = |label| Some((TileAction::Host, label));
+    let background = |terminal| HostStatus::Background { reason: None, terminal };
     let cases = [
         (S::Loading, online(), None, t("desktop-loading"), None, None),
         (S::Locked, online(), Some(Icon::Lock), t("desktop-locked"), Some(t("desktop-locked-note")), None),
@@ -540,7 +541,7 @@ async fn tiles_match_the_board() {
             monitor,
             t("ui-host-status-idle"),
             Some(last),
-            host("ui-host-action-connect"),
+            Some((TileAction::Connect, "ui-host-action-connect")),
         ),
         (
             S::Offline,
@@ -557,6 +558,15 @@ async fn tiles_match_the_board() {
             t("ui-host-failed"),
             None,
             host("ui-retry"),
+        ),
+        (S::Offline, background(false), monitor, t("ui-host-connecting"), None, host("ui-cancel")),
+        (
+            S::Offline,
+            background(true),
+            monitor,
+            t("ui-host-connecting"),
+            None,
+            host("ui-host-action-connect"),
         ),
         (S::Offline, online(), None, t("desktop-loading"), None, None),
     ];

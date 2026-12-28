@@ -299,7 +299,7 @@ final class StatusCell: NSTableCellView {
 
     static func tint(_ status: HostStatus) -> ThemeColorName {
         switch status {
-        case .connecting: .textTertiary
+        case .connecting, .background(reason: nil, _): .textTertiary
         case .reconnecting: .statusWarn
         default: .textAlert
         }
@@ -576,11 +576,11 @@ enum HostRowAction: String {
     static func primary(_ status: HostStatus) -> HostRowAction {
         switch status {
         case .connected: .terminal
-        case .idle: .connect
-        case .connecting: .cancel
+        case .idle, .background(_, terminal: true): .connect
+        case .connecting, .background(reason: nil, _): .cancel
         case .reconnecting: .stop
         case .loginFailed: .edit
-        case .failed: .retry
+        case .failed, .background: .retry
         case .hostKey: .fingerprint
         }
     }

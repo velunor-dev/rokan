@@ -8,17 +8,17 @@
 //! cancellation cannot strand it. Bind deploys to the displayed target and action, subject
 //! to core's recheck. Reread the record for revocation and pass it as the expected value.
 //! Anything short of confirmed revocation must stop revoke-then-delete. Check references
-//! and the `deployments` gate before deleting. Notify `Pins` when removing trust.
+//! and the `deployments` gate before deleting. Notify `Background` when removing trust.
 
 use crate::app::{AppError, Core, ModelId, RecoveryKey, RootChangeOutcome, app_error, failed};
 use crate::backend::{BResult, BackendError};
+use crate::background::Background;
 use crate::deployments::{DeploymentAction, DeploymentOutcome, DeploymentStatus, deployment_view_in, gate, request};
 use crate::editor::Editor;
 use crate::errors::error_text;
 use crate::format;
 use crate::hosts::{Hosts, natural};
 use crate::i18n::{self, Arg, Text};
-use crate::pins::Pins;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use rokan_core::connections::{AuthRef, ConnectionError, ConnectionProfile, Deployment, KeptReason, RevokeStatus, VerifyStatus};
@@ -151,7 +151,7 @@ struct Inner {
     core: Arc<Core>,
     hosts: Arc<Hosts>,
     editor: Arc<Editor>,
-    pins: Arc<Pins>,
+    background: Arc<Background>,
     state: Mutex<State>,
 }
 
@@ -258,7 +258,7 @@ impl Keys {
                     .cloned();
                 let found = found.ok_or_else(|| app_error(&Text::new("editor-host-key-not-found")))?;
                 let removed = inner.core.backend.remove_host_key(found.endpoint, found.key).await;
-                inner.pins.trust_changed().await;
+                inner.background.trust_changed().await;
                 inner.editor.refresh_open().await;
                 inner.settle(removed).await
             })
@@ -351,13 +351,13 @@ impl Keys {
         let _ = self.inner.reload(None).await;
     }
 
-    pub(crate) fn new(core: Arc<Core>, hosts: Arc<Hosts>, editor: Arc<Editor>, pins: Arc<Pins>) -> Keys {
+    pub(crate) fn new(core: Arc<Core>, hosts: Arc<Hosts>, editor: Arc<Editor>, background: Arc<Background>) -> Keys {
         Keys {
             inner: Arc::new(Inner {
                 core,
                 hosts,
                 editor,
-                pins,
+                background,
                 state: Mutex::new(State::default()),
             }),
         }

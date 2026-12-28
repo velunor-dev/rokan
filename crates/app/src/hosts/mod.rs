@@ -32,6 +32,7 @@ pub use types::{
 use crate::ai::{MoveApproval, approved};
 use crate::app::{AppError, Core, ModelId, failed};
 use crate::backend::{BResult, Backend};
+use crate::background::Background;
 use crate::costs::CostText;
 use crate::errors::error_text;
 use crate::forwards::Forwards;
@@ -56,7 +57,7 @@ pub struct Hosts {
 struct Inner {
     core: Arc<Core>,
     forwards: Arc<Forwards>,
-    pins: Arc<crate::pins::Pins>,
+    background: Arc<Background>,
     recents: Arc<crate::recents::Recents>,
     state: Mutex<State>,
 }
@@ -88,7 +89,7 @@ impl Hosts {
             })
             .collect();
         let (total, shown, desktops) = (count(entries.len()), count(state.visible.len()), count(state.desktops.len()));
-        let connected = counted(&|entry| connected(entry, &state.sessions));
+        let connected = counted(&|entry| connected(entry, &state.statuses));
         let alerting = counted(&|entry| state.alerting.contains(&entry.profile.id));
         let text = |id| Text::new(id).render(&lang);
         let filters = [
@@ -283,7 +284,7 @@ impl Hosts {
                 .iter()
                 .map(|&i| {
                     let entry = &data.entries[i as usize];
-                    let status = status(entry, &state.sessions, &lang);
+                    let status = status(entry, &state.statuses, &lang);
                     GroupHost {
                         id: entry.profile.id.to_string(),
                         name: entry.profile.name.clone(),
@@ -293,6 +294,13 @@ impl Hosts {
                 })
                 .collect(),
         }
+    }
+
+    /// Whether there is anything to disconnect. A pinned host keeps its background connection.
+    pub fn can_disconnect(&self, id: String) -> bool {
+        let Ok(id) = Uuid::parse_str(&id) else { return false };
+        let pinned = self.inner.core.settings.pinned().hosts.contains(&id);
+        self.inner.lock().can_disconnect(id, pinned)
     }
 
     pub async fn reload(&self) -> Result<(), AppError> {
@@ -427,7 +435,7 @@ impl Hosts {
                 address: address(&entry.profile),
                 user: entry.profile.user.clone(),
                 group: entry.profile.group.map(|id| id.to_string()),
-                connected: data::connected(entry, &state.sessions),
+                connected: data::connected(entry, &state.statuses),
             })
             .collect()
     }
@@ -463,10 +471,10 @@ impl Hosts {
             }
             detail.push_str(&state.data.groups[group as usize].path);
         }
-        Some((entry.profile.name.clone(), detail, data::connected(entry, &state.sessions)))
+        Some((entry.profile.name.clone(), detail, data::connected(entry, &state.statuses)))
     }
 
-    pub(crate) fn new(core: Arc<Core>, forwards: Arc<Forwards>, pins: Arc<crate::pins::Pins>, recents: Arc<crate::recents::Recents>) -> Hosts {
+    pub(crate) fn new(core: Arc<Core>, forwards: Arc<Forwards>, background: Arc<Background>, recents: Arc<crate::recents::Recents>) -> Hosts {
         let (sort, key) = default_sort();
         let state = State {
             generation: 0,
@@ -483,6 +491,8 @@ impl Hosts {
             key,
             grouped: true,
             sessions: HashMap::new(),
+            background: HashMap::new(),
+            statuses: HashMap::new(),
             authenticating: HashSet::new(),
             sessions_seq: 0,
             data: Arc::default(),
@@ -502,7 +512,7 @@ impl Hosts {
             inner: Arc::new(Inner {
                 core,
                 forwards,
-                pins,
+                background,
                 recents,
                 state: Mutex::new(state),
             }),
@@ -510,24 +520,23 @@ impl Hosts {
     }
 
     pub fn set_sessions(&self, seq: u64, counts: HashMap<Uuid, HostStatus>) {
-        if self.update_sessions(seq, counts) {
-            self.inner.notify();
-        }
+        self.inner.core.notify_many(&self.update_sessions(seq, counts));
     }
 
-    pub(crate) fn update_sessions(&self, seq: u64, counts: HashMap<Uuid, HostStatus>) -> bool {
+    pub(crate) fn update_sessions(&self, seq: u64, counts: HashMap<Uuid, HostStatus>) -> Vec<ModelId> {
         let mut state = self.inner.lock();
         if seq <= state.sessions_seq {
-            return false;
+            return Vec::new();
         }
         state.sessions_seq = seq;
-        if state.sessions == counts {
-            return false;
-        }
         state.sessions = counts;
-        state.sort_rows();
-        state.refresh();
-        true
+        self.inner.merge(&mut state)
+    }
+
+    pub(crate) fn update_background(&self, statuses: HashMap<Uuid, HostStatus>) -> Vec<ModelId> {
+        let mut state = self.inner.lock();
+        state.background = statuses;
+        self.inner.merge(&mut state)
     }
 
     pub(crate) fn authenticating(&self, ids: HashSet<Uuid>) -> bool {
@@ -538,7 +547,7 @@ impl Hosts {
         let changed = state
             .authenticating
             .symmetric_difference(&ids)
-            .any(|id| matches!(state.sessions.get(id), Some(HostStatus::Connecting { .. })));
+            .any(|id| matches!(state.statuses.get(id), Some(HostStatus::Connecting { .. })));
         state.authenticating = ids;
         if changed {
             state.revision += 1;
@@ -568,7 +577,7 @@ impl Hosts {
 
     pub(crate) fn catalogue(&self) -> Catalogue {
         let state = self.inner.lock();
-        let connected = state.sessions.iter().filter(|(_, status)| matches!(status, HostStatus::Connected { .. }));
+        let connected = state.statuses.iter().filter(|(_, status)| matches!(status, HostStatus::Connected { .. }));
         Catalogue {
             data: state.data.clone(),
             connected: connected.map(|(id, _)| *id).collect(),
@@ -658,7 +667,7 @@ impl Hosts {
             1 => profile.name.clone(),
             _ => format!("{} · {}", profile.name, profile.host),
         };
-        let row = |entry: &&Entry| (entry.profile.id, name(&entry.profile), connected(entry, &state.sessions));
+        let row = |entry: &&Entry| (entry.profile.id, name(&entry.profile), connected(entry, &state.statuses));
         entries.iter().map(row).collect()
     }
 
@@ -718,6 +727,23 @@ impl Inner {
         self.notify();
     }
 
+    /// A session tells more than a background connection, which counts where no session does.
+    fn merge(&self, state: &mut State) -> Vec<ModelId> {
+        let mut statuses = state.background.clone();
+        let sessions = state.sessions.iter().filter(|(_, status)| **status != HostStatus::Idle);
+        statuses.extend(sessions.map(|(id, status)| (*id, status.clone())));
+        if state.statuses == statuses {
+            return Vec::new();
+        }
+        state.statuses = statuses;
+        state.sort_rows();
+        state.refresh();
+        match self.forwards.update_connected(&state.statuses) {
+            true => vec![ModelId::Forwards, ModelId::Hosts],
+            false => vec![ModelId::Hosts],
+        }
+    }
+
     fn persist(&self, table: impl FnOnce(&mut TableState), edit: impl FnOnce(&mut State)) -> Result<settings::Written, AppError> {
         let written = {
             let mut state = self.lock();
@@ -740,7 +766,7 @@ impl Inner {
         };
         self.notify();
         let loaded = self.load().await.map(|(connections, groups, keys)| Data::build(connections, groups, keys));
-        let edit = self.pins.catalog_edit().await;
+        let edit = self.background.catalog_edit().await;
         let result = {
             let mut state = self.lock();
             if state.generation != generation {
@@ -765,7 +791,7 @@ impl Inner {
         let named = result
             .as_ref()
             .is_ok_and(|(_, catalog)| self.core.name_records(|id| catalog.name(id).map(str::to_owned)));
-        let changes = result.as_ref().ok().map(|(_, catalog)| self.pins.hosts_changed(catalog, edit));
+        let changes = result.as_ref().ok().map(|(_, catalog)| self.background.hosts_changed(catalog, edit));
         let result = result.map(|(republished, _)| republished);
         if let Some(changes) = changes {
             changes.await;
@@ -799,6 +825,7 @@ impl HostStatus {
         let t = |id| tf(id, &[]);
         match self {
             Self::Idle => t("ui-host-status-idle"),
+            Self::Connected { sessions: 0 } => t("ui-host-status-connected"),
             Self::Connected { sessions } => tf("ui-host-status-sessions", &[("n", Arg::Num((*sessions).into()))]),
             Self::Connecting { .. } => t(if authenticating { "ui-host-authenticating" } else { "ui-host-connecting" }),
             Self::Reconnecting { attempt, in_secs, .. } => tf(
@@ -808,6 +835,7 @@ impl HostStatus {
             Self::LoginFailed { reason } => tf("ui-host-login-reason", &[("reason", Arg::Str(reason.clone()))]),
             Self::Failed { .. } => t("ui-host-failed"),
             Self::HostKey { changed, .. } => t(if *changed { "ui-host-key-changed" } else { "ui-prompt-hostkey-title" }),
+            Self::Background { reason, .. } => reason.clone().unwrap_or_else(|| t("ui-host-connecting")),
         }
     }
 }

@@ -26,13 +26,14 @@ pub struct DesktopTile {
     pub action_label: Option<String>,
 }
 
-/// `Host` is the main button of the host in the table.
+/// `Host` is the main button of the host in the table, `Connect` connects it without a terminal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum TileAction {
     InstallAgent,
     UpdateAgent,
     OpenPreview,
+    Connect,
     Host,
 }
 
@@ -134,7 +135,7 @@ fn plain(state: DesktopState, pictured: bool, row: HostRow) -> Option<DesktopTil
 }
 
 fn offline(row: HostRow) -> DesktopTile {
-    let label = match row.status {
+    let label = match &row.status {
         HostStatus::Connected { .. } => return DesktopTile::busy(t("desktop-loading")),
         HostStatus::Idle => "ui-host-action-connect",
         HostStatus::Connecting { .. } => "ui-cancel",
@@ -142,8 +143,16 @@ fn offline(row: HostRow) -> DesktopTile {
         HostStatus::LoginFailed { .. } => "ui-host-login-edit",
         HostStatus::Failed { .. } => "ui-retry",
         HostStatus::HostKey { .. } => "ui-host-key-review",
+        HostStatus::Background { terminal: true, .. } => "ui-host-action-connect",
+        HostStatus::Background { reason: None, .. } => "ui-cancel",
+        HostStatus::Background { .. } => "ui-retry",
     };
-    let tile = DesktopTile::new(Icon::Monitor, row.status_text).action(TileAction::Host, label);
+    let action = if row.status == HostStatus::Idle {
+        TileAction::Connect
+    } else {
+        TileAction::Host
+    };
+    let tile = DesktopTile::new(Icon::Monitor, row.status_text).action(action, label);
     match row.status {
         HostStatus::Idle if !row.last_used.is_empty() => tile.note(tf("ui-host-last-connected", &[("when", Arg::Str(row.last_used))])),
         _ => tile,
@@ -244,6 +253,7 @@ impl Desktops {
         let (Some(row), Ok(id)) = (hosts.row(host.clone()), Uuid::parse_str(&host)) else {
             return Vec::new();
         };
+        let connected = hosts.can_disconnect(host.clone());
         let known = hosts.menu(vec![host]);
         let favorite = if row.favorite { A::Unfavorite } else { A::Favorite };
         let listed = [A::Edit, A::CopyAddress, favorite, A::MoveToGroup].map(|action| known.iter().find(|item| item.action == action).cloned());
@@ -255,7 +265,6 @@ impl Desktops {
             S::Live | S::Locked | S::NoUser | S::OtherUser | S::Failed => vec![item(A::ClosePreview, true)],
             S::Loading | S::Offline | S::NeedsAgent { .. } | S::AgentStopped | S::NeedsUpdate | S::AppOutdated | S::Unsupported => Vec::new(),
         };
-        let connected = matches!(row.status, HostStatus::Connected { .. });
         let groups = [
             vec![item(A::OpenTerminal, true), item(A::OpenFiles, true)],
             listed.into_iter().flatten().collect(),

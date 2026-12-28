@@ -654,6 +654,32 @@ fn opening_a_terminal_keeps_the_connection(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn connecting_from_a_card_opens_no_terminal(cx: &mut TestAppContext) {
+    let (s, cx) = Stage::new(cx, Scene::Mixed);
+    let at = s.at("office-pc", cx);
+    let host = s.see(cx, |cards| cards.rows[at].id.clone());
+    let status = || s.core.hosts().row(host.clone()).unwrap().status;
+    let connected = |cx: &VisualTestContext| s.root.read_with(cx, |s, _| crate::status_bar::StatusBar::counts(s).0);
+    let before = connected(cx);
+    s.core.disconnect_host(host.clone());
+    settles(cx, |cx| status() == HostStatus::Idle && connected(cx) == before - 1);
+    let sessions = s.core.sessions().state().sessions.len();
+    let card = bounds(format!("desktop-card-{at}"), cx).unwrap();
+    let connect = cx.update(|w, _| {
+        let buttons = w
+            .find_all_by_label(&t("ui-host-action-connect"))
+            .into_iter()
+            .map(|button| button.bounds().center());
+        buttons.into_iter().find(|center| card.contains(center)).unwrap()
+    });
+    cx.simulate_click(connect, Modifiers::none());
+    settles(cx, |cx| status() == HostStatus::Connected { sessions: 0 } && connected(cx) == before);
+    settles(cx, |cx| s.see(cx, |cards| cards.card(&host).is_some_and(|card| card.picture.is_some())));
+    assert_eq!((s.core.state().page, s.core.sessions().state().sessions.len()), (AppPage::Overview, sessions));
+    shutdown(&s.root, cx)
+}
+
+#[gpui_kit::test]
 fn a_refused_login_is_edited_not_repeated(cx: &mut TestAppContext) {
     let (s, cx) = Stage::new(cx, Scene::Mixed);
     let mut row = s.see(cx, |cards| cards.rows[s.at("office-pc", cx)].clone());

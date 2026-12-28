@@ -664,13 +664,27 @@ import Testing
         #expect(calls.begun == 2 && calls.ended == 1)
     }
 
-    @Test func wakeCallsSessionsAndPinsSystemWoke() {
+    @Test func activityHeldForABackgroundConnection() async throws {
+        let (fixture, stores) = try await Fixture.stores(.showcase)
+        defer { fixture.model.shutdown() }
+        let id = Fixture.Showcase.hosts[0]
+        let calls = SystemCalls()
+        let events = SystemEvents(center: NotificationCenter(), woke: {}, activity: calls.holder)
+        events.observe(stores: stores, bridge: fixture.bridge)
+        #expect(calls.begun == 0)
+        try await fixture.app.background().ask(connection: id)
+        try await fixture.waitUntil { calls.begun == 1 }
+        stores.hosts.disconnect(id: id)
+        try await fixture.waitUntil { calls.ended == 1 }
+    }
+
+    @Test func wakeCallsSessionsAndBackgroundSystemWoke() {
         let center = NotificationCenter()
         var order: [String] = []
-        let events = SystemEvents(center: center, woke: { order.append("sessions") }, pinsWoke: { order.append("pins") },
+        let events = SystemEvents(center: center, woke: { order.append("sessions") }, backgroundWoke: { order.append("background") },
                                   activity: SystemCalls().holder)
         center.post(name: NSWorkspace.didWakeNotification, object: nil)
-        #expect(order == ["sessions", "pins"])
+        #expect(order == ["sessions", "background"])
         withExtendedLifetime(events) {}
     }
 
@@ -678,18 +692,18 @@ import Testing
         let activities = SystemCalls()
         let events = SystemEvents(center: NotificationCenter(), woke: {}, activity: activities.holder)
         let ssh = SessionTarget.ssh(connection: "c", name: "web")
-        events.update([], hasPins: false)
+        events.update([], inBackground: false)
         #expect(activities.begun == 0)
-        events.update([SessionView.sample("local", .local, .connected)], hasPins: false)
+        events.update([SessionView.sample("local", .local, .connected)], inBackground: false)
         #expect(activities.begun == 0)
-        events.update([SessionView.sample("a", ssh, .connecting)], hasPins: false)
+        events.update([SessionView.sample("a", ssh, .connecting)], inBackground: false)
         #expect(activities.begun == 1)
-        events.update([SessionView.sample("a", ssh, .connecting), SessionView.sample("b", ssh, .connected)], hasPins: false)
+        events.update([SessionView.sample("a", ssh, .connecting), SessionView.sample("b", ssh, .connected)], inBackground: false)
         #expect(activities.begun == 1)
-        events.update([SessionView.sample("a", ssh, .exited(code: 0, agentRemoved: false)), SessionView.sample("b", ssh, .exited(code: nil, agentRemoved: false)), SessionView.sample("local", .local, .connected)], hasPins: false)
+        events.update([SessionView.sample("a", ssh, .exited(code: 0, agentRemoved: false)), SessionView.sample("b", ssh, .exited(code: nil, agentRemoved: false)), SessionView.sample("local", .local, .connected)], inBackground: false)
         #expect(activities.begun == 1)
         #expect(activities.ended == 1)
-        events.update([], hasPins: false)
+        events.update([], inBackground: false)
         #expect(activities.ended == 1)
     }
 
@@ -697,7 +711,7 @@ import Testing
         let center = NotificationCenter()
         let calls = SystemCalls()
         var events: SystemEvents? = SystemEvents(center: center, woke: { calls.woke += 1 }, activity: calls.holder)
-        events?.update([SessionView.sample("a", .ssh(connection: "c", name: "web"), .connected)], hasPins: false)
+        events?.update([SessionView.sample("a", .ssh(connection: "c", name: "web"), .connected)], inBackground: false)
         #expect(calls.begun == 1)
         events = nil
         #expect(calls.ended == 1)

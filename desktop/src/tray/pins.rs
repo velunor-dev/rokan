@@ -161,7 +161,7 @@ impl Panel {
                             ui::button(t("ui-retry"), ButtonKind::Secondary, ControlSize::Compact)
                                 .on_click(cx.listener(move |s, _, _, cx| {
                                     if s.allowed(cx) {
-                                        s.store.read(cx).core().pins().retry(id.clone())
+                                        s.store.read(cx).core().background().retry(id.clone())
                                     }
                                 }))
                                 .build(theme),

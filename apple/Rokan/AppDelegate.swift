@@ -137,7 +137,7 @@ import SwiftUI
                 pinHosts: Self.pinHosts(for: launch) { StatusItem() })
         observeLocal()
         app.transfers().watchEdits()
-        let systemEvents = SystemEvents(center: workspace ?? NotificationCenter(), woke: sessions.sessions.systemWoke, pinsWoke: stores.pins.systemWoke)
+        let systemEvents = SystemEvents(center: workspace ?? NotificationCenter(), woke: sessions.sessions.systemWoke, backgroundWoke: app.background().systemWoke)
         systemEvents.observe(stores: stores, bridge: bridge)
         self.systemEvents = systemEvents
         if let workspace {

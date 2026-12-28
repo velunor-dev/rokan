@@ -219,7 +219,7 @@ impl Inner {
             (state.generation, id, endpoint(&state.base), key)
         };
         self.core.backend.remove_host_key(endpoint, key).await.map_err(|e| failed(&e))?;
-        self.pins.trust_changed().await;
+        self.background.trust_changed().await;
         self.reload(generation, id).await;
         Ok(())
     }

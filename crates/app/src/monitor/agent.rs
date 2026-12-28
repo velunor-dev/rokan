@@ -258,6 +258,16 @@ impl Agent {
         self.operation.is_none() && self.refusal().is_none() && self.info.as_ref().is_some_and(|info| info.installed == Installed::Absent && !info.foreign)
     }
 
+    /// None: this does not tell whether the host has a working agent.
+    fn works(&self) -> Option<bool> {
+        match self.info.as_ref()?.installed {
+            Installed::Running => Some(true),
+            Installed::Outdated if self.installing() => Some(true),
+            Installed::Absent => Some(false),
+            _ => None,
+        }
+    }
+
     pub(super) fn uninstall(&self, openssh: bool) -> Option<Operation> {
         let info = self.info.as_ref()?;
         (info.init && (info.installed == Installed::Running || info.installed == Installed::Outdated && self.failure.is_some()))
@@ -544,7 +554,7 @@ impl Inner {
             && let Some(app) = self.core.app.get().and_then(std::sync::Weak::upgrade)
         {
             app.disconnect_host(id.to_string());
-            let _ = app.pins().removed(&[id]).await;
+            let _ = app.background().removed(&[id]).await;
             let forwards = app.forwards();
             for forward in forwards.rows_for(id.to_string()) {
                 forwards.stop(forward.id).await;
@@ -748,6 +758,7 @@ impl Inner {
     fn answered(self: &Arc<Self>, id: Uuid, line: Line, number: u64, answer: Answer) {
         use AgentFailure::{UnsupportedShell, UnsupportedSystem};
         let mut gone = Gone::default();
+        let told = matches!(answer, Answer::Probed(Ok(Some(_))) | Answer::Changed(_));
         let probed = matches!(
             answer,
             Answer::Probed(Ok(Some(_)) | Err(AgentFault::Failed(UnsupportedSystem | UnsupportedShell)))
@@ -866,15 +877,22 @@ impl Inner {
             }
             state.versions.agent += 1;
             state.dirty |= monitored;
-            Some((monitored, state.agent(id).filter(|agent| probed && agent.account.is_some()).map(Agent::vacant)))
+            let agent = state.agent(id);
+            let works = agent.filter(|_| told).and_then(Agent::works);
+            Some((monitored, works, agent.filter(|agent| probed && agent.account.is_some()).map(Agent::vacant)))
         };
         drop(gone);
-        let Some((monitored, vacant)) = applied else {
+        let Some((monitored, works, vacant)) = applied else {
             let current = self.lock().watched(id).map(|watched| (id, watched.line));
             self.expect_agents(current.as_slice());
             self.core.notify_many(&[ModelId::Monitor, ModelId::Manage]);
             return;
         };
+        if let Some(works) = works
+            && let Some(app) = self.core.app.get().and_then(std::sync::Weak::upgrade)
+        {
+            app.background().probed(id, works);
+        }
         if let Some(wanted) = vacant
             && self.hosts.profile(id, |profile| profile.options.install_agent) == Some(true)
         {

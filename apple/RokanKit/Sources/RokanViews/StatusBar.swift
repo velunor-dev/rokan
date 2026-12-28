@@ -20,7 +20,7 @@ struct StatusBar: View {
 
     var body: some View {
         let theme = settings.theme
-        let connected = sessions.snapshot.connectedHosts
+        let connected = hosts.snapshot.connected
         let texts = [
             L("ui-status-connected", ["n": "\(connected)", "total": "\(hosts.snapshot.total)"]),
             L("ui-status-sessions", ["n": "\(sessions.snapshot.sessions.count)"]),

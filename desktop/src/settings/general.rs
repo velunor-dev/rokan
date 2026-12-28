@@ -117,6 +117,9 @@ impl SettingsView {
             Some(self.pending("ui-language").unwrap_or(&prefs.language)),
             cx.listener(|s, v: &LanguageChoice, _, cx| s.language(v.clone(), cx)),
         );
+        let auto = self.toggle("ui-settings-auto-connect", prefs.auto_connect, cx, |s, on, cx| {
+            s.pick("ui-settings-auto-connect", on, cx, async |m, v| m.set_auto_connect(v).await);
+        });
         let launch = ui::dropdown(
             t("ui-settings-launch"),
             ["ui-settings-launch-none", "ui-settings-launch-restore"]
@@ -220,6 +223,7 @@ impl SettingsView {
                 SECTION.title,
                 [
                     self.row("ui-language", None, language, cx),
+                    self.row("ui-settings-auto-connect", Some(t("ui-settings-auto-connect-hint")), auto, cx),
                     self.row("ui-settings-launch", None, launch, cx),
                     #[cfg(not(target_os = "macos"))]
                     login,

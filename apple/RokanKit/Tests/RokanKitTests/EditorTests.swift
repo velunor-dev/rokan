@@ -705,6 +705,23 @@ final class CountingEditor: EditorProtocol, @unchecked Sendable {
         #expect(s.editor.snapshot.auth == [.key(id: spare)])
     }
 
+    @Test func theAuthSegmentFitsTheSimpleEditor() async {
+        await #expect(processExitsWith: .success) { @MainActor in
+            let s = try await EditorTests().scene()
+            defer { s.fixture.model.shutdown() }
+            let theme = s.fixture.model.settings.theme
+            let room = CGFloat(theme.metrics.editorSimpleWidth) - 2 * theme.spacing(4)
+            for language in ["zh-Hans", "en", "ja", "ko", "ru"] {
+                try await s.fixture.speaking(language) {
+                    let m = try await s.open(nil)
+                    let segment = SegControl(labelID: "ui-editor-section-auth", choices: m.authKindChoices, selected: m.authKind) { _ in }
+                    let width = NSHostingView(rootView: segment.environment(s.fixture.model.settings)).fittingSize.width
+                    #expect(width <= room, "\(language): \(width) of \(room)")
+                }
+            }
+        }
+    }
+
     @Test func aKindWithoutKeysKeepsTheMethods() async throws {
         let s = try await scene(.locked)
         defer { s.fixture.model.shutdown() }

@@ -189,6 +189,7 @@ pub fn settings_search(query: &str, platform: SettingsPlatform, actions: Vec<Sho
         "ui-settings-general",
         &[
             ("ui-language", None),
+            ("ui-settings-auto-connect", Some("ui-settings-auto-connect-hint")),
             ("ui-settings-launch", None),
             ("ui-settings-launch-at-login", Some("ui-settings-launch-at-login-hint")),
             ("ui-settings-file-opener", None),

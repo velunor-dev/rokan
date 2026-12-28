@@ -122,7 +122,17 @@ impl Actions {
                 cx.notify()
             }
             HostStatus::HostKey { session, .. } => self.core.review_host_key(session),
+            HostStatus::Background { terminal: true, .. } => self.terminal(row, w, cx),
+            HostStatus::Background { reason: None, .. } => self.core.disconnect_host(id),
+            HostStatus::Background { .. } => self.core.background().retry(id),
         }
+    }
+    pub(super) fn connect_desktop(&mut self, id: String, w: &mut Window, cx: &mut Context<Self>) {
+        if self.core.hosts().requires_edit(id.clone()) {
+            return Self::edit(id, w, cx);
+        }
+        let background = self.core.background();
+        self.run(async move { background.ask(id).await }, cx)
     }
     pub fn copy(&self, id: String, cx: &mut App) {
         let address = self.core.hosts().address(id);

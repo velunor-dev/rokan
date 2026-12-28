@@ -524,7 +524,12 @@ struct SidebarTable: NSViewRepresentable {
         }
 
         func followTime() {
-            let pending = sidebar.sessions.snapshot.sessions.contains { $0.dot == .busy }
+            let shown = table.rows(in: table.visibleRect)
+            let pending = sidebar.sessions.snapshot.sessions.contains { $0.dot == .busy } || (shown.lowerBound..<shown.upperBound).contains { row in
+                let (index, offset) = slot(row)
+                guard case .hosts(let group, _, _) = lines[index], let host = sidebar.hosts.groupHost(group, at: offset) else { return false }
+                return DotStyle.host(host.status) == .spinner
+            }
             let spin = animates && table.window != nil && lines.contains { line in
                 switch line {
                 case .hosts: pending
@@ -622,6 +627,7 @@ struct SidebarTable: NSViewRepresentable {
 
         @objc private func warm() {
             guard let window = table.window else { return }
+            followTime()
             if warmed?.theme != theme || warmed?.scale != window.backingScaleFactor {
                 warmed = (theme, window.backingScaleFactor)
                 SidebarDraw.warm(theme: theme, scale: window.backingScaleFactor)

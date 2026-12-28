@@ -286,7 +286,7 @@ import RokanCore
         app: RokanCore.App, model: AppModel, bridge: Bridge, importer: (any ImportProtocol)? = nil,
         monitor: (any MonitorProtocol)? = nil
     ) {
-        pins = PinsStore(pins: app.pins(), bridge: bridge)
+        pins = PinsStore(pins: app.pins(), background: app.background(), bridge: bridge)
         tray = TrayStore(tray: app.tray(), bridge: bridge)
         activity = ActivityStore(log: app.activity(), bridge: bridge, app: model)
         sessions = SessionsStore(sessions: app.sessions(), bridge: bridge)

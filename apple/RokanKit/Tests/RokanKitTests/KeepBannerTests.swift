@@ -64,7 +64,7 @@ import Testing
             .environment(MonitorRig().store)
         window.contentView = NSHostingView(rootView: banner)
         try await scene.fixture.waitUntil(laying: window.contentView) { AX.texts(in: window).contains(reason) }
-        #expect(AX.texts(in: window).contains("The server refused SSH agent forwarding."))
+        #expect(AX.texts(in: window).contains("The server refused to forward the local ssh-agent."))
     }
 
     @Test func theBannerWrapsInANarrowPane() async throws {

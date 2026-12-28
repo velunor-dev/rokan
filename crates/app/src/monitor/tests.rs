@@ -5112,7 +5112,7 @@ async fn monitor_click_rechecks_the_live_alert_focus_and_pin() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn only_a_currently_pinned_alert_can_start_a_connection() {
+async fn only_an_alert_from_a_background_connection_opens_a_new_terminal() {
     use crate::app::{AppPage, MonitorRoute};
     let env = env().await;
     let (id, _) = kept_disk_alert(&env).await;
@@ -5122,11 +5122,16 @@ async fn only_a_currently_pinned_alert_can_start_a_connection() {
     env.mock.set_filesystems(host, Some(vec![filesystem("/data", 100, 99, 1)]));
     env.ticks(4).await;
     let id = format!("disk-{host}");
-    assert_eq!(env.app.monitor_route(id.clone()), MonitorRoute::Connect { connection: host.to_string() });
+    let connect = MonitorRoute::Connect { connection: host.to_string() };
+    assert_eq!(env.app.monitor_route(id.clone()), connect);
+    env.app.background().ask(host.to_string()).await.unwrap();
+    env.app.pins().unpin(host.to_string()).await.unwrap();
+    assert_eq!(env.app.monitor_route(id.clone()), connect);
     env.app.open_monitor_notice(id.clone());
     assert_eq!(env.app.state().page, AppPage::Terminal);
     assert_eq!(env.app.sessions().state().sessions.len(), 1);
-    env.app.pins().unpin(host.to_string()).await.unwrap();
+    env.app.disconnect_host(host.to_string());
+    env.ticks(1).await;
     assert!(!matches!(env.app.monitor_route(id), MonitorRoute::Connect { .. }));
 }
 

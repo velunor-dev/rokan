@@ -16,6 +16,7 @@ final class RecordingHosts: HostsProtocol, @unchecked Sendable {
     private var groupRecorded: [[UInt32]] = []
     private var batchRecorded: [Bool] = []
     private var created = 0
+    private var incomplete: String?
     private var held = false
     private var shifted = false
     private var advancing = false
@@ -53,7 +54,8 @@ final class RecordingHosts: HostsProtocol, @unchecked Sendable {
     }
     func toggleDesktops() { base.toggleDesktops() }
     func toggleSection(group: String?) { base.toggleSection(group: group) }
-    func requiresEdit(id: String) -> Bool { base.requiresEdit(id: id) }
+    func leaveIncomplete(_ id: String) { lock.withLock { incomplete = id } }
+    func requiresEdit(id: String) -> Bool { lock.withLock { incomplete == id } || base.requiresEdit(id: id) }
     func row(id: String) -> HostRow? { base.row(id: id) }
     func rows(offset: UInt32, limit: UInt32) -> RowsPage {
         let shift = lock.withLock {
@@ -67,6 +69,7 @@ final class RecordingHosts: HostsProtocol, @unchecked Sendable {
     }
 
     func address(id: String) -> String { base.address(id: id) }
+    func canDisconnect(id: String) -> Bool { base.canDisconnect(id: id) }
     func createGroup(parent: String?, name: String) async throws -> String {
         let hold = lock.withLock {
             created += 1
@@ -344,6 +347,8 @@ private struct Mounted<Content: View>: View {
         let states: [(HostStatus, HostRowAction)] = [
             (.connecting(session: "a"), .cancel), (.reconnecting(session: "a", attempt: 2, inSecs: 4), .stop),
             (.loginFailed(reason: "denied"), .edit), (.hostKey(session: "a", changed: true), .fingerprint), (.failed(session: "a"), .retry),
+            (.background(reason: nil, terminal: false), .cancel), (.background(reason: nil, terminal: true), .connect),
+            (.background(reason: "problem", terminal: false), .retry), (.background(reason: "problem", terminal: true), .connect),
         ]
         for (status, action) in states {
             host.status = status
@@ -352,9 +357,21 @@ private struct Mounted<Content: View>: View {
             row.show(usage: usage(host.id, cpu: 100, cpuText: "10%"))
             #expect(!row.merged.isHidden)
             #expect(row.merged.stringValue == host.statusText)
+            #expect((row.merged.textColor == s.settings.theme.nsColor(.textAlert)) == (DotStyle.host(status) == .filled(.statusAlert)))
             cell.show(host, theme: s.settings.theme)
-            #expect(cell.buttons.filter { !$0.isHidden }.map { $0.accessibilityIdentifier() } == ["host-\(action.rawValue)-\(host.id)"])
+            let shown = action == .connect ? [action, .more] : [action]
+            #expect(cell.buttons.compactMap(\.shown?.action) == shown && cell.buttons[0].accessibilityIdentifier() == "host-\(action.rawValue)-\(host.id)")
         }
+    }
+
+    @Test func connectingAnIncompleteDesktopOpensTheEditor() async throws {
+        let s = try await TableScene.make(Fixture.showcase, recording: true)
+        defer { s.close() }
+        _ = try await s.loaded()
+        let host = try #require(s.hosts.row(at: 0))
+        s.recorder?.leaveIncomplete(host.id)
+        await s.actions.act(.connect, on: host, monitor: s.stores.monitor)
+        #expect(s.window.sheet == .editor && s.fixture.app.mockCalls(call: MockCall.startPin) == 0)
     }
 
     @Test func hostSpinnerFollowsAppMotionSetting() async throws {

@@ -77,10 +77,10 @@ fn pinned_hosts_deduped_filtered_and_capped_at_four() {
 }
 
 #[tokio::test]
-async fn restore_clears_pinned_hosts_keeps_options() {
+async fn restore_clears_pinned_and_agent_hosts_keeps_options() {
     let mock = MockBackend::new(MockScenario::FirstRun);
     mock.set_settings(Some(
-        json!({"format":1,"pinned_hosts":[Uuid::from_u128(1)],"pinned_style":"rings",
+        json!({"format":1,"pinned_hosts":[Uuid::from_u128(1)],"agent_hosts":[Uuid::from_u128(1)],"pinned_style":"rings",
             "pinned_metrics":["disk"],"pinned_names":false,"pinned_hide_locked":true})
         .to_string()
         .into_bytes(),
@@ -90,6 +90,7 @@ async fn restore_clears_pinned_hosts_keeps_options() {
         let bytes = app.core.settings.merged_for_restore(br#"{"pinned_style":"bars"}"#, same_root).unwrap();
         let doc: Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(doc["pinned_hosts"], json!([]));
+        assert_eq!(doc["agent_hosts"], json!([]));
         assert_eq!(doc["pinned_style"], "rings");
         assert_eq!(doc["pinned_metrics"], json!(["disk"]));
         assert_eq!(doc["pinned_names"], false);
@@ -323,6 +324,7 @@ fn defaults(ui_scale: u32) -> SettingsSnapshot {
         file_opener: FileOpener::BuiltIn,
         editor_app: String::new(),
         editor_advanced: false,
+        auto_connect: true,
         restore_connections: false,
         desktop_refresh_seconds: 5,
         lock_idle_minutes: 0,
@@ -336,15 +338,24 @@ fn defaults(ui_scale: u32) -> SettingsSnapshot {
 async fn interface_and_notification_preferences_survive_restart() {
     let (app, mock, _rec) = make(MockScenario::FirstRun).await;
     let settings = app.settings();
-    let read = |state: SettingsSnapshot| [state.restore_connections, state.editor_advanced, state.transfer_notice, state.option_as_meta];
-    assert_eq!(read(settings.state()), [false, false, true, false]);
+    let read = |state: SettingsSnapshot| {
+        [
+            state.auto_connect,
+            state.restore_connections,
+            state.editor_advanced,
+            state.transfer_notice,
+            state.option_as_meta,
+        ]
+    };
+    assert_eq!(read(settings.state()), [true, false, false, true, false]);
+    settings.set_auto_connect(false).await.unwrap();
     settings.set_restore_connections(true).await.unwrap();
     settings.set_editor_advanced(true).await.unwrap();
     settings.set_transfer_notice(false).await.unwrap();
     settings.set_option_as_meta(true).await.unwrap();
-    let flipped = [true, true, false, true];
+    let flipped = [false, true, true, false, true];
     assert_eq!(read(settings.state()), flipped);
-    let keys = ["restore_connections", "editor_advanced", "transfer_notice", "option_as_meta"];
+    let keys = ["auto_connect", "restore_connections", "editor_advanced", "transfer_notice", "option_as_meta"];
 
     assert!(!settings.state().update_auto_download);
     settings.set_update_auto_download(true).await.unwrap();
@@ -395,6 +406,7 @@ async fn interface_and_notification_preferences_survive_restart() {
         "pinned_metric_order",
         "pinned_names",
         "pinned_hide_locked",
+        "agent_hosts",
     ] {
         assert!(app.core.settings.document().contains_key(key));
         assert!(doc.get(key).is_none());

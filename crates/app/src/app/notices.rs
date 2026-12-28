@@ -281,7 +281,7 @@ impl App {
             }
             first.get_or_insert(session.id);
         }
-        if first.is_none() && self.pins.state().rows.iter().any(|p| p.connection == alert.connection) {
+        if first.is_none() && uuid::Uuid::parse_str(&alert.connection).is_ok_and(|id| self.background.holds(id)) {
             return MonitorRoute::Connect { connection: alert.connection };
         }
         MonitorRoute::Terminal { focus: first }

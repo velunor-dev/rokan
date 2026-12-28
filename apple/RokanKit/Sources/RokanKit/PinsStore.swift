@@ -4,9 +4,11 @@ import RokanCore
 @MainActor @Observable public final class PinsStore: SnapshotStore<PinsSnapshot>, ModelStore {
 
     private let pins: any PinsProtocol
+    private let background: any BackgroundProtocol
 
-    public init(pins: any PinsProtocol, bridge: Bridge) {
+    public init(pins: any PinsProtocol, background: any BackgroundProtocol, bridge: Bridge) {
         self.pins = pins
+        self.background = background
         super.init(bridge, .pins, read: pins.state)
     }
 
@@ -49,12 +51,7 @@ import RokanCore
     }
 
     public func retry(_ connection: String) {
-        pins.retry(connection: connection)
-        refresh()
-    }
-
-    public func systemWoke() {
-        pins.systemWoke()
+        background.retry(connection: connection)
         refresh()
     }
 }

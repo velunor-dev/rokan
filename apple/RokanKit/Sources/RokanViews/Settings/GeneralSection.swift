@@ -97,6 +97,7 @@ struct GeneralSection: View {
     var body: some View {
         let editor = EditorSetting(settings: settings, picker: picker, status: rows.status("editor-app"))
         let opener = OpenerSetting(settings: settings, status: rows.status("file-opener"))
+        let autoConnect = rows.status("auto-connect")
         let launch = LaunchSetting(settings: settings, status: rows.status("launch"))
         let theme = settings.theme
         let noticeStatus = rows.status("transfer-notice")
@@ -127,6 +128,14 @@ struct GeneralSection: View {
                             }
                         }
                     }
+                }
+                SettingRow(titleID: "ui-settings-auto-connect", hintID: "ui-settings-auto-connect-hint", error: autoConnect.error) {
+                    Toggle(L("ui-settings-auto-connect"), isOn: Binding(get: { autoConnect.value(settings.snapshot.autoConnect) }, set: { on in
+                        autoConnect.run(pending: on) { try await settings.setAutoConnect(on) }
+                    }))
+                    .toggleStyle(RokanToggle())
+                    .labelsHidden()
+                    .accessibilityIdentifier("settings-auto-connect")
                 }
                 SettingRow(titleID: "ui-settings-launch", error: launch.status.error) {
                     Dropdown(

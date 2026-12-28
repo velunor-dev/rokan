@@ -79,6 +79,7 @@ impl Inner {
         match picked.as_slice() {
             [] => Vec::new(),
             [one] => {
+                let hosts = self.core.settings.pinned().hosts;
                 let mut items = vec![
                     item(HostAction::Connect, true),
                     item(HostAction::Edit, true),
@@ -88,10 +89,10 @@ impl Inner {
                     item(if one.favorite { HostAction::Unfavorite } else { HostAction::Favorite }, true),
                     item(HostAction::CopyAddress, true),
                     item(HostAction::MoveToGroup, true),
+                    item(HostAction::Disconnect, state.can_disconnect(one.id, hosts.contains(&one.id))),
                     item(HostAction::Delete, true),
                 ];
                 if ids.len() == 1 {
-                    let hosts = self.core.settings.pinned().hosts;
                     let pin = if hosts.contains(&one.id) {
                         item(HostAction::UnpinFromMenuBar, true)
                     } else {
@@ -107,7 +108,7 @@ impl Inner {
                 item(HostAction::Unfavorite, many.iter().any(|profile| profile.favorite)),
                 item(
                     HostAction::MonitorLatency,
-                    ids.iter().filter_map(|id| state.data.get(id)).any(|entry| connected(entry, &state.sessions)),
+                    ids.iter().filter_map(|id| state.data.get(id)).any(|entry| connected(entry, &state.statuses)),
                 ),
                 item(HostAction::MoveToGroup, true),
                 item(HostAction::Delete, true),
@@ -130,7 +131,7 @@ impl Inner {
             let Some(score) = tokens.iter().map(|token| entry.score(token)).sum::<Option<u32>>() else {
                 continue;
             };
-            let connected = connected(entry, &state.sessions);
+            let connected = connected(entry, &state.statuses);
             let id = entry.profile.id.to_string();
             let current = current.as_ref() == Some(&id);
             if tokens.is_empty() && !current && !connected {
@@ -156,7 +157,7 @@ impl Inner {
                     let text = if connected {
                         warnings.remove(&id).unwrap_or_else(|| i18n::t("ui-host-status-connected"))
                     } else {
-                        status(entry, &state.sessions, &lang).text(state.authenticating.contains(&entry.profile.id), &lang)
+                        status(entry, &state.statuses, &lang).text(state.authenticating.contains(&entry.profile.id), &lang)
                     };
                     match entry.group {
                         Some(g) => format!("{} · {text}", state.data.groups[g as usize].path),

@@ -191,6 +191,17 @@ import Testing
         #expect(s.stores.monitor.enabled)
     }
 
+    @Test func automaticConnectionsAreSwitchedOff() async throws {
+        let s = try await Scene(Fixture.populated)
+        defer { s.close() }
+        s.window.settingsCategory = .general
+        s.mount()
+        let settings = s.fixture.model.settings
+        #expect(settings.snapshot.autoConnect)
+        try s.host.press("settings-auto-connect")
+        try await s.fixture.waitUntil { !settings.snapshot.autoConnect }
+    }
+
     @Test func lockNowNeedsAPassword() async throws {
         let s = try await Scene(Fixture.populated)
         defer { s.close() }

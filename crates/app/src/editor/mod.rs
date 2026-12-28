@@ -23,6 +23,7 @@ mod tests;
 
 use crate::ai::MoveApproval;
 use crate::app::{AppError, Core, ModelId, failed};
+use crate::background::Background;
 use crate::deployments::{DeploymentAction, DeploymentStatus};
 use crate::hosts::Hosts;
 use crate::i18n::{self, Text};
@@ -191,7 +192,7 @@ struct Inner {
     core: Arc<Core>,
     hosts: Arc<Hosts>,
     prompts: Arc<Prompts>,
-    pins: Arc<crate::pins::Pins>,
+    background: Arc<Background>,
     state: Mutex<State>,
 }
 
@@ -413,13 +414,13 @@ impl Editor {
         self.inner.core.exec(async move { inner.delete(target, keep).await }).await
     }
 
-    pub(crate) fn new(core: Arc<Core>, hosts: Arc<Hosts>, prompts: Arc<Prompts>, pins: Arc<crate::pins::Pins>) -> Editor {
+    pub(crate) fn new(core: Arc<Core>, hosts: Arc<Hosts>, prompts: Arc<Prompts>, background: Arc<Background>) -> Editor {
         Editor {
             inner: Arc::new(Inner {
                 core,
                 hosts,
                 prompts,
-                pins,
+                background,
                 state: Mutex::new(State::closed(0)),
             }),
         }

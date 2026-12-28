@@ -397,6 +397,19 @@ mod tests {
         shutdown(&store, cx)
     }
     #[gpui_kit::test]
+    fn automatic_connections_are_switched_off(cx: &mut TestAppContext) {
+        let (store, _, cx) = fixture(cx, MockScenario::Showcase, "general");
+        let settings = store.read_with(cx, |s, _| s.core().settings());
+        assert!(settings.state().auto_connect);
+        let at = cx.update(|w, _| {
+            use gpui_kit::test::TestQueryExt as _;
+            w.find_by_label(&t("ui-settings-auto-connect")).bounds().center()
+        });
+        cx.simulate_click(at, gpui_kit::Modifiers::none());
+        wait_until(cx, |_| !settings.state().auto_connect);
+        shutdown(&store, cx)
+    }
+    #[gpui_kit::test]
     fn search_leaves_out_rows_that_are_not_shown(cx: &mut TestAppContext) {
         let (store, view, cx) = fixture(cx, MockScenario::Showcase, "general");
         view.read_with(cx, |s, cx| {

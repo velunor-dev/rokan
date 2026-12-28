@@ -188,12 +188,32 @@ pub struct HostRow {
 #[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum HostStatus {
     Idle,
-    Connected { sessions: u32 },
-    Connecting { session: String },
-    Reconnecting { session: String, attempt: u32, in_secs: u64 },
-    LoginFailed { reason: String },
-    Failed { session: String },
-    HostKey { session: String, changed: bool },
+    Connected {
+        sessions: u32,
+    },
+    Connecting {
+        session: String,
+    },
+    Reconnecting {
+        session: String,
+        attempt: u32,
+        in_secs: u64,
+    },
+    LoginFailed {
+        reason: String,
+    },
+    Failed {
+        session: String,
+    },
+    HostKey {
+        session: String,
+        changed: bool,
+    },
+    /// Not connected in the background. Without a reason it is on its way. `terminal`: only a terminal can go on.
+    Background {
+        reason: Option<String>,
+        terminal: bool,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

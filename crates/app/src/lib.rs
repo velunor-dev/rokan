@@ -24,6 +24,7 @@ pub mod activity;
 pub mod ai;
 pub mod app;
 pub mod backend;
+pub mod background;
 #[cfg(test)]
 mod backup_tests;
 pub mod batch;

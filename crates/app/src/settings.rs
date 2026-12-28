@@ -19,7 +19,7 @@
 //!
 //! Advance the session sequence even for unchanged lists. Keep the one-shot boot list separate
 //! from later writes. Restore imports only `PORTABLE` fields (null unsets, absence preserves),
-//! clears connection and pin IDs and drops recovery acknowledgement across roots.
+//! clears connection, pin and agent host IDs and drops recovery acknowledgement across roots.
 //! `launch_language` answers before the app exists: the Mac app must name its language to macOS
 //! before AppKit starts.
 //! Listener settings stay local. Serialize listener changes with boot and reread before binding.
@@ -27,6 +27,7 @@
 use crate::app::{AppError, Core, ModelId, SystemInfo, app_error, failed};
 use crate::backend::real::storage;
 use crate::backend::{BResult, Backend, BackendError, ThemeFile};
+use crate::background::Background;
 use crate::costs::{CostCurrency, CostPrefs, Currency, CurrencyChoice, currency_choices, offered_reminder};
 use crate::errors::error_text;
 use crate::hosts::ColumnDef;
@@ -72,7 +73,7 @@ const DEFAULT_LIMIT: u32 = 85;
 pub const IDLE_MINUTES: [u32; 6] = [0, 1, 5, 15, 30, 60];
 pub const DESKTOP_REFRESH_SECONDS: [u32; 5] = [2, 5, 10, 30, 60];
 const DEFAULT_DESKTOP_REFRESH: u32 = 5;
-const PORTABLE: [&str; 37] = [
+const PORTABLE: [&str; 38] = [
     "language",
     "ui_scale",
     "density",
@@ -104,6 +105,7 @@ const PORTABLE: [&str; 37] = [
     "monitor_memory_limit",
     "monitor_disk_limit",
     "desktop_refresh_seconds",
+    "auto_connect",
     "restore_connections",
     "lock_idle_minutes",
     "lock_on_sleep",
@@ -174,6 +176,7 @@ pub struct SettingsSnapshot {
     pub file_opener: FileOpener,
     pub editor_app: String,
     pub editor_advanced: bool,
+    pub auto_connect: bool,
     pub restore_connections: bool,
     pub desktop_refresh_seconds: u32,
     pub lock_idle_minutes: u32,
@@ -339,6 +342,7 @@ pub struct SettingsModel {
     monitor: Arc<crate::monitor::Monitor>,
     core: Arc<Core>,
     sessions: Arc<Sessions>,
+    background: Arc<Background>,
 }
 
 #[derive(Default)]
@@ -569,6 +573,8 @@ struct Prefs {
     monitor_local: bool,
     monitor_limits: Limits,
     welcome_done: bool,
+    auto_connect: bool,
+    agent_hosts: Vec<Uuid>,
     restore_connections: bool,
     last_connections: Vec<Uuid>,
     latency_sources: HashMap<Uuid, u32>,
@@ -627,6 +633,7 @@ impl SettingsModel {
             file_opener: state.prefs.file_opener,
             editor_app: state.prefs.editor_app.clone().unwrap_or_default(),
             editor_advanced: state.prefs.editor_advanced,
+            auto_connect: state.prefs.auto_connect,
             restore_connections: state.prefs.restore_connections,
             desktop_refresh_seconds: state.prefs.desktop_refresh_seconds,
             lock_idle_minutes: state.prefs.lock_idle_minutes,
@@ -948,6 +955,12 @@ impl SettingsModel {
         self.prefs(|prefs| prefs.editor_advanced = on).await
     }
 
+    pub async fn set_auto_connect(&self, on: bool) -> Result<(), AppError> {
+        let saved = self.prefs(|prefs| prefs.auto_connect = on).await;
+        self.background.refresh().await?;
+        saved
+    }
+
     pub async fn set_restore_connections(&self, on: bool) -> Result<(), AppError> {
         self.prefs(|prefs| prefs.restore_connections = on).await
     }
@@ -1090,9 +1103,10 @@ impl SettingsModel {
         self.core.snapshot(|| self.store().quick_commands(), Vec::clear)
     }
 
-    pub(crate) fn new(core: Arc<Core>, sessions: Arc<Sessions>, monitor: Arc<crate::monitor::Monitor>) -> SettingsModel {
+    pub(crate) fn new(core: Arc<Core>, sessions: Arc<Sessions>, monitor: Arc<crate::monitor::Monitor>, background: Arc<Background>) -> SettingsModel {
         SettingsModel {
             core,
+            background,
             sessions,
             monitor,
             edits: Default::default(),
@@ -1613,6 +1627,32 @@ impl Store {
         drop(self.queue(&state));
     }
 
+    /// The hosts that connect automatically.
+    pub(crate) fn auto_connected(&self) -> Vec<Uuid> {
+        let state = self.state.lock().unwrap();
+        if state.prefs.auto_connect {
+            state.prefs.agent_hosts.clone()
+        } else {
+            Vec::new()
+        }
+    }
+
+    pub(crate) fn record_agents(&self, hosts: &[Uuid], installed: bool) {
+        let mut state = self.state.lock().unwrap();
+        if !state.loaded || state.closed {
+            return;
+        }
+        let known = &mut state.prefs.agent_hosts;
+        let before = known.len();
+        known.retain(|id| !hosts.contains(id));
+        if installed {
+            known.extend(hosts);
+        }
+        if known.len() != before {
+            drop(self.queue(&state));
+        }
+    }
+
     pub(crate) fn latency_source(&self, host: Uuid) -> Option<u32> {
         self.state.lock().unwrap().prefs.latency_sources.get(&host).copied()
     }
@@ -1734,6 +1774,7 @@ impl Store {
         doc.insert("welcome_done".into(), Value::Bool(true));
         doc.insert("last_connections".into(), json!([]));
         doc.insert("pinned_hosts".into(), json!([]));
+        doc.insert("agent_hosts".into(), json!([]));
         if !same_root {
             doc.remove("dns_renewals");
             doc.remove("recovery_saved");
@@ -1852,6 +1893,8 @@ impl Prefs {
                 disk: limit(&doc, "monitor_disk_limit"),
             },
             welcome_done: field(&doc, "welcome_done").unwrap_or(false),
+            auto_connect: field(&doc, "auto_connect").unwrap_or(true),
+            agent_hosts: field(&doc, "agent_hosts").unwrap_or_default(),
             restore_connections: field(&doc, "restore_connections").unwrap_or(false),
             last_connections: field(&doc, "last_connections").unwrap_or_default(),
             latency_sources: field(&doc, "latency_sources").unwrap_or_default(),
@@ -1932,6 +1975,8 @@ impl Prefs {
         });
         // One more key in the json! above exceeds the recursion limit of the compiler.
         doc["file_opener"] = json!(self.file_opener);
+        doc["auto_connect"] = self.auto_connect.into();
+        doc["agent_hosts"] = json!(self.agent_hosts);
         doc["desktop_refresh_seconds"] = self.desktop_refresh_seconds.into();
         let chosen = [
             ("density", self.density.map(|density| json!(density))),

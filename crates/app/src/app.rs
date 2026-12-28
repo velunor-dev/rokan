@@ -36,6 +36,7 @@ use crate::ai::AiModel;
 use crate::backend::BResult;
 use crate::backend::real::{self, RealBackend};
 use crate::backend::{Backend, BackendError, RestoreStage};
+use crate::background::Background;
 use crate::batch::Batches;
 use crate::bench::Bench;
 pub use crate::cert_watch::CertAlert;
@@ -478,6 +479,7 @@ pub struct App {
     sessions: Arc<Sessions>,
     forwards: Arc<Forwards>,
     pins: Arc<Pins>,
+    background: Arc<Background>,
     batches: Arc<Batches>,
     containers: Arc<Containers>,
     bench: Arc<Bench>,
@@ -639,9 +641,10 @@ impl App {
             in_flight,
         });
         let forwards = Arc::new(Forwards::new(core.clone()));
-        let pins = Arc::new(Pins::new(core.clone()));
+        let background = Arc::new(Background::new(core.clone()));
+        let pins = Arc::new(Pins::new(core.clone(), background.clone()));
         let recents = Recents::new(core.clone());
-        let hosts = Arc::new(Hosts::new(core.clone(), forwards.clone(), pins.clone(), recents.clone()));
+        let hosts = Arc::new(Hosts::new(core.clone(), forwards.clone(), background.clone(), recents.clone()));
         let prompts = Arc::new(Prompts::new(
             core.listener.clone(),
             core.in_flight.clone(),
@@ -654,9 +657,9 @@ impl App {
         files.attach_transfers(&transfers);
         let documents = Arc::new(Documents::new(core.clone(), hosts.clone(), files.clone()));
         let monitor = Arc::new(Monitor::new(core.clone(), hosts.clone(), prompts.clone()));
-        pins.attach_monitor(&monitor);
-        let editor = Arc::new(Editor::new(core.clone(), hosts.clone(), prompts.clone(), pins.clone()));
-        let keys = Arc::new(Keys::new(core.clone(), hosts.clone(), editor.clone(), pins.clone()));
+        background.attach(&monitor, &hosts);
+        let editor = Arc::new(Editor::new(core.clone(), hosts.clone(), prompts.clone(), background.clone()));
+        let keys = Arc::new(Keys::new(core.clone(), hosts.clone(), editor.clone(), background.clone()));
         let rechecks = Arc::new(Rechecks::new(core.clone(), keys.clone(), editor.clone(), hosts.clone()));
         let sessions = Arc::new(Sessions::new(
             core.clone(),
@@ -689,9 +692,10 @@ impl App {
                 tunnels: tunnels.clone(),
             }),
             pins,
+            background: background.clone(),
             activity: Arc::new(ActivityLog { core: core.clone() }),
             ai: Arc::new(AiModel::new(core.clone(), hosts.clone())),
-            settings: Arc::new(SettingsModel::new(core.clone(), sessions.clone(), monitor.clone())),
+            settings: Arc::new(SettingsModel::new(core.clone(), sessions.clone(), monitor.clone(), background)),
             windows_setup: Arc::new(WindowsSetup::new(core.clone(), hosts.clone(), keys.clone(), prompts.clone())),
             keys,
             rechecks,
@@ -780,7 +784,7 @@ impl App {
         self.tunnels.stop();
         self.plugins.stop();
         self.manage.unwatch();
-        self.pins.close();
+        self.background.close();
         self.transfers.close_all();
         self.processes.close();
         self.monitor.close();
@@ -888,7 +892,9 @@ impl App {
     }
 
     pub fn disconnect_host(&self, id: String) {
-        self.sessions.disconnect_host(&id);
+        let Ok(id) = uuid::Uuid::parse_str(&id) else { return };
+        self.sessions.disconnect_host(id);
+        self.background.stop(id);
     }
 
     pub fn global_search(&self, query: String, current: Option<String>) -> Vec<crate::hosts::SearchResult> {
@@ -932,6 +938,10 @@ impl App {
 
     pub fn pins(&self) -> Arc<Pins> {
         self.pins.clone()
+    }
+
+    pub fn background(&self) -> Arc<Background> {
+        self.background.clone()
     }
 
     pub fn forwards(&self) -> Arc<Forwards> {

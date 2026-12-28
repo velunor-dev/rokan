@@ -99,6 +99,8 @@ pub(super) struct State {
     pub(super) grouped: bool,
     pub(super) authenticating: HashSet<Uuid>,
     pub(super) sessions: HashMap<Uuid, HostStatus>,
+    pub(super) background: HashMap<Uuid, HostStatus>,
+    pub(super) statuses: HashMap<Uuid, HostStatus>,
     pub(super) sessions_seq: u64,
     pub(super) data: Arc<Data>,
     pub(super) order: Vec<u32>,
@@ -229,7 +231,7 @@ impl State {
     fn sort(&self, rows: &mut [u32], grouped: bool) {
         let entries = &self.data.entries;
         let status: Vec<u8> = match self.key {
-            SortKey::Status => entries.iter().map(|entry| u8::from(!connected(entry, &self.sessions))).collect(),
+            SortKey::Status => entries.iter().map(|entry| u8::from(!connected(entry, &self.statuses))).collect(),
             _ => Vec::new(),
         };
         let (key, ascending) = (self.key, self.sort.ascending);
@@ -266,8 +268,8 @@ impl State {
             };
             let filtered = match self.filter {
                 HostStatusFilter::All => true,
-                HostStatusFilter::Connected => connected(entry, &self.sessions),
-                HostStatusFilter::Disconnected => !connected(entry, &self.sessions),
+                HostStatusFilter::Connected => connected(entry, &self.statuses),
+                HostStatusFilter::Disconnected => !connected(entry, &self.statuses),
                 HostStatusFilter::Alerting => self.alerting.contains(&profile.id),
             };
             scoped && filtered && self.tokens.iter().all(|token| entry.matches(token))
@@ -301,11 +303,15 @@ impl State {
         self.revision += 1;
     }
 
+    pub(super) fn can_disconnect(&self, id: Uuid, pinned: bool) -> bool {
+        self.sessions.get(&id).is_some_and(|status| *status != HostStatus::Idle) || self.background.contains_key(&id) && !pinned
+    }
+
     pub(super) fn row(&self, i: u32, now: i64, tz: &TimeZone, lang: &str) -> HostRow {
         let entry = &self.data.entries[i as usize];
         let profile = &entry.profile;
         let auth: Vec<String> = profile.auth.iter().map(|auth| auth_text(auth).render(lang)).collect();
-        let status = status(entry, &self.sessions, lang);
+        let status = status(entry, &self.statuses, lang);
         HostRow {
             id: profile.id.to_string(),
             name: profile.name.clone(),
@@ -504,14 +510,21 @@ pub(super) fn by_name(a: &Entry, b: &Entry) -> Ordering {
         .then(a.profile.id.cmp(&b.profile.id))
 }
 
-pub(super) fn connected(entry: &Entry, sessions: &HashMap<Uuid, HostStatus>) -> bool {
-    matches!(sessions.get(&entry.profile.id), Some(HostStatus::Connected { .. }))
+pub(super) fn connected(entry: &Entry, statuses: &HashMap<Uuid, HostStatus>) -> bool {
+    matches!(statuses.get(&entry.profile.id), Some(HostStatus::Connected { .. }))
 }
 
-pub(super) fn status(entry: &Entry, sessions: &HashMap<Uuid, HostStatus>, lang: &str) -> HostStatus {
-    match sessions.get(&entry.profile.id) {
+pub(super) fn status(entry: &Entry, statuses: &HashMap<Uuid, HostStatus>, lang: &str) -> HostStatus {
+    match statuses.get(&entry.profile.id) {
         Some(HostStatus::LoginFailed { reason }) => HostStatus::LoginFailed {
             reason: crate::i18n::tf_in(lang, reason, &[]),
+        },
+        Some(HostStatus::Background {
+            reason: Some(reason),
+            terminal,
+        }) => HostStatus::Background {
+            reason: Some(crate::i18n::tf_in(lang, reason, &[])),
+            terminal: *terminal,
         },
         status => status.cloned().unwrap_or(HostStatus::Idle),
     }

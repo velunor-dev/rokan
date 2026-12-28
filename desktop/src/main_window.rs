@@ -51,7 +51,7 @@ pub(crate) fn install(store: &Entity<Store>, settings: Entity<SettingsView>, sho
     cx.on_system_wake(move |cx| {
         if let Some(s) = wakes.upgrade() {
             s.read(cx).core().sessions().system_woke();
-            s.read(cx).core().pins().system_woke()
+            s.read(cx).core().background().system_woke()
         }
     })
     .detach();

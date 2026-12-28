@@ -263,6 +263,10 @@ import RokanCore
         try await apply { try await model.setTransferNotice(on: on) }
     }
 
+    public func setAutoConnect(_ on: Bool) async throws {
+        try await apply { try await model.setAutoConnect(on: on) }
+    }
+
     public func setRestoreConnections(_ on: Bool) async throws {
         try await apply { try await model.setRestoreConnections(on: on) }
     }

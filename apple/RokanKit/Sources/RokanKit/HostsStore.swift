@@ -264,6 +264,15 @@ public enum OpenResult: Equatable, Sendable {
         refreshNavigation()
     }
 
+    @discardableResult public func connectInBackground(id: String) async -> Result<Void, StoreError> {
+        await attempt { try await model.app.background().ask(connection: id) }
+    }
+
+    public func retryInBackground(id: String) {
+        model.app.background().retry(connection: id)
+        refresh()
+    }
+
     public func disconnect(id: String) {
         sessions.run { model.app.disconnectHost(id: id) }
     }

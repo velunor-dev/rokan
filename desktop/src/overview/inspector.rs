@@ -109,7 +109,7 @@ impl Render for Inspector {
                 a.update(cx, |s, cx| s.copy(id.clone(), cx))
             }),
         ];
-        if connected {
+        if s.core().hosts().can_disconnect(row.id.clone()) {
             let id = row.id.clone();
             let core = s.core().clone();
             let mut disconnect = ui::MenuItem::new(t("ui-host-action-disconnect"), Glyph::X, move |_, _| core.disconnect_host(id.clone()));

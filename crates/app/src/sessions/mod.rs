@@ -352,7 +352,6 @@ impl Sessions {
             ending: state.end_request.as_ref().map(|request| request.id.to_string()),
             active: state.active.map(|tab| tab.to_string()),
             sync_input: state.sync_input,
-            connected_hosts: state.counts.values().filter(|status| matches!(status, HostStatus::Connected { .. })).count() as u32,
             sync_choices: sync_choices(&sessions, state.sync_input, position),
             sessions,
         }
@@ -852,8 +851,7 @@ impl Sessions {
         })
     }
 
-    pub(crate) fn disconnect_host(&self, id: &str) {
-        let Ok(id) = Uuid::parse_str(id) else { return };
+    pub(crate) fn disconnect_host(&self, id: Uuid) {
         let sessions: Vec<_> = self
             .inner
             .lock()
@@ -1033,9 +1031,6 @@ impl Inner {
             state.counts_seq += 1;
             (state.counts_seq, state.counts.clone())
         };
-        if self.forwards.update_sessions(seq, &counts) {
-            self.core.notify_only(ModelId::Forwards);
-        }
         self.hosts.set_sessions(seq, counts);
     }
 
@@ -1067,21 +1062,14 @@ impl Inner {
         {
             changed.push(ModelId::Monitor);
         }
-        let hosts_changed = fx.counts.is_some_and(|(seq, counts)| {
-            if self.forwards.update_sessions(seq, &counts) {
-                changed.push(ModelId::Forwards);
-            }
-            self.hosts.update_sessions(seq, counts)
-        });
+        let hosts = fx.counts.map(|(seq, counts)| self.hosts.update_sessions(seq, counts));
         if fx.remote.is_some_and(|(seq, remote)| self.files.update_sessions(seq, remote)) {
             changed.push(ModelId::Files);
         }
         if fx.notify {
             changed.push(ModelId::Sessions);
         }
-        if hosts_changed {
-            changed.push(ModelId::Hosts);
-        }
+        changed.extend(hosts.into_iter().flatten());
         self.core.notify_many(&changed);
         if let Some((session, generation, text)) = fx.clipboard {
             self.core.clipboard(session.to_string(), generation, text);
@@ -1090,6 +1078,9 @@ impl Inner {
             self.rechecks.bound(connection, line);
         }
         if let Some(connection) = fx.touch {
+            if let Some(app) = self.core.app.get().and_then(Weak::upgrade) {
+                app.background().resume(connection);
+            }
             let (backend, hosts) = (self.core.backend.clone(), self.hosts.clone());
             drop(self.core.spawn(async move {
                 if backend.touch_connection(connection, Timestamp::now().as_second()).await.is_ok() {

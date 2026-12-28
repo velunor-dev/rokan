@@ -95,16 +95,21 @@ impl Link for Runner {
     }
 
     fn gives_up(&self, error: &ManagerError) -> bool {
-        matches!(
-            error,
-            ManagerError::Profile(ConnectionError::Incomplete { .. })
-                | ManagerError::HostKey { .. }
-                | ManagerError::HostKeyUnexpected { .. }
-                | ManagerError::Connect(ConnectError::Auth {
-                    error: AuthError::InteractionRequired,
-                    ..
-                })
-        )
+        match error {
+            ManagerError::Profile(ConnectionError::Incomplete { .. }) | ManagerError::HostKey { .. } | ManagerError::HostKeyUnexpected { .. } => true,
+            ManagerError::Connect(ConnectError::Auth { error, .. }) => matches!(error, AuthError::InteractionRequired),
+            // More refused logins could lock the account.
+            ManagerError::Login(login) => {
+                matches!(
+                    login.cause,
+                    ConnectError::Auth {
+                        error: AuthError::Exhausted { .. },
+                        ..
+                    }
+                )
+            }
+            _ => false,
+        }
     }
 
     fn emit(&self, event: SessionEvent) {
@@ -471,6 +476,18 @@ mod tests {
         ));
         quiet(&mut events, fast().initial * 2).await;
         assert!(prompts.prompted("password").is_empty());
+        assert_eq!(env.relay().connections(), 1);
+        pin.stop().await;
+    }
+
+    #[tokio::test]
+    async fn a_refused_login_is_tried_once() {
+        let env = fixture(ServerConfig::default(), true, fast()).await;
+        env.manager.vault.lock().unwrap().set_connection_password(env.id, Some("wrong")).unwrap();
+        let (pin, mut events) = start(&env);
+        let next = event(&mut events).await;
+        assert!(matches!(&next, SessionEvent::ReconnectFailed(ManagerError::Login(_))), "{next:?}");
+        quiet(&mut events, fast().initial * 4).await;
         assert_eq!(env.relay().connections(), 1);
         pin.stop().await;
     }

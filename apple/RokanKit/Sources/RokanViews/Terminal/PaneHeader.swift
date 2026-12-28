@@ -150,8 +150,8 @@ enum DotStyle: Hashable {
         switch status {
         case .connected: .filled(.statusOk)
         case .idle: .hollow(.textTertiary)
-        case .connecting, .reconnecting: .spinner
-        case .loginFailed, .failed, .hostKey: .filled(.statusAlert)
+        case .connecting, .reconnecting, .background(reason: nil, _): .spinner
+        case .loginFailed, .failed, .hostKey, .background: .filled(.statusAlert)
         }
     }
 
