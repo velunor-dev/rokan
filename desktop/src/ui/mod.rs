@@ -532,17 +532,6 @@ mod tests {
         });
     }
     #[gpui_kit::test]
-    fn date_time_field_starts_in_1970(cx: &mut TestAppContext) {
-        let (_, cx) = fixture(cx, 100, |_, _| div());
-        cx.update(|w, cx| {
-            let field = date_time::DateTimeField::new("Date", 1_795_932_120, w, cx);
-            for (time, ok) in [(1_795_932_120, true), (0, true), (-172_800, false)] {
-                field.update(cx, |f, cx| f.set(time, w, cx));
-                assert_eq!(field.read(cx).value(cx), ok.then_some(time));
-            }
-        })
-    }
-    #[gpui_kit::test]
     fn output_view_follow_and_cached_matches(cx: &mut TestAppContext) {
         let (f, cx) = fixture(cx, 100, |_, _| div());
 

@@ -345,6 +345,8 @@ fn query(m: &mut ManageStore, interval: JournalInterval, mut filter: JournalFilt
         };
         filter.since = Some(a);
         filter.until = Some(b)
+    } else if range(&m.logs, cx).is_none() {
+        m.logs.dates = None // Days that make no range would keep the custom interval from being chosen again.
     }
     if interval == m.logs.pane.interval && filter == m.logs.pane.filter {
         return;
@@ -354,7 +356,7 @@ fn query(m: &mut ManageStore, interval: JournalInterval, mut filter: JournalFilt
     m.model.query_journal(false);
     m.sync(m.model.state(), cx);
 }
-pub(super) fn inputs(store: &Entity<ManageStore>, w: &mut Window, cx: &mut App) {
+pub(super) fn inputs(root: &Entity<Store>, store: &Entity<ManageStore>, w: &mut Window, cx: &mut App) {
     let m = store.read(cx);
     let file = m.snapshot.files_mode;
     if m.logs.input.is_none() {
@@ -393,12 +395,16 @@ pub(super) fn inputs(store: &Entity<ManageStore>, w: &mut Window, cx: &mut App) 
         } else {
             (now - 3600, now)
         };
-        let dates = [("ui-manage-since", start), ("ui-manage-until", end)].map(|(key, time)| DateTimeField::new(t(key), time, w, cx));
+        let dates = [("ui-manage-since", start), ("ui-manage-until", end)].map(|(key, time)| DateTimeField::new(root.clone(), t(key), time, w, cx));
         store.update(cx, |m, cx| {
             for field in &dates {
                 cx.observe(field, |m, _, cx| {
                     if m.logs.pane.interval == JournalInterval::Custom {
-                        query(m, JournalInterval::Custom, m.logs.pane.filter.clone(), cx)
+                        let mut filter = m.logs.pane.filter.clone();
+                        // A word typed while the days made no range has not been asked for yet.
+                        let word = m.logs.input.as_ref().map(|input| ui::input_value(&input.0, cx).to_string());
+                        filter.keyword = word.filter(|word| !word.is_empty());
+                        query(m, JournalInterval::Custom, filter, cx)
                     }
                 })
                 .detach()
@@ -1098,6 +1104,38 @@ mod tests {
         cx.executor().advance_clock(Duration::from_millis(250));
         cx.run_until_parked();
         assert_eq!(s.core.manage().log_state().filter.keyword.as_deref(), Some("upstream"));
+        shutdown(&s.root, cx)
+    }
+    #[gpui_kit::test]
+    fn days_that_make_no_range_lose_nothing(cx: &mut TestAppContext) {
+        let (s, cx) = journal(cx);
+        let choose = |interval, cx: &mut VisualTestContext| {
+            s.store.update(cx, |m, cx| query(m, interval, m.logs.pane.filter.clone(), cx));
+            draw(cx);
+            s.core.manage().log_state().interval
+        };
+        let type_day = |text: &str, cx: &mut VisualTestContext| {
+            let field = s.store.read_with(cx, |m, _| m.logs.dates.as_ref().unwrap()[0].clone());
+            cx.update(|w, cx| field.update(cx, |field, cx| field.type_day(text, w, cx)));
+            cx.run_until_parked();
+        };
+        draw(cx);
+        assert_eq!(choose(JournalInterval::Custom, cx), JournalInterval::Custom);
+        let since = s.core.manage().log_state().filter.since;
+        let day = s.store.read_with(cx, |m, cx| m.logs.dates.as_ref().unwrap()[0].read(cx).day(cx));
+        type_day("2026-02-30", cx);
+        let input = s.store.read_with(cx, |m, _| m.logs.input.as_ref().unwrap().0.clone());
+        input.update_in(cx, |i, w, cx| i.replace_all("upstream", w, cx));
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_millis(300));
+        cx.run_until_parked();
+        assert!(s.core.manage().log_state().filter.keyword.is_none());
+        type_day(&day, cx);
+        let filter = s.core.manage().log_state().filter;
+        assert_eq!((filter.keyword.as_deref(), filter.since), (Some("upstream"), since));
+        type_day("2026-02-30", cx);
+        assert_eq!(choose(JournalInterval::Hour, cx), JournalInterval::Hour);
+        assert_eq!(choose(JournalInterval::Custom, cx), JournalInterval::Custom);
         shutdown(&s.root, cx)
     }
     #[test]

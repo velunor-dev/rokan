@@ -15,11 +15,10 @@ use gpui_kit::{
     base::input::{InputAccessibility, InputEvent, InputState, TextareaState},
 };
 use std::collections::HashMap;
-use ui::date_time::{DateEvent, DateField};
+use ui::date_time::{DATE, DateEvent, DateField};
 
 const DOMAIN_ROWS: usize = 6;
 const DOMAINS_WIDTH: f32 = 640.;
-const DATE: f32 = 132.;
 const CYCLES: [(CostCycle, &str); 9] = [
     (CostCycle::Month, "ui-costs-cycle-month"),
     (CostCycle::Quarter, "ui-costs-cycle-quarter"),

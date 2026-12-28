@@ -21,7 +21,7 @@ pub fn page(root: Entity<Store>, w: &mut Window, cx: &mut App) -> AnyView {
                     ManageSection::Services => services::inputs(&store, w, cx),
                     ManageSection::Cron => cron::inputs(&store, w, cx),
                     ManageSection::Certs => certs::inputs(&page.0, &store, w, cx),
-                    ManageSection::Logs => logs::inputs(&store, w, cx),
+                    ManageSection::Logs => logs::inputs(&page.0, &store, w, cx),
                     _ => {}
                 }
                 cx.notify()
