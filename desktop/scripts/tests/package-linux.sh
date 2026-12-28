@@ -262,7 +262,8 @@ docker run --rm -v "$root:/src:ro" -v "$new:/new:ro" -v "$work:/work" -e SOURCE_
     /src/desktop/scripts/package-linux.sh 0.0.1 "$1" /tmp/new /tmp/new/agents /tmp/deb/etc/apt/keyrings/rokan.asc "/work/$name"
   done
   diff -r /work/old /work/again
-' bash "$arch"
+  chown -R "$2" /work # on a Linux host, root owns what the container writes
+' bash "$arch" "$(id -u):$(id -g)"
 rm -rf "$work/again"
 for image in "$@"; do
   for mode in system user; do
