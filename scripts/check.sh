@@ -10,17 +10,17 @@
 # step, the desktop steps (desktop/scripts/check.sh and the Windows cross clippy) included. Off macOS the macOS stages
 # cannot run: the default leaves them out and ends PARTIAL, and naming one is an error.
 # --only <step>[,<step>...] runs just those steps, macOS stages included; it adds no prerequisites, so name
-# generate too when package-tests or hosted-tests need fresh bindings, and build before hosted-tests (xcodebuild test
-# alone can compile the tests against a stale copy of the RokanCore module). --ui=... goes to the macOS gate and needs
-# hosted-tests; any other option is an error.
+# generate too when package-tests or hosted-tests need fresh bindings, and build before packaging, which reads the Debug
+# app, and before hosted-tests (xcodebuild test alone can compile the tests against a stale copy of the RokanCore
+# module). --ui=... goes to the macOS gate and needs hosted-tests; any other option is an error.
 # --since <commit> picks steps from the paths changed between that commit and the working tree, untracked files
 # included, one path per line, by the kind since_kind gives each path: docs runs nothing unless a file under crates/,
 # desktop/ or apple/ names it (a core test includes docs/shell-integration.md); desktop runs the desktop steps,
 # check-labels and list-separator; apple runs the macOS stages and list-separator; crate (a directory with a Cargo.toml
 # under crates/) and vendor (the vendored rokan-plugin-core, contract cases and plugin packages under vendor/plugins/)
 # run the Rust steps, plus the macOS stages or the desktop steps when cargo tree (all features, all targets, --locked)
-# lists the crate under rokan-app-swift or the desktop workspace at run time. scripts/vendor-plugins.sh runs vendor,
-# scripts/zig-cc (the musl C compiler) runs build-agent, and scripts/plugin-linux-tests.sh and
+# lists the crate under rokan-app-swift, rokan-bindgen or the desktop workspace at run time. scripts/vendor-plugins.sh
+# runs vendor, scripts/zig-cc (the musl C compiler) runs build-agent, and scripts/plugin-linux-tests.sh and
 # scripts/win-agent-tests.sh (run by hand, not steps) run nothing more.
 # Paths under desktop_inputs are read by desktop code outside the Cargo graph (include_bytes!, a build script) and
 # also run the desktop steps. Any other path, Git's quoted names included, runs everything. script-tests always runs,
@@ -35,8 +35,9 @@
 # them is wiped, and ? alone turns a database error into a VaultError.
 # acknowledgments writes the Mac, Windows and Linux third-party notices offline, after fetching what the two lock files name
 # (the generator needs every platform's crates, more than the other steps download), and discards them, so a dependency without a
-# licence the generator can find fails here and not when a release is packaged; acknowledgment_inputs (the lock
-# files, the vendored crates and the generator with its texts) select it under --since, as does any Rust change.
+# licence the generator can find fails here and not when a release is packaged. The Windows and Linux ones come from
+# release.sh, which its test runs on made-up packages. acknowledgment_inputs (the lock files, the vendored crates, the
+# generator with its texts and release.sh) select it under --since, as does any Rust change.
 # shortcut: desktop_inputs is kept by hand from the ../ paths in desktop/ and crates/app/build.rs; script-tests checks
 # that every apple/ or crates/ path desktop/ names is covered, extend that check if another tree starts reading files
 # outside its own.
@@ -89,7 +90,8 @@ crates_of() {
     echo "$names"
 }
 
-acknowledgment_inputs="Cargo.lock desktop/Cargo.lock vendor/plugins/ apple/scripts/acknowledgments.py apple/scripts/licenses/"
+acknowledgment_inputs="Cargo.lock desktop/Cargo.lock vendor/plugins/ apple/scripts/acknowledgments.py apple/scripts/licenses/
+    desktop/scripts/release.sh desktop/scripts/tests/release.sh"
 
 # under <prefixes> <path>
 under() {
@@ -114,7 +116,7 @@ since() {
     changed=$(git diff --name-only --no-renames "$base" --) || { echo "--since: git diff failed" >&2; exit 2; }
     untracked=$(git ls-files --others --exclude-standard) || { echo "--since: git ls-files failed" >&2; exit 2; }
     paths=$(sort -u <<<"$changed"$'\n'"$untracked") || { echo "--since: sort failed" >&2; exit 2; }
-    if ! { mac=$(crates_of -p rokan-app-swift -e normal,build) && has "$mac" app-swift &&
+    if ! { mac=$(crates_of -p rokan-app-swift -p rokan-bindgen -e normal,build) && has "$mac" app-swift &&
         desktop=$(crates_of --manifest-path desktop/Cargo.toml --workspace -e normal,build,dev) && has "$desktop" app; }; then
         echo "--since: cargo tree failed or listed none of the workspace crates; fix the manifests or run without --since" >&2
         exit 2
@@ -207,8 +209,7 @@ run_tool() {
 acknowledgments() {
     cargo fetch --locked && cargo fetch --locked --manifest-path desktop/Cargo.toml &&
         CARGO_NET_OFFLINE=true apple/scripts/acknowledgments.py >/dev/null &&
-        CARGO_NET_OFFLINE=true python3 apple/scripts/acknowledgments.py windows >/dev/null &&
-        CARGO_NET_OFFLINE=true python3 apple/scripts/acknowledgments.py linux >/dev/null
+        CARGO_NET_OFFLINE=true desktop/scripts/tests/release.sh
 }
 
 engine_isolation() {
@@ -280,7 +281,7 @@ step windows-agent-clippy cargo clippy -p rokan-agent -p rokan-host -p rokan-win
 step workspace-tests cargo test --workspace ${test_flags[@]+"${test_flags[@]}"} ${bench_flags[@]+"${bench_flags[@]}"}
 step plugin-contract cargo test -p rokan-plugin-core --features engine ${test_flags[@]+"${test_flags[@]}"}
 step app-clippy cargo clippy -p rokan-app --all-targets --features mock,uniffi -- -D warnings
-step swift-clippy cargo clippy -p rokan-app-swift --all-targets --features mock,cli -- -D warnings
+step swift-clippy cargo clippy -p rokan-app-swift --all-targets --features mock -- -D warnings
 step app-tests cargo test -p rokan-app --features mock ${test_flags[@]+"${test_flags[@]}"} ${skip_bench[@]+"${skip_bench[@]}"}
 step app-check cargo check -p rokan-app --no-default-features
 step ffi-layout cc -fsyntax-only -Wall -Werror -I crates/term/include crates/term/tests/ffi_layout.c

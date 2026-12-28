@@ -12,7 +12,6 @@
 # An older harfrust and two parts of zed-xim take the LICENSE of a crate from the same repository.
 # onig_sys carries Oniguruma's own licence for the C sources it builds. two-face bundles syntax definitions of others, whose
 # notices it only has as data: the file is what two_face::acknowledgement::listing().for_syntaxes() of that version says.
-# The disposable Windows fixture ships agent placeholders and omits crates/agent.
 # Three runtimes are linked in without being a crate: Rust's standard library everywhere, the musl of the Rust toolchain
 # in the Linux agents and the MinGW-w64 startup code and libraries in the Windows agent. An upgrade of Rust can bring
 # another musl, one of the MinGW-w64 package another runtime. The GCC and LLVM parts among them carry exceptions that ask for no notice.
@@ -59,8 +58,7 @@ else:
     targets, roots = desktop[system]
     collect("desktop/Cargo.toml", targets, roots)
     collect("Cargo.toml", targets, ["rokan-cli"])
-    if Path("crates/agent").is_dir():
-        collect("Cargo.toml", mac + agents, ["rokan-agent"])
+    collect("Cargo.toml", mac + agents, ["rokan-agent"])
 
 vendored = Path("vendor").resolve()
 cc0 = next(Path(p["manifest_path"]).with_name("LICENSE") for p in packages.values() if p["name"] == "bip39")

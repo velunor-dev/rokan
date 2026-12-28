@@ -7,6 +7,8 @@
 # The source copy keeps a fixed path under that directory: Cargo hashes crates
 # outside the desktop workspace by absolute path, so a new path would rebuild
 # them into new directories on every run.
+# Start-Process gives the feed file to rokan-release as its stdout. A PowerShell
+# 5.1 pipeline would re-encode the signed bytes.
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot\..\..\..").Path
 $install = "$env:LOCALAPPDATA\Programs\Rokan"
@@ -88,19 +90,21 @@ function New-TestPackages {
             & cargo tree --manifest-path desktop/Cargo.toml --depth 0 | Out-Null
             if ($LASTEXITCODE) { throw 'Cannot resolve test version' }
             foreach ($lang in 'en','zh-Hans') { [IO.File]::WriteAllText("$work\$version.$lang.md", "Rokan note $version $lang") }
-            & .\desktop\scripts\package.ps1 -EndToEnd -Version $version -Agents "$work\agents" -Seed $seed -NotesDir $work `
+            & .\desktop\scripts\package.ps1 -EndToEnd -Version $version -Agents "$work\agents" -NotesDir $work `
                 -FeedUrl "${prefix}appcast.xml" -PublicKey $key -Out "$work\$version" | Out-Host
             $app = "$env:CARGO_TARGET_DIR\x86_64-pc-windows-msvc\release\rokan-desktop.exe"
             $image = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($app))
             Test-Check "embedded update settings $version" ($image.Contains("${prefix}appcast.xml") -and $image.Contains($key) -and
                 $image.Contains("Rokan note $version en") -and $image.Contains("Rokan note $version zh-Hans"))
             $image = $null
-            $json = [IO.File]::ReadAllText("$work\$version\artifact.json") | ConvertFrom-Json
-            $exe = "$work\$version\$($json.file)"
-            Test-Check "package $version" ($json.file -eq "Rokan-$version-setup.exe" -and
-                $json.size -eq (Get-Item $exe).Length -and $json.sha256 -eq (Get-FileHash $exe).Hash -and
-                $json.appcast -ceq [IO.File]::ReadAllText("$work\$version\appcast.xml") -and
-                $json.notices -ceq [IO.File]::ReadAllText("$work\$version\notices.txt"))
+            $exe = "$work\$version\Rokan-$version-setup.exe"
+            $url = "${prefix}Rokan-$version-setup.exe"
+            $signing = Start-Process $release -NoNewWindow -Wait -PassThru -RedirectStandardOutput "$work\$version\appcast.xml" -ArgumentList `
+                "appcast --version $version --url $url --file `"$exe`" --notes-dir `"$work`" --minimum-system 10.0.17763 --seed `"$seed`""
+            if ($signing.ExitCode) { throw 'Cannot sign the update feed' }
+            $xml = [IO.File]::ReadAllText("$work\$version\appcast.xml")
+            Test-Check "package $version" ($xml.Contains("url=`"$url`"") -and $xml.Contains("length=`"$((Get-Item $exe).Length)`"") -and
+                $xml.Contains('<!-- sparkle-signatures:'))
         }
     } finally { Pop-Location }
 }
@@ -262,6 +266,7 @@ function Invoke-Fixture([scriptblock]$Checks) {
         & $Checks
     } catch {
         Write-Host "FAIL $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)"
+        Get-Content $record,"$work\requests","$updates\setup.log" -ErrorAction SilentlyContinue | Out-Host
         $failed++
     } finally {
         if ($owned) {

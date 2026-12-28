@@ -3,6 +3,8 @@
 # library; Debug and Perf only this Mac's architecture, the only one their builds link (ONLY_ACTIVE_ARCH: Xcode's
 # default for Debug, project.yml for Perf). Debug goes without link-time optimization, which takes about as long as
 # compiling the logic layer again. The mode stamp records the architectures and that choice, so a switch rebuilds.
+# --arch <aarch64|x86_64> only builds the Release library and CLI of that architecture into target/ and stops.
+# ROKAN_PREBUILT=1 has Release take both architectures from target/ instead of building them; Debug and Perf ignore it.
 # The library has to be only a staticlib: with "lib" beside it, Cargo leaves out link-time optimization.
 # RokanCore is replaced in full. Keep the UniFFI and terminal headers together in the rokan_appFFI module.
 # Serialize writers from Cargo through publication. Debug and Perf include mock APIs, Release excludes them.
@@ -29,35 +31,45 @@ xcf=$out/RokanFFI.xcframework
 gen=$apple/RokanKit/Sources/RokanCore
 stamp=$out/RokanFFI.mode
 term=crates/term/include/rokan_term.h
+case "$*" in
+  '') only= ;;
+  '--arch aarch64' | '--arch x86_64') only=$2 CONFIGURATION=Release ;;
+  *) echo "usage: $0 [--arch aarch64|x86_64]" >&2; exit 2 ;;
+esac
 case ${CONFIGURATION:-Debug} in
   Debug | Perf)
     mode=mock features="--features mock" archs=$(uname -m | sed s/arm64/aarch64/)
     if [ "${CONFIGURATION:-Debug}" = Debug ]; then export CARGO_PROFILE_RELEASE_LTO=${CARGO_PROFILE_RELEASE_LTO:-false}; fi
     ;;
-  Release) mode=release features= archs="aarch64 x86_64" ;;
+  Release) mode=release features= archs=${only:-aarch64 x86_64} ;;
   *) echo "unknown CONFIGURATION: $CONFIGURATION" >&2; exit 1 ;;
 esac
 built="$mode $archs lto=${CARGO_PROFILE_RELEASE_LTO:-true}"
 mkdir -p "$out"
 exec 9>"$out/build-rust.lock"
 lockf 9
-build_cli() {
-  local arch version binaries=()
-  version=$(cargo pkgid -p rokan-app-swift)
-  for arch in aarch64 x86_64; do
-    ROKAN_VERSION=${version##*@} MACOSX_DEPLOYMENT_TARGET=14.0 cargo build -p rokan-cli --release --target "$arch-apple-darwin"
-    binaries+=("$target/$arch-apple-darwin/release/rokan")
-  done
-  lipo -create "${binaries[@]}" -output "$out/rokan"
-}
-if [ "$mode" = release ]; then
-  build_cli
-fi
-libs=()
+libs=() clis=()
 for arch in $archs; do
-  MACOSX_DEPLOYMENT_TARGET=14.0 cargo build -p rokan-app-swift --release --target $arch-apple-darwin $features
   libs+=("$target/$arch-apple-darwin/release/librokan_app_swift.a")
+  clis+=("$target/$arch-apple-darwin/release/rokan")
 done
+if [ "$mode" = release ] && [ -z "$only" ] && [ "${ROKAN_PREBUILT:-}" = 1 ]; then
+  for f in "${libs[@]}" "${clis[@]}"; do
+    [ -f "$f" ] || { echo "$f is missing, run build-rust.sh --arch for its architecture first" >&2; exit 1; }
+  done
+else
+  for arch in $archs; do
+    if [ "$mode" = release ]; then
+      version=$(cargo pkgid -p rokan-app-swift)
+      ROKAN_VERSION=${version##*@} MACOSX_DEPLOYMENT_TARGET=14.0 cargo build -p rokan-cli --release --target "$arch-apple-darwin"
+    fi
+    MACOSX_DEPLOYMENT_TARGET=14.0 cargo build -p rokan-app-swift --release --target "$arch-apple-darwin" $features
+  done
+fi
+[ -z "$only" ] || exit 0
+if [ "$mode" = release ]; then
+  lipo -create "${clis[@]}" -output "$out/rokan"
+fi
 up_to_date() {
   local plist=$xcf/Info.plist json path n=0 f
   json=$(plutil -extract AvailableLibraries json -o - "$plist" 2>/dev/null) || return 1
@@ -93,7 +105,7 @@ fi
 rm -rf "$out/rust" "$xcf" "$gen" "$stamp"
 mkdir -p "$out/rust/Headers" "$gen"
 lipo -create "${libs[@]}" -output "$out/rust/librokan_app_swift.a"
-cargo run -q -p rokan-app-swift --features cli --bin uniffi-bindgen -- generate "${libs[0]}" --language swift --out-dir "$out/rust/gen"
+cargo run -q -p rokan-bindgen -- generate "${libs[0]}" --language swift --out-dir "$out/rust/gen"
 mv "$out/rust/gen/rokan_app.swift" "$gen/"
 mv "$out/rust/gen/rokan_appFFI.h" "$out/rust/Headers/"
 cp "$term" "$out/rust/Headers/"

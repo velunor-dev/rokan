@@ -10,13 +10,7 @@ crate-type = ["staticlib"]
 
 [features]
 mock = ["rokan-app/mock"]
-cli = ["dep:uniffi", "uniffi/cli"]
 
 [dependencies]
 rokan-app = { path = "../app", features = ["uniffi"] }
 rokan-term = { path = "../term", default-features = false }
-uniffi = { workspace = true, optional = true }
-
-[[bin]]
-name = "uniffi-bindgen"
-required-features = ["cli"]

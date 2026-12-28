@@ -5,9 +5,9 @@
 # Only loopback tests need a local install.sh. The server generates the public installer.
 # Package test apps with --skip-build and a loopback prefix. This skips code signing but still requires
 # a throwaway Sparkle key for the zip and feed.
-# check-release.sh needs a Debug app to prove that its searches work. ROKAN_DEBUG_APP names an existing one, for test
-# packages: that saves the Debug build, about half of the time, and leaves the Rust library in Release mode. A public
-# release builds its own, because an old one cannot show that a searched string was renamed.
+# ROKAN_PREBUILT=1 packages the agents, Rust libraries and CLI already in target/ (build-agent.sh, build-rust.sh --arch).
+# The Rust library stays in Release mode. The packaging step of check.sh proves on a Debug app that the searches of
+# check-release.sh work.
 # Pass the EdDSA key by path only. The feed URL and public key must match the app or installed copies cannot update.
 # The prefix is interpolated verbatim into XML and single-quoted shell text. Keep its allowlist restrictive.
 # Use numeric x.y.z because Sparkle can ignore suffixes. Match xml:lang to the bundled release note filenames.
@@ -133,20 +133,12 @@ if [ -z "$app" ]; then
   fi
   (
     cd "$apple"
-    debug=${ROKAN_DEBUG_APP:-}
-    if [ -n "$debug" ]; then
-      CONFIGURATION=Release scripts/gen.sh
-    else
-      debug=$DD/Build/Products/Debug/Rokan.app
-      scripts/gen.sh
-      xcodebuild -project Rokan.xcodeproj -scheme Rokan -configuration Debug -destination "platform=macOS,arch=$(uname -m)" -derivedDataPath "$DD" build
-    fi
-    ../scripts/build-agent.sh
+    if [ "${ROKAN_PREBUILT:-}" != 1 ]; then ../scripts/build-agent.sh; fi
+    CONFIGURATION=Release scripts/gen.sh
     xcodebuild -project Rokan.xcodeproj -scheme Rokan -configuration Release -destination 'generic/platform=macOS' \
       ARCHS='arm64 x86_64' ONLY_ACTIVE_ARCH=NO ROKAN_FEED_URL="$feed" -derivedDataPath "$DD" build
     check_cli "$DD/Build/Products/Release/Rokan.app"
-    ../scripts/check-release.sh "$DD/Build/Products/Release/Rokan.app" "$debug"
-    [ -n "${ROKAN_DEBUG_APP:-}" ] || CONFIGURATION=Debug scripts/build-rust.sh
+    ../scripts/check-release.sh "$DD/Build/Products/Release/Rokan.app"
   )
   app=$DD/Build/Products/Release/Rokan.app
   if [ "$(plist CFBundleVersion)" != "$version" ]; then

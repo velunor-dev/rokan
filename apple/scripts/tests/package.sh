@@ -297,7 +297,8 @@ SH
 chmod +x "$work/bin/pgrep" "$work/failmv/mv"
 sed "s|^target=/Applications\$|target=$work/Applications|" "$out/install.sh" > "$work/install.sh"
 if ! grep -qx "target=$work/Applications" "$work/install.sh"; then
-  fail "install.sh has no line target=/Applications to redirect"
+  echo "FAIL: install.sh has no line target=/Applications to redirect; running it would replace the installed app" >&2
+  exit 1
 fi
 installer() {
   PATH=$work/bin:$PATH HOME=$work/home TMPDIR=$work/tmp /bin/dash "$work/install.sh" "$@"

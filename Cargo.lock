@@ -2762,7 +2762,6 @@ version = "0.1.1"
 dependencies = [
  "rokan-app",
  "rokan-term",
- "uniffi",
 ]
 
 [[package]]
@@ -2778,6 +2777,13 @@ dependencies = [
  "serde_json",
  "webpki-roots",
  "windows-sys 0.59.0",
+]
+
+[[package]]
+name = "rokan-bindgen"
+version = "0.0.0"
+dependencies = [
+ "uniffi",
 ]
 
 [[package]]

@@ -1,7 +1,8 @@
 #!/bin/bash
 # macOS verification gate. UI tests take over the screen and require explicit selection and permission.
 # ROKAN_TEST_HOST moves hosted tests, UI tests and smoke launches to the test Mac. Release checks belong to
-# package.sh. Without ROKAN_TEST_HOST in the environment, ~/.config/rokan/test-host (ROKAN_TEST_HOST,
+# package.sh; packaging proves on the Debug app that their searches work, and tests package.sh and its installer with
+# throwaway keys. Without ROKAN_TEST_HOST in the environment, ~/.config/rokan/test-host (ROKAN_TEST_HOST,
 # ROKAN_TEST_SSH) is loaded; renaming that file switches the gate back to this Mac. ROKAN_TEST_HOST= forces
 # a local run. Keep derived data outside Desktop to avoid repeated privacy prompts for ad-hoc builds.
 # Swift Testing needs Swift 6.3 to honor the width limit. Unbounded main-actor contention starves timed waits.
@@ -178,6 +179,14 @@ if [[ $(uname -m) == x86_64 ]]; then cross_arch=aarch64; fi
 timed cross-check cargo check --manifest-path ../Cargo.toml -p rokan-app-swift --release --features mock --target "$cross_arch-apple-darwin" ||
   failed cross-check
 timed build-agent ../scripts/build-agent.sh || failed build-agent
+packaging() {
+  ../scripts/check-release.sh --debug "$DD/Build/Products/Debug/Rokan.app" && scripts/tests/package.sh
+}
+if [[ -n $app_blocked ]]; then
+  failures+=("packaging skipped because $app_blocked failed")
+else
+  timed packaging packaging || failed packaging
+fi
 
 package_tests() {
   (cd RokanKit && SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH="$cores" swift test -Xswiftc -warnings-as-errors)

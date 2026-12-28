@@ -1,13 +1,14 @@
 #!/bin/bash
 # usage: scripts/release-body.sh <version> <English notes> <Chinese notes>
-# Prints the text of the GitHub release: links to the installers, the Linux command, the Chinese notes folded, and the
-# English notes, because a GitHub release has one text for everyone.
+# Prints the text of the GitHub release: links to the installers, the Linux command, the Chinese notes folded, the
+# English notes, because a GitHub release has one text for everyone, and the commits since the version tag before this one.
 set -euo pipefail
 version=$1
 base=https://github.com/velunor-dev/rokan/releases/download/v$version
 badge=https://img.shields.io/badge
 # The release page already shows the version, so the notes go without their title.
 body() { sed '1{/^# /d;}' "$1"; }
+previous=$(git describe --tags --abbrev=0 --match 'v*' "v$version^")
 cat <<MD
 [![Download for macOS]($badge/macOS-Download-0969DA?style=for-the-badge&logo=apple&logoColor=white)]($base/Rokan-$version.pkg) [![Download for Windows]($badge/Windows-Download-0969DA?style=for-the-badge)]($base/Rokan-$version-setup.exe) [![Download for Linux]($badge/Linux-Download-0969DA?style=for-the-badge&logo=linux&logoColor=white)](https://rokan.dev/download?platform=linux)
 
@@ -31,4 +32,8 @@ $(body "$3")
 $(body "$2")
 
 [Open-source components](https://rokan.dev/en/licenses)
+
+## Commits
+
+$(git log --format='- %h %s' "$previous..v$version")
 MD

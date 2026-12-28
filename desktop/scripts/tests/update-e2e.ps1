@@ -1,15 +1,10 @@
-# Run both rejection cases on 0.0.1 before the genuine update. Re-sign the
-# local enclosure URL once, then vary exactly one byte in each negative case.
+# Run both rejection cases on 0.0.1 before the genuine update. Vary exactly
+# one byte in each negative case.
 . "$PSScriptRoot\setup-e2e.ps1"
 
 Invoke-Fixture {
     $file = 'Rokan-0.0.2-setup.exe'
-    $artifact = [IO.File]::ReadAllText("$work\0.0.2\artifact.json") | ConvertFrom-Json
-    $xml = $artifact.appcast.Substring(0, $artifact.appcast.LastIndexOf('<!-- sparkle-signatures:'))
-    [IO.File]::WriteAllText($feed, $xml.Replace($artifact.url, "$prefix$file"), $utf8)
-    & $release sign-feed $seed $feed
-    if ($LASTEXITCODE) { throw 'Cannot sign local feed' }
-    $signed = [IO.File]::ReadAllText($feed)
+    $signed = [IO.File]::ReadAllText("$work\0.0.2\appcast.xml")
     $offset = $signed.LastIndexOf('edSignature: ') + 'edSignature: '.Length
     $changed = if ($signed[$offset] -ceq 'A') { 'B' } else { 'A' }
     foreach ($case in 'feed signature','package signature','genuine update') {
@@ -36,7 +31,7 @@ Invoke-Fixture {
             Wait-Check 'updated app relaunched' { (Get-Content $record) -match '^launched 0\.0\.2 ' } 180
             Test-Check 'verified update ready' ((Get-Content $record) -contains 'ready 0.0.2')
             Test-Check 'installed 0.0.2' ((Get-InstalledApp) -and (Get-Item $app).VersionInfo.FileVersion -eq '0.0.2' -and
-                (Get-ItemProperty $uninstall).DisplayVersion -eq '0.0.2' -and (Get-FileHash "$install\setup.exe").Hash -eq $artifact.sha256)
+                (Get-ItemProperty $uninstall).DisplayVersion -eq '0.0.2' -and (Get-FileHash "$install\setup.exe").Hash -eq (Get-FileHash $second).Hash)
         } else {
             Wait-Check "$case check finished" { (Get-Content $record) -match '^cycle ' } 120
             $lines = Get-Content $record

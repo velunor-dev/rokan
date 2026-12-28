@@ -41,9 +41,9 @@ The Windows app is the separate Rust workspace in `desktop/`. Build it on Window
 cargo build --release --manifest-path desktop/Cargo.toml
 ```
 
-`desktop/scripts/package.ps1` packages releases: it needs the update signing key, the agent binaries, the release notes and Python.
+`desktop/scripts/package.ps1` packages releases: it needs the agent binaries, the release notes and the public key of the updates.
 
-The same workspace is the Linux app. On Debian and Ubuntu it needs `libfontconfig-dev` and `libxkbcommon-x11-dev` to build. `desktop/scripts/package-linux.sh` packages built binaries, and `desktop/scripts/tests/package-linux.sh` tries the packages in containers.
+The same workspace is the Linux app. On Debian and Ubuntu it needs `libfontconfig-dev` and `libxkbcommon-x11-dev` to build. `desktop/scripts/package-linux.sh` packages built binaries, and `desktop/scripts/tests/package-linux.sh` tries the packages in containers. `desktop/scripts/release.sh` signs the update feeds of both systems, which needs the update signing key and Python.
 
 ## Before submitting
 
@@ -63,7 +63,7 @@ This tests the check scripts themselves, verifies the vendored plugins and gener
 
 It also covers the Windows app. `desktop/scripts/check.sh` checks the formatting and source rules of `desktop/` and runs its Clippy and tests on your own system. Clippy then runs again for the Windows target, once for the agent and once for `desktop/`, which needs MinGW-w64 but no Windows computer.
 
-On macOS it also runs `apple/scripts/check.sh`, which checks labels, regenerates the project, builds Debug, runs Swift package and app-hosted tests and launches the app for a smoke test.
+On macOS it also runs `apple/scripts/check.sh`, which checks labels, regenerates the project, builds Debug, tests the release packaging on that app, runs Swift package and app-hosted tests and launches the app for a smoke test.
 
 Hosted tests and smoke launches run on a configured test Mac if `ROKAN_TEST_HOST` is set to that host or supplied by `~/.config/rokan/test-host`. Otherwise they run locally. UI tests take control of the screen and require explicit opt-in with `scripts/check.sh --ui=all` or `scripts/check.sh --ui=testA,testB`.
 
@@ -131,8 +131,9 @@ Run `scripts/e2e.sh --run e2e_tunnels_real` separately as well. It joins three h
 | --- | --- |
 | `crates/agent/` | Remote monitoring and management agent and session keeper |
 | `crates/app/` | Application state, workflows, settings and localization |
-| `crates/app-swift/` | Static library and Swift binding generation |
+| `crates/app-swift/` | Static library the Mac app links |
 | `crates/bench/` | CPU, memory, disk and network benchmarks |
+| `crates/bindgen/` | Swift binding generator |
 | `crates/cli/` | The `rokan` command-line client |
 | `crates/collect/` | Shared host metrics and agent protocol |
 | `crates/core/` | Connections, sessions, transfers, credentials and storage |

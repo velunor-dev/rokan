@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
 # Check Mac release isolation, bundled agents, signatures and update metadata, or the files of a Linux release.
-# Usage: check-release.sh <Release .app> <Debug .app>, or check-release.sh <Rokan-x.y.z-linux-arch.tar.gz>.
+# Usage: check-release.sh <Release .app>, or check-release.sh <Rokan-x.y.z-linux-arch.tar.gz>.
+# check-release.sh --debug <Debug .app> proves on a Debug app that the searches for the test markers work, and that it has
+# no agents and no feed. A renamed marker would pass the Release check unseen, so the packaging step of
+# apple/scripts/check.sh runs it.
 # On Linux: the architecture and the glibc symbol versions of the binaries, no symbol table, the update feed and key
 # compiled in, and the agents. The deb and the rpm hold the same files.
 # Run before switching to Debug so the Rust archive and header still match Release.
 #
 # Invert the feature tree because Cargo collapses repeated nodes. Check the UniFFI header
 # because nm can silently miss LLVM bitcode. Keep markers in sync with their sources and use
-# Swift strings longer than 15 UTF-8 bytes to avoid immediate literals. Counter-check against
-# Debug Mach-O files in MacOS and Frameworks. PlugIns and resources can carry their own
+# Swift strings longer than 15 UTF-8 bytes to avoid immediate literals. --debug reads the
+# Mach-O files in MacOS and Frameworks. PlugIns and resources can carry their own
 # copy. A grep error cannot establish absence.
 #
 # A stable designated requirement preserves keychain access across signed updates.
@@ -121,13 +124,50 @@ linux() {
   agents "$app/agents"
 }
 
-if [[ ${1-} == *.tar.gz ]]; then
-  linux "$1"
-  if [ "$status" = 0 ]; then echo "OK: $1"; fi
-  exit "$status"
-fi
-release=$1
-debug=$2
+plist() {
+  /usr/libexec/PlistBuddy -c "Print :$2" "$1/Contents/Info.plist" 2>/dev/null || true
+}
+
+debug() {
+  local debug=$1 strs binary kind needle
+  strs=$(
+    find "$debug/Contents" \( -name Resources -o -name PlugIns \) -prune -o -type f \
+      \( -path "$debug/Contents/MacOS/*" -o -path "$debug/Contents/Frameworks/*" \) -print0 |
+    while IFS= read -r -d '' binary; do
+      kind=$(file -b "$binary") || exit 1
+      if [[ $kind == *Mach-O* ]]; then strings -a "$binary" || exit 1; fi
+    done
+  )
+  for needle in "${absent[@]}" "$update"; do
+    if ! found "$needle" <<<"$strs"; then
+      fail "$debug lacks \"$needle\", the probe for it is not working"
+    fi
+  done
+  if compgen -G "$debug/Contents/Resources/agent/rokan-agent-*"; then
+    fail "$debug carries agents"
+  fi
+  if [ -n "$(plist "$debug" SUFeedURL)" ]; then
+    fail "$debug has SUFeedURL $(plist "$debug" SUFeedURL)"
+  fi
+}
+
+case "$#:${1-}" in
+  1:*.tar.gz)
+    linux "$1"
+    if [ "$status" = 0 ]; then echo "OK: $1"; fi
+    exit "$status"
+    ;;
+  2:--debug)
+    debug "$2"
+    if [ "$status" = 0 ]; then echo "OK: every test marker is found in $2, which has no agents and no feed"; fi
+    exit "$status"
+    ;;
+  1:[!-]*) release=$1 ;;
+  *)
+    echo "usage: $0 <Release .app> | --debug <Debug .app> | <Rokan-x.y.z-linux-arch.tar.gz>" >&2
+    exit 2
+    ;;
+esac
 
 tree=$(cargo tree --manifest-path "$root/Cargo.toml" -p rokan-app-swift -e normal,build,features -i rokan-app)
 if found 'rokan-app feature "mock"' <<<"$tree"; then
@@ -135,19 +175,6 @@ if found 'rokan-app feature "mock"' <<<"$tree"; then
 fi
 check "$root/apple/build/rust/librokan_app_swift.a" "${absent[@]}"
 check "$release/Contents/MacOS/Rokan" "${absent[@]}" "$update"
-strs=$(
-  find "$debug/Contents" \( -name Resources -o -name PlugIns \) -prune -o -type f \
-    \( -path "$debug/Contents/MacOS/*" -o -path "$debug/Contents/Frameworks/*" \) -print0 |
-  while IFS= read -r -d '' binary; do
-    kind=$(file -b "$binary") || exit 1
-    if [[ $kind == *Mach-O* ]]; then strings -a "$binary" || exit 1; fi
-  done
-)
-for needle in "${absent[@]}" "$update"; do
-  if ! found "$needle" <<<"$strs"; then
-    fail "$debug lacks \"$needle\", the probe for it is not working"
-  fi
-done
 modules=$(cat "$root"/apple/build/RokanFFI.xcframework/*/Headers/module.modulemap)
 if found RokanMock <<<"$modules"; then
   fail "the Release XCFramework exposes RokanMock"
@@ -163,9 +190,6 @@ for symbol in constructor_app_isolated method_app_mock_put method_app_mock_local
   fi
 done
 agents "$release/Contents/Resources/agent"
-if compgen -G "$debug/Contents/Resources/agent/rokan-agent-*"; then
-  fail "$debug carries agents"
-fi
 if ! codesign --verify --deep --strict "$release"; then
   fail "$release does not pass codesign --verify --deep --strict"
 fi
@@ -177,9 +201,6 @@ if [ -n "${ROKAN_SIGN_IDENTITY:-}" ]; then
     fail "$release is not signed by $ROKAN_SIGN_IDENTITY from $keychain: $requirement"
   fi
 fi
-plist() {
-  /usr/libexec/PlistBuddy -c "Print :$2" "$1/Contents/Info.plist" 2>/dev/null || true
-}
 for key in SUFeedURL SUPublicEDKey; do
   if [ -z "$(plist "$release" "$key")" ]; then
     fail "$release has no $key"
@@ -191,9 +212,6 @@ case "$(plist "$release" SUFeedURL)" in
 esac
 if [ "$(plist "$release" SURequireSignedFeed)" != true ]; then
   fail "$release does not require a signed appcast (SURequireSignedFeed)"
-fi
-if [ -n "$(plist "$debug" SUFeedURL)" ]; then
-  fail "$debug has SUFeedURL $(plist "$debug" SUFeedURL)"
 fi
 sparkle="$release/Contents/Frameworks/Sparkle.framework"
 if [ ! -d "$sparkle" ]; then
@@ -213,6 +231,6 @@ for language in zh-Hans en; do
   fi
 done
 if [ "$status" = 0 ]; then
-  echo "OK: no mock backend, no isolated backend, no sample panels and no update test entry in $release; all five agents in $release and none in $debug; Sparkle and the release notes in place"
+  echo "OK: no mock backend, no isolated backend, no sample panels and no update test entry in $release; all five agents, Sparkle and the release notes in place"
 fi
 exit "$status"

@@ -30,7 +30,7 @@ if [[ \$1 == run ]]; then id=\${!#}; id=\${id##*/}; cp \"\${!#}/server.js\" \"\$
 if [[ \$1 == \${STUB_CARGO_FAIL:-none} ]]; then exit 1; fi"
 stub cc "echo \"cc \$*\" >>'$log'; exit \${STUB_CC:-0}"
 stub swift "echo \"Swift version \${STUB_SWIFT:-6.3} (stub)\""
-stub xcodebuild "echo \"xcodebuild \$*\" >>'$log'; mkdir -p \"\$ROKAN_DERIVED_DATA/Build/Products\"; touch \"\$ROKAN_DERIVED_DATA/Build/Products/Rokan.xctestrun\""
+stub xcodebuild "echo \"xcodebuild \$*\" >>'$log'; mkdir -p \"\$ROKAN_DERIVED_DATA/Build/Products\"; touch \"\$ROKAN_DERIVED_DATA/Build/Products/Rokan.xctestrun\"; exit \${STUB_XCODEBUILD:-0}"
 stub rsync "echo \"rsync \$*\" >>'$log'"
 stub ssh "echo \"ssh \$*\" >>'$log'"
 stub git "if [[ \$1 == \${STUB_GIT_FAIL:-none} ]]; then exit 128; fi; exec '$(command -v git)' \"\$@\""
@@ -170,6 +170,30 @@ since
 selected desktop
 selected build
 
+fresh "the Swift binding generator runs the Rust steps and the Mac stages"
+touch_file crates/bindgen/src/main.rs
+since
+want '^  crates/bindgen/src/main\.rs \(crate, Mac app\)$'
+selected swift-clippy
+selected generate
+selected packaging
+unselected desktop
+fresh "the signing script of the Windows and Linux packages runs its test"
+touch_file desktop/scripts/release.sh
+since
+want '^  desktop/scripts/release\.sh \(desktop, notices\)$'
+selected acknowledgments
+fresh "the packaging scripts run the packaging tests"
+touch_file apple/scripts/tests/package.sh
+since
+want '^  apple/scripts/tests/package\.sh \(apple\)$'
+selected packaging
+unselected workspace-tests
+fresh "the release check runs the packaging tests"
+touch_file scripts/check-release.sh
+since
+selected packaging
+
 fresh "a vendored plugin file runs the Rust steps, the plugin checks and both apps, which embed the packages"
 touch_file vendor/plugins/core/src/lib.rs
 since
@@ -245,7 +269,7 @@ selected code-rules
 selected desktop
 unselected build
 reject '^Skipping.* check-labels'
-want '^Skipping ui-literals motion-policy sf-symbols shared-format focus-ring clipboard-writes generate perf-build build cross-check package-tests hosted-tests smoke: '
+want '^Skipping ui-literals motion-policy sf-symbols shared-format focus-ring clipboard-writes generate perf-build build cross-check packaging package-tests hosted-tests smoke: '
 fresh "a setup change runs the desktop steps"
 touch_file desktop/setup/src/main.rs
 since
@@ -286,10 +310,10 @@ STUB_UNAME=Linux run 0 scripts/check.sh --dry-run
 want '^Selected \(default selection off macOS\): script-tests vendor engine-isolation code-rules list-separator acknowledgments fmt workspace-clippy windows-agent-clippy workspace-tests plugin-contract app-clippy swift-clippy app-tests app-check ffi-layout build-agent cargo-deny cargo-audit desktop windows-clippy $'
 fresh "off macOS a run lists the macOS stages as skipped"
 STUB_UNAME=Linux run 0 scripts/check.sh --only fmt
-want '^PARTIAL \(--only fmt\): ran fmt; skipped script-tests vendor engine-isolation code-rules list-separator acknowledgments workspace-clippy .* desktop windows-clippy check-labels ui-literals motion-policy sf-symbols shared-format focus-ring clipboard-writes generate perf-build build cross-check package-tests hosted-tests smoke$'
+want '^PARTIAL \(--only fmt\): ran fmt; skipped script-tests vendor engine-isolation code-rules list-separator acknowledgments workspace-clippy .* desktop windows-clippy check-labels ui-literals motion-policy sf-symbols shared-format focus-ring clipboard-writes generate perf-build build cross-check packaging package-tests hosted-tests smoke$'
 fresh "the default runs every step, desktop included"
 run 0 scripts/check.sh --dry-run
-want '^Selected \(default selection\): script-tests vendor engine-isolation code-rules list-separator acknowledgments fmt workspace-clippy windows-agent-clippy workspace-tests plugin-contract app-clippy swift-clippy app-tests app-check ffi-layout build-agent cargo-deny cargo-audit desktop windows-clippy check-labels ui-literals motion-policy sf-symbols shared-format focus-ring clipboard-writes generate perf-build build cross-check build-agent package-tests hosted-tests smoke $'
+want '^Selected \(default selection\): script-tests vendor engine-isolation code-rules list-separator acknowledgments fmt workspace-clippy windows-agent-clippy workspace-tests plugin-contract app-clippy swift-clippy app-tests app-check ffi-layout build-agent cargo-deny cargo-audit desktop windows-clippy check-labels ui-literals motion-policy sf-symbols shared-format focus-ring clipboard-writes generate perf-build build cross-check build-agent packaging package-tests hosted-tests smoke $'
 fresh "UI options without hosted-tests are an error"
 run 2 scripts/check.sh --only fmt --ui=all
 fresh "UI options with only smoke are an error, also in a dry run"
@@ -465,6 +489,14 @@ fresh "cross-check type-checks the other Mac architecture"
 run 0 apple/scripts/check.sh --only cross-check
 if [[ $(uname -m) == x86_64 ]]; then other=aarch64; else other=x86_64; fi
 want "^cargo check --manifest-path \.\./Cargo\.toml -p rokan-app-swift --release --features mock --target $other-apple-darwin$"
+fresh "packaging checks the Debug app of the derived data and fails without it"
+run 1 apple/scripts/check.sh --only packaging
+want "$tmp/dd/Build/Products/Debug/Rokan\.app"
+want '^== packaging: .*failed'
+fresh "packaging is skipped and fails the gate when the app does not build"
+run 1 env STUB_XCODEBUILD=1 ROKAN_CHECK_KEEP_GOING=1 apple/scripts/check.sh --only build,packaging
+want '^  packaging skipped because build failed$'
+reject '^== packaging'
 fresh "two --only in the macOS gate are an error"
 run 2 apple/scripts/check.sh --only smoke --only build
 
