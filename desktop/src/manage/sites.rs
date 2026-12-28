@@ -264,7 +264,7 @@ impl State {
                 ui::icon_button(t("ui-more"), Glyph::DotsThree, ui::IconButtonSize::Inline)
                     .id("nginx-more")
                     .look(ui::IconLook::Bare)
-                    .boxed(false)
+                    .unboxed()
                     .trigger(theme),
                 theme,
             );
@@ -333,7 +333,7 @@ impl State {
                     ui::icon_button(t("ui-more"), Glyph::DotsThree, ui::IconButtonSize::Inline)
                         .id("site-more")
                         .look(ui::IconLook::Bare)
-                        .boxed(false)
+                        .unboxed()
                         .trigger(theme),
                     theme,
                 )
@@ -1018,8 +1018,7 @@ pub(super) fn inspector(store: &Entity<ManageStore>, w: &mut Window, cx: &mut Ap
     }
     Some(
         ui::scroll("site-inspector", div().size_full(), ui::ScrollAxis::Vertical)
-            .edge_fade(Panel, theme)
-            .bg(theme.color(Panel))
+            .panel_fade(theme)
             .child(body.child(section("ui-panel-files", None, files)))
             .into_any_element(),
     )

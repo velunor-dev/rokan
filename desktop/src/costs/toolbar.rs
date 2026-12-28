@@ -156,13 +156,9 @@ impl page::Page {
             .map(|choice| {
                 let (store, code) = (self.store.clone(), choice.code.clone());
                 let mut item = ui::MenuItem::choice(choice.title.clone(), choice.chosen, move |_, cx| {
-                    let currency = match code.clone() {
-                        Some(code) => CostCurrency::Code { code },
-                        None => CostCurrency::None,
-                    };
-                    let s = store.read(cx);
+                    let (s, code) = (store.read(cx), code.clone());
                     let (settings, feature) = (s.core().settings(), s.features.costs.clone());
-                    CostsStore::run(&feature, cx, async move { settings.set_cost_currency(currency).await })
+                    CostsStore::run(&feature, cx, async move { settings.set_cost_currency(code).await })
                 });
                 item.separator = choice.code.is_none();
                 item

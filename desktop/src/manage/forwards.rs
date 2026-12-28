@@ -334,8 +334,7 @@ pub(super) fn inspector(store: &Entity<ManageStore>, root: &Entity<Store>, cx: &
         }));
     Some(
         ui::scroll("forward-inspector", div().size_full(), ui::ScrollAxis::Vertical)
-            .edge_fade(Panel, theme)
-            .bg(theme.color(Panel))
+            .panel_fade(theme)
             .text_size(px(m.body))
             .text_color(theme.color(Text))
             .child(actions)

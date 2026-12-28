@@ -262,152 +262,143 @@ pub(super) fn shot(page: ShotPage, shell: Entity<Shell>, w: &mut Window, cx: &mu
     let root = shell.read(cx).store.read(cx);
     let store = root.features.manage.clone();
     let core = root.core().clone();
-    let motion = root.theme().motion;
     w.spawn(cx, async move |cx| {
         let mut started = false;
         let mut prepared = false;
         let mut answered = false;
-        for _ in 0..1200 {
-            let Ok(done) = cx.update(|w, cx| {
-                let m = store.read(cx);
-                if m.snapshot.status != ManageStatus::Available || !m.model.settled() {
+        page.wait(cx, |w, cx| {
+            let m = store.read(cx);
+            if m.snapshot.status != ManageStatus::Available || !m.model.settled() {
+                return false;
+            }
+            let host = m.snapshot.connection.as_str();
+            if !started {
+                if let Some(scene) = scene
+                    && !core.mock_plugins(host.into(), scene)
+                {
                     return false;
                 }
-                let host = m.snapshot.connection.as_str();
-                if !started {
-                    if let Some(scene) = scene
-                        && !core.mock_plugins(host.into(), scene)
-                    {
+                started = true;
+                store.update(cx, |m, cx| m.started(m.model.refresh_plugins(), cx));
+                return false;
+            }
+            let s = &m.plugins;
+            let id = if page == ManagePluginsScript {
+                "node-exporter"
+            } else if host.ends_with('0') {
+                "postgresql"
+            } else {
+                "redis"
+            };
+            if m.section() != ManageSection::Plugins || s.pane.selected.as_deref() != Some(id) {
+                if m.snapshot.plugins_nav.iter().any(|p| p.id == id) {
+                    store.update(cx, |m, cx| m.started(m.model.select_plugin(Some(id.into())), cx));
+                }
+                return false;
+            }
+            if s.pane.loading {
+                return false;
+            }
+            match page {
+                ManagePluginsDamaged => return matches!(s.pane.view, Some(PluginView::Notice { button: Some(_), .. })),
+                ManagePluginsRunning
+                | ManagePluginsScript
+                | ManagePluginsNarrowTask
+                | ManagePluginsInstallFailed
+                | ManagePluginsUninstallFailed
+                | ManagePluginsForce => {
+                    if s.pane.view != Some(PluginView::Task) || s.pane.task.as_ref().is_none_or(|t| t.has_output && s.job.bytes.is_empty()) {
                         return false;
                     }
-                    started = true;
-                    store.update(cx, |m, cx| m.started(m.model.refresh_plugins(), cx));
-                    return false;
                 }
-                let s = &m.plugins;
-                let id = if page == ManagePluginsScript {
-                    "node-exporter"
-                } else if host.ends_with('0') {
-                    "postgresql"
-                } else {
-                    "redis"
-                };
-                if m.section() != ManageSection::Plugins || s.pane.selected.as_deref() != Some(id) {
-                    if m.snapshot.plugins_nav.iter().any(|p| p.id == id) {
-                        store.update(cx, |m, cx| m.started(m.model.select_plugin(Some(id.into())), cx));
+                _ => {
+                    if !m.shows_plugin(id) {
+                        return false;
                     }
-                    return false;
-                }
-                if s.pane.loading {
-                    return false;
-                }
-                match page {
-                    ManagePluginsDamaged => return matches!(s.pane.view, Some(PluginView::Notice { button: Some(_), .. })),
-                    ManagePluginsRunning
-                    | ManagePluginsScript
-                    | ManagePluginsNarrowTask
-                    | ManagePluginsInstallFailed
-                    | ManagePluginsUninstallFailed
-                    | ManagePluginsForce => {
-                        if s.pane.view != Some(PluginView::Task) || s.pane.task.as_ref().is_none_or(|t| t.has_output && s.job.bytes.is_empty()) {
-                            return false;
-                        }
-                    }
-                    _ => {
-                        if !m.shows_plugin(id) {
-                            return false;
-                        }
-                        if matches!(page, ManagePluginsDone | ManagePluginsUpdateFailed) && s.pane.task.is_none() {
-                            return false;
-                        }
+                    if matches!(page, ManagePluginsDone | ManagePluginsUpdateFailed) && s.pane.task.is_none() {
+                        return false;
                     }
                 }
-                match page {
-                    ManagePluginsStopped => {
-                        if let Some(sample) = &s.menu_sample {
-                            return sample.ready.get();
-                        }
-                        store.update(cx, |m, cx| {
-                            m.plugins.menu_sample = Some(Default::default());
+            }
+            match page {
+                ManagePluginsStopped => {
+                    if let Some(sample) = &s.menu_sample {
+                        return sample.ready.get();
+                    }
+                    store.update(cx, |m, cx| {
+                        m.plugins.menu_sample = Some(Default::default());
+                        cx.notify()
+                    });
+                    return false;
+                }
+                ManagePluginsPage
+                | ManagePluginsRedis
+                | ManagePluginsNarrowPage
+                | ManagePluginsRunning
+                | ManagePluginsScript
+                | ManagePluginsNarrowTask
+                | ManagePluginsInstallFailed
+                | ManagePluginsUninstallFailed
+                | ManagePluginsDone
+                | ManagePluginsUpdateFailed => return shell.read(cx).sheet.is_none(),
+                _ => {}
+            }
+            if !prepared {
+                prepared = true;
+                store.update(cx, |m, cx| {
+                    let work = match page {
+                        ManagePluginsDelete => m.model.request_plugin_action("drop_database".into(), Some("billing".into())),
+                        ManagePluginsAccess => m.model.request_plugin_action("access".into(), None),
+                        ManagePluginsMemory => m.model.request_plugin_action("memory".into(), None),
+                        ManagePluginsNarrowForm => m.model.request_plugin_action("create_database".into(), None),
+                        ManagePluginsFieldError | ManagePluginsRefusedForm => m.model.request_plugin_action("create_role".into(), None),
+                        _ => m.model.run_plugin_command(
+                            id.into(),
+                            if page == ManagePluginsForce {
+                                PluginCommand::ForceRemove
+                            } else {
+                                PluginCommand::Uninstall
+                            },
+                        ),
+                    };
+                    m.started(work, cx)
+                });
+                return false;
+            }
+            let Some(view) = shell.read(cx).sheet.clone().filter(|v| ui::shows_dialog(v.entity_id(), cx)) else {
+                return false;
+            };
+            match s.dialog.as_ref() {
+                Some(PluginDialog::Action { form }) => {
+                    let Ok(entity) = view.downcast::<plugin_form::Form>() else { return false };
+                    if !matches!(page, ManagePluginsNarrowForm | ManagePluginsFieldError | ManagePluginsRefusedForm) {
+                        return true;
+                    }
+                    if answered {
+                        return page != ManagePluginsRefusedForm || form.issue.is_some();
+                    }
+                    answered = true;
+                    entity.update(cx, |v, cx| v.sample(page, w, cx));
+                    false
+                }
+                Some(PluginDialog::Uninstall { confirm }) => {
+                    let Ok(review) = view.downcast::<plugin_sheets::Review>() else { return false };
+                    if !review.read(cx).matches(confirm.ticket) {
+                        return false;
+                    }
+                    if page == ManagePluginsUninstallData && !review.read(cx).ticks[2] {
+                        review.update(cx, |v, cx| {
+                            v.ticks[2] = true;
                             cx.notify()
                         });
                         return false;
                     }
-                    ManagePluginsPage
-                    | ManagePluginsRedis
-                    | ManagePluginsNarrowPage
-                    | ManagePluginsRunning
-                    | ManagePluginsScript
-                    | ManagePluginsNarrowTask
-                    | ManagePluginsInstallFailed
-                    | ManagePluginsUninstallFailed
-                    | ManagePluginsDone
-                    | ManagePluginsUpdateFailed => return shell.read(cx).sheet.is_none(),
-                    _ => {}
+                    true
                 }
-                if !prepared {
-                    prepared = true;
-                    store.update(cx, |m, cx| {
-                        let work = match page {
-                            ManagePluginsDelete => m.model.request_plugin_action("drop_database".into(), Some("billing".into())),
-                            ManagePluginsAccess => m.model.request_plugin_action("access".into(), None),
-                            ManagePluginsMemory => m.model.request_plugin_action("memory".into(), None),
-                            ManagePluginsNarrowForm => m.model.request_plugin_action("create_database".into(), None),
-                            ManagePluginsFieldError | ManagePluginsRefusedForm => m.model.request_plugin_action("create_role".into(), None),
-                            _ => m.model.run_plugin_command(
-                                id.into(),
-                                if page == ManagePluginsForce {
-                                    PluginCommand::ForceRemove
-                                } else {
-                                    PluginCommand::Uninstall
-                                },
-                            ),
-                        };
-                        m.started(work, cx)
-                    });
-                    return false;
-                }
-                let Some(view) = shell.read(cx).sheet.clone().filter(|v| ui::shows_dialog(v.entity_id(), cx)) else {
-                    return false;
-                };
-                match s.dialog.as_ref() {
-                    Some(PluginDialog::Action { form }) => {
-                        let Ok(entity) = view.downcast::<plugin_form::Form>() else { return false };
-                        if !matches!(page, ManagePluginsNarrowForm | ManagePluginsFieldError | ManagePluginsRefusedForm) {
-                            return true;
-                        }
-                        if answered {
-                            return page != ManagePluginsRefusedForm || form.issue.is_some();
-                        }
-                        answered = true;
-                        entity.update(cx, |v, cx| v.sample(page, w, cx));
-                        false
-                    }
-                    Some(PluginDialog::Uninstall { confirm }) => {
-                        let Ok(review) = view.downcast::<plugin_sheets::Review>() else { return false };
-                        if !review.read(cx).matches(confirm.ticket) {
-                            return false;
-                        }
-                        if page == ManagePluginsUninstallData && !review.read(cx).ticks[2] {
-                            review.update(cx, |v, cx| {
-                                v.ticks[2] = true;
-                                cx.notify()
-                            });
-                            return false;
-                        }
-                        true
-                    }
-                    _ => false,
-                }
-            }) else {
-                return;
-            };
-            if done {
-                let _ = cx.update(|w, _| page.after_transition(motion, w));
-                return;
+                _ => false,
             }
-            cx.background_executor().timer(Duration::from_millis(10)).await;
-        }
+        })
+        .await
     })
     .detach()
 }

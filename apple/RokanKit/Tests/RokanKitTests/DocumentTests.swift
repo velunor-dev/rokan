@@ -491,7 +491,9 @@ import Testing
         try await s.until { field() != nil }
         try await Task.sleep(for: .milliseconds(200)) // the popover takes the focus once it is up
         #expect(field()?.currentEditor() != nil)
-        for (target, line) in [("8", 8), ("999", model.view.starts.count + (model.view.open ? 1 : 0)), ("0%", 1)] {
+        let rows = model.view.starts.count + (model.view.open ? 1 : 0)
+        let half = Int((Double(rows - 1) / 2).rounded()) + 1
+        for (target, line) in [("8", 8), ("999", rows), ("0%", 1), ("50 %", half), ("100%", rows)] {
             model.goingTo = true
             model.target = target
             await model.go()

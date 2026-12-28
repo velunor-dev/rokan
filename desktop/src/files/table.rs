@@ -2,34 +2,16 @@
 //! menu only with the next frame, so an item clicked before that checks the revision it was drawn for.
 use super::*;
 use gpui_kit::KeyDownEvent;
-use rokan_app::{hosts::ColumnDef, settings::ColumnsEdit};
+use rokan_app::hosts::ColumnDef;
 pub(crate) fn column_menu(store: &Entity<Store>, table: &'static str, defs: &[ColumnDef], cx: &App) -> Vec<ui::MenuItem> {
     let s = store.read(cx);
     let settings = s.core().settings();
     let cols = ui::table_layout::merge(defs, settings.table(table.into()).unwrap_or_default().columns);
-    let change = |edit: ColumnsEdit| {
-        let defs = defs.to_vec();
-        let a = s.overview.clone();
-        let settings = settings.clone();
-        move |_: &mut Window, cx: &mut App| {
-            let write = settings.edit_columns(table.into(), defs.clone(), edit.clone());
-            a.update(cx, |s, cx| s.run(async move { write.wait().await }, cx))
-        }
-    };
-    let mut items = vec![];
-    for col in cols.into_iter().filter(|c| c.priority > 0) {
-        items.push(ui::MenuItem::choice(
-            col.title,
-            col.visible,
-            change(ColumnsEdit::Visible { id: col.id, on: !col.visible }),
-        ))
-    }
-    items.push(ui::MenuItem::new(
-        t("ui-columns-reset"),
-        Icon::ArrowCounterClockwise,
-        change(ColumnsEdit::Reset),
-    ));
-    items
+    let (defs, owner, settings) = (defs.to_vec(), s.overview.clone(), settings.clone());
+    ui::table_layout::column_menu(cols.iter().filter(|c| c.priority > 0), move |edit, cx| {
+        let write = settings.edit_columns(table.into(), defs.clone(), edit);
+        owner.update(cx, |s, cx| s.run(async move { write.wait().await }, cx))
+    })
 }
 fn key(store: &Entity<Store>, e: &KeyDownEvent, w: &mut Window, cx: &mut App) {
     let f = store.read(cx).features.files.clone();

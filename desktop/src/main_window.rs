@@ -173,8 +173,7 @@ fn open(
     })
 }
 
-/// Maximized where a screen is too small for the usual size: Wayland does not say which one the window goes to, and KDE
-/// centers one that is too large, with the title bar out of reach.
+/// Maximized if any screen is too small, since Wayland names none and KDE would put the title bar out of reach.
 fn first_bounds(screens: impl Iterator<Item = Size<Pixels>>, cx: &App) -> WindowBounds {
     let usual = frame::outer_size(1440., 900.);
     let fitting = screens.fold(usual, |size, screen| size.min(&screen));

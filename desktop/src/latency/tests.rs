@@ -3,7 +3,7 @@ use crate::{
     bridge::{draw, poll_until, wait_until},
     shell::{
         Shell,
-        tests::{assert_static, click, open, shutdown},
+        tests::{appears, assert_static, click, exists, open, shutdown},
     },
     shot::{finish_frames, settles},
 };
@@ -66,18 +66,6 @@ impl Scene {
     fn sheet<T: 'static>(&self, cx: &mut TestAppContext) -> Option<Entity<T>> {
         self.shell.read_with(cx, |s, _| s.sheet.clone()?.downcast::<T>().ok())
     }
-}
-
-fn exists(id: impl Into<ElementId>, cx: &mut VisualTestContext) -> bool {
-    let id = id.into();
-    cx.update(|w, _| w.try_find(id).is_some())
-}
-
-fn appears(cx: &mut VisualTestContext, shown: impl Fn(&mut VisualTestContext) -> bool) {
-    poll_until(|| {
-        draw(cx);
-        shown(cx)
-    })
 }
 
 fn width(selector: &'static str, cx: &mut VisualTestContext) -> f32 {

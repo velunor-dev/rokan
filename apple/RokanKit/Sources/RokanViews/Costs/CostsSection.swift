@@ -4,8 +4,6 @@ import RokanKit
 import SwiftUI
 
 struct CostsSection: View {
-    private static let days: [UInt16] = [30, 14, 7, 3]
-
     let rows: SettingsRows
     @Environment(SettingsStore.self) private var settings
 
@@ -21,7 +19,7 @@ struct CostsSection: View {
                            error: reminder.error) {
                     Dropdown(
                         titleID: "ui-costs-reminder", identifier: "settings-cost-reminder",
-                        choices: Self.days.map {
+                        choices: costReminders().map {
                             Choice(value: "\($0)", title: labelCount(id: "ui-costs-reminder-days", n: UInt32($0)), identifier: "settings-cost-reminder-\($0)")
                         } + [Choice(value: off, title: L("ui-costs-off"), identifier: "settings-cost-reminder-off")],
                         selected: reminder.value(settings.snapshot.costReminder.map(String.init) ?? off)

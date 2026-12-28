@@ -33,7 +33,7 @@ pub struct TextArea {
     style: InputEditorStyle,
 }
 
-pub fn text_area(input: &Entity<TextareaState>, rows: usize, mono: bool, invalid: bool, t: &Theme) -> TextArea {
+pub fn text_area(input: &Entity<TextareaState>, rows: usize, invalid: bool, t: &Theme) -> TextArea {
     let m = &t.metrics;
     TextArea {
         surface: input_surface(t, invalid, false)
@@ -41,7 +41,7 @@ pub fn text_area(input: &Entity<TextareaState>, rows: usize, mono: bool, invalid
             .py(px(m.spacing[1] - m.accent_line))
             .line_height(px(m.h20))
             .key_context("TextArea")
-            .when(mono, |e| e.font_family(t.terminal_family.clone())),
+            .font_family(t.terminal_family.clone()),
         input: input.clone(),
         line: (!invalid).then_some(m.accent_line),
         style: InputEditorStyle {
@@ -81,7 +81,7 @@ mod tests {
     #[gpui_kit::test]
     fn rows_set_the_height_and_tab_leaves(cx: &mut TestAppContext) {
         let (view, cx) = fixture(cx, 100, |s, cx| {
-            let area = cx.try_global::<Area>().map(|area| text_area(&area.0, 6, true, false, &s.theme));
+            let area = cx.try_global::<Area>().map(|area| text_area(&area.0, 6, false, &s.theme));
             let area = div().w_full().debug_selector(|| "area".into()).children(area);
             div().child(area).child(text_input(&s.input, &s.theme).build())
         });

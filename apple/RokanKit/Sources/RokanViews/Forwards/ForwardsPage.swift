@@ -34,8 +34,6 @@ import SwiftUI
 
     var canStopAll: Bool { forwards.snapshot.active > 0 }
 
-    var runningCount: Int { Int(forwards.snapshot.running) }
-
     var error: String? { window.forwardsStatus.error ?? forwards.snapshot.refreshError }
 
     func choose(_ scope: ForwardScope) {

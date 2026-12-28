@@ -188,7 +188,7 @@ impl Core {
         self.attempted(installed, false);
     }
 
-    pub(super) fn attempt(&self, epoch: u64, paced: bool) -> Option<u64> {
+    fn attempt(&self, epoch: u64, paced: bool) -> Option<u64> {
         let generation = {
             let mut slot = self.lock.lock().unwrap();
             if slot.generation != epoch || !slot.locked || paced && slot.wait_until.is_some() {
@@ -209,7 +209,7 @@ impl Core {
         }
     }
 
-    pub(super) async fn install(&self, generation: u64, root: RootKey) -> Result<bool, BackendError> {
+    async fn install(&self, generation: u64, root: RootKey) -> Result<bool, BackendError> {
         let _commit = self.commit.lock().await;
         let _working = self.busy.start();
         if !self.current(generation) || !self.lock.lock().unwrap().locked {
@@ -229,7 +229,7 @@ impl Core {
         Ok(true)
     }
 
-    pub(super) fn attempted(self: &Arc<Self>, installed: Result<bool, BackendError>, wrong: bool) {
+    fn attempted(self: &Arc<Self>, installed: Result<bool, BackendError>, wrong: bool) {
         let waiting = {
             let mut slot = self.lock.lock().unwrap();
             slot.unlocking = false;

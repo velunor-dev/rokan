@@ -107,16 +107,16 @@ import Testing
         #expect(s.forwards.snapshot.rows.isEmpty, "Start all with every row filtered out")
         #expect(s.page.canStartAll)
         await s.page.startAll()
-        try await s.fixture.waitUntil { s.page.runningCount == Fixture.Showcase.forwards.count }
+        try await s.fixture.waitUntil { s.forwards.snapshot.running == Fixture.Showcase.forwards.count }
         #expect(!s.page.canStartAll)
         await s.forwards.stopAll()
     }
 
     @Test func stopAllAsksFirst() async throws {
         let ids = [Fixture.Showcase.forwards[0], Fixture.Showcase.forwards[3]]
-        #expect(s.page.canStopAll == false && s.page.runningCount == 0)
+        #expect(s.page.canStopAll == false && s.forwards.snapshot.running == 0)
         for id in ids { try await s.run(id) }
-        #expect(s.page.canStopAll && s.page.runningCount == 2)
+        #expect(s.page.canStopAll && s.forwards.snapshot.running == 2)
 
         s.confirmer.answer = false
         await s.page.stopAll()
@@ -132,7 +132,7 @@ import Testing
         await s.page.stopAll()
         #expect(s.confirmer.asked.count == 2)
         try await s.fixture.waitUntil { ids.allSatisfy { s.row($0)?.state == .stopped } }
-        #expect(s.page.canStopAll == false && s.page.runningCount == 0)
+        #expect(s.page.canStopAll == false && s.forwards.snapshot.running == 0)
 
         try await s.run(ids[0])
         #expect(s.fixture.app.mockForwardStep(forward: ids[0], step: .gaveUp))

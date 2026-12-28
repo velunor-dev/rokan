@@ -29,7 +29,7 @@ pub(crate) fn host(store: &Entity<Store>, connection: &str, cx: &App) -> Option<
                 .id("host-cost-add")
                 .on_click(move |_, w, cx| {
                     let connection = Some(connection.clone());
-                    actions::open(&store, CostFormStart::Host { connection }, w, cx)
+                    sheet::open(&store, CostFormStart::Host { connection }, w, cx)
                 })
                 .build(theme);
             Some(add.into_any_element())

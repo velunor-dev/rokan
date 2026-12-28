@@ -5,7 +5,6 @@
 //! then hands it to the model.
 use super::*;
 #[derive(Clone, PartialEq, Eq)]
-#[allow(dead_code)]
 pub(super) enum SheetKey {
     Plugin(u64),
     Service(u64),
@@ -28,7 +27,6 @@ pub(super) enum SheetKey {
     OrderConfirm(String, OrderKind),
 }
 #[derive(Clone, PartialEq, Eq)]
-#[allow(dead_code)]
 pub(super) enum OrderKind {
     Renew,
     Replace,
@@ -67,7 +65,6 @@ fn wanted(s: &ManageStore) -> Vec<SheetKey> {
         plugin_sheets::wanted,
         services::wanted,
         cron::wanted,
-        logs::wanted,
         install::wanted,
         firewall::wanted,
         security::wanted,
@@ -120,7 +117,6 @@ fn build(key: &SheetKey, store: &Entity<ManageStore>, w: &mut Window, cx: &mut A
         plugin_sheets::build,
         services::build,
         cron::build,
-        logs::build,
         install::build,
         firewall::build,
         security::build,

@@ -13,6 +13,11 @@ pub fn home() -> PathBuf {
         .unwrap_or_default()
 }
 
+#[cfg(unix)]
+fn xdg(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name).map(PathBuf::from).filter(|path| path.is_absolute())
+}
+
 #[cfg(target_os = "macos")]
 pub fn locale() -> Option<String> {
     objc2_foundation::NSLocale::preferredLanguages()
@@ -84,8 +89,7 @@ pub(crate) fn region_name(code: &str) -> Option<String> {
     (written > 1).then(|| String::from_utf16_lossy(&name[..written as usize - 1]))
 }
 
-/// GPUI draws every weight as regular when it picks a font by itself, so it gets the name of one that is installed: the
-/// interface font of the desktop, or else the sans-serif one fontconfig is set to.
+/// The interface font of the desktop or fontconfig's sans-serif, since GPUI's own pick draws every weight as regular.
 #[cfg(target_os = "linux")]
 pub(crate) fn ui_font() -> Option<String> {
     static FONT: std::sync::LazyLock<Option<String>> = std::sync::LazyLock::new(|| {
@@ -130,8 +134,7 @@ fn font_pattern_from_the_desktop_setting() {
     }
 }
 
-/// The fonts for Han text, kana and Hangul in the forms of the interface language, or of the system's if the interface
-/// has none. Left to itself, GPUI takes any font that has the exact weight, even a serif one.
+/// The fonts for Han text, kana and Hangul in the forms of the language, since GPUI's own pick may be a serif one.
 #[cfg(target_os = "linux")]
 pub(crate) fn han_fonts(interface: &str) -> Vec<String> {
     static FONTS: std::sync::Mutex<Vec<(&str, Vec<String>)>> = std::sync::Mutex::new(vec![]);

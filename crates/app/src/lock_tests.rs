@@ -55,15 +55,14 @@ fn status(app: &App, session: &str) -> SessionStatus {
 
 #[tokio::test]
 async fn relock_rejects_queued_credentials_before_verification() {
-    for method in [method::DERIVE_ROOT, method::RESET_PASSWORD, method::UNLOCK_RECOVERY] {
+    for method in [method::DERIVE_ROOT, method::RESET_PASSWORD] {
         let (app, mock, _rec) = make(MockScenario::Locked).await;
         let before = calls(&mock, method);
         let ops = app.core.ops.lock().await;
         let mut pending = std::pin::pin!(async {
             match method {
                 method::DERIVE_ROOT => app.unlock(TEST_PASSWORD.into()).await,
-                method::RESET_PASSWORD => app.reset_password(mock_recovery_words(), "new".into()).await,
-                _ => assert!(app.unlock_recovery(mock_recovery_words()).await.is_err()),
+                _ => app.reset_password(mock_recovery_words(), "new".into()).await,
             }
         });
         assert!(
@@ -960,12 +959,10 @@ async fn root_change_lock_allows_password_reset_with_old_words() {
     app.keys().change_root_start(Some("old".into())).await.unwrap();
     app.lock().await;
 
-    app.unlock_recovery(old.words.clone()).await.unwrap();
-    assert!(app.keys().change_root_confirm().await.is_err());
-    app.lock().await;
     app.reset_password(old.words, "new".into()).await;
     assert_eq!(calls(&mock, method::RESET_PASSWORD), 1);
     assert!(!app.state().lock.locked);
+    assert!(app.keys().change_root_confirm().await.is_err());
 }
 
 #[tokio::test]

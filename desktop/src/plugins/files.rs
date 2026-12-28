@@ -2,14 +2,12 @@
 //! its place in the list. `Source` says where the bytes come from and whether the dialog that offers them still stands.
 use super::*;
 use gpui_kit::FocusHandle;
-use rokan_app::{manage::OutputBlock, plugins::confirm::PluginFiles};
+use rokan_app::plugins::confirm::PluginFiles;
 use std::rc::Rc;
 use ui::{ButtonKind, ControlSize};
 
-pub(crate) const BLOCK: u32 = 65536;
-
 pub(crate) struct Source {
-    pub read: Arc<dyn Fn(u32, u64) -> OutputBlock + Send + Sync>,
+    pub read: Arc<dyn Fn(u32) -> String + Send + Sync>,
     pub stands: Box<dyn Fn(&App) -> bool>,
     pub close: Rc<dyn Fn(&mut App)>,
 }
@@ -24,19 +22,6 @@ pub(crate) struct Reader {
     scroll: gpui_kit::ScrollHandle,
 }
 
-async fn file_text(mut read: impl AsyncFnMut(u64) -> OutputBlock) -> String {
-    let mut bytes = vec![];
-    let mut offset = 0;
-    loop {
-        let block = read(offset).await;
-        if block.bytes.is_empty() {
-            break;
-        }
-        offset = block.next;
-        bytes.extend(block.bytes)
-    }
-    String::from_utf8(bytes).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())
-}
 impl Reader {
     pub(crate) fn view(files: PluginFiles, index: usize, source: Source, w: &mut Window, cx: &mut App) -> AnyView {
         cx.new(|cx| {
@@ -57,16 +42,11 @@ impl Reader {
     }
 
     fn load(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let index = self.files.files[self.index].index;
-        let read = self.source.read.clone();
+        let (read, index) = (self.source.read.clone(), self.files.files[self.index].index);
+        let text = cx.background_executor().spawn(async move { read(index) });
         self.editor = None;
         self.loading = Some(cx.spawn_in(w, async move |weak, cx| {
-            let executor = cx.background_executor().clone();
-            let text = file_text(async |offset| {
-                let read = read.clone();
-                executor.spawn(async move { read(index, offset) }).await
-            })
-            .await;
+            let text = text.await;
             let _ = weak.update_in(cx, |r, w, cx| {
                 let row = &r.files.files[r.index];
                 if (r.source.stands)(cx) {
@@ -184,28 +164,5 @@ impl Render for Reader {
                     .build(theme),
             );
         ui::form_dialog(self.files.title.clone(), None, fields, actions, theme, move |_, _, cx| close(cx)).width(sheet_width(w, theme, ui::FORM_READER))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn reader_continues_through_short_blocks_and_split_characters() {
-        let bytes = "a".repeat(65535) + "文件";
-        let mut offsets = vec![];
-        let value = futures::executor::block_on(file_text(async |offset| {
-            offsets.push(offset);
-            let start = offset as usize;
-            let end = (start + 65536).min(bytes.len());
-            OutputBlock {
-                bytes: bytes.as_bytes()[start..end].to_vec(),
-                next: end as u64,
-                ..Default::default()
-            }
-        }));
-        assert_eq!(offsets, [0, 65536, 65541]);
-        assert_eq!(value, bytes)
     }
 }

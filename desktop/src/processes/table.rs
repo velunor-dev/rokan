@@ -3,27 +3,11 @@
 use super::*;
 use panel::Panel;
 use rokan_app::settings::ColumnsEdit;
-use ui::table_layout::Column;
+use ui::table_layout::{Column, column_menu};
 
 pub fn chooser(cols: &[Column], cx: &Context<Panel>) -> ui::Menu {
-    let visible = cols.iter().filter(|c| c.visible).count();
-    let mut items = cols
-        .iter()
-        .map(|c| {
-            let id = c.id.clone();
-            let on = !c.visible;
-            let panel = cx.entity();
-            ui::MenuItem::choice(c.title.clone(), c.visible, move |_, cx| {
-                panel.update(cx, |p, cx| p.edit(ColumnsEdit::Visible { id: id.clone(), on }, cx))
-            })
-            .disabled(!on && (visible == 1 || c.priority == 0))
-        })
-        .collect::<Vec<_>>();
     let panel = cx.entity();
-    items.push(ui::MenuItem::new(t("ui-columns-reset"), Glyph::ArrowCounterClockwise, move |_, cx| {
-        panel.update(cx, |p, cx| p.edit(ColumnsEdit::Reset, cx))
-    }));
-    ui::menu(items)
+    ui::menu(column_menu(cols, move |edit, cx| panel.update(cx, |p, cx| p.edit(edit, cx))))
 }
 pub fn listing(cols: Vec<Column>, chooser: ui::Menu, root: &Entity<Store>, cx: &Context<Panel>) -> impl IntoElement + use<> {
     let panel = cx.entity();

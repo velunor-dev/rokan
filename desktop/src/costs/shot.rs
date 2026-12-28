@@ -8,7 +8,6 @@ use rokan_app::{
     backend::mock::{MockCostScene, MockLatencyScene},
     layout::LayoutEdit,
 };
-use std::time::Duration;
 
 const PRODUCTION: &str = "生产环境";
 
@@ -164,7 +163,7 @@ impl Stage {
             CostsHostsMenu => (host, linked(&["prod-web-01", "prod-web-02"])),
             page => return self.costs.select(Some(self.cost(state(page).unwrap()))),
         };
-        actions::open(&self.store, start, w, cx);
+        sheet::open(&self.store, start, w, cx);
         self.dialog(cx).unwrap().update(cx, |dialog, cx| {
             for change in changes {
                 self.costs.edit_form(change)
@@ -219,7 +218,6 @@ pub(crate) fn prepare(page: ShotPage, shell: Entity<Shell>, w: &mut Window, cx: 
     }
     let store = shell.read(cx).store.clone();
     let core = store.read(cx).core().clone();
-    let motion = store.read(cx).theme().motion;
     let shown = match page {
         ShotPage::SettingsCosts => AppPage::Settings,
         _ if overview(page) => AppPage::Overview,
@@ -240,31 +238,19 @@ pub(crate) fn prepare(page: ShotPage, shell: Entity<Shell>, w: &mut Window, cx: 
             eprintln!("SHOT {}: {error}", page.name());
             return;
         }
-        for _ in 0..1500 {
-            let Ok(done) = cx.update(|w, cx| {
-                if stage.store.read(cx).boot().page != shown {
-                    stage.shell.update(cx, |shell, cx| shell.show(Some(shown), w, cx));
-                    return false;
-                }
-                if !stage.entered {
-                    stage.enter(w, cx);
-                    stage.entered = true;
-                    return false;
-                }
-                let done = stage.done(w, cx);
-                if done {
-                    page.after_transition(motion, w)
-                }
-                done
-            }) else {
-                return;
-            };
-            if done {
-                return;
+        page.wait(cx, |w, cx| {
+            if stage.store.read(cx).boot().page != shown {
+                stage.shell.update(cx, |shell, cx| shell.show(Some(shown), w, cx));
+                return false;
             }
-            cx.background_executor().timer(Duration::from_millis(10)).await
-        }
-        eprintln!("SHOT {}: timed out", page.name());
+            if !stage.entered {
+                stage.enter(w, cx);
+                stage.entered = true;
+                return false;
+            }
+            stage.done(w, cx)
+        })
+        .await
     })
     .detach()
 }

@@ -299,11 +299,11 @@ async fn installed_files_can_be_read() {
     };
     assert_eq!(files.footer, crate::i18n::t("plugin-confirm-files-installed"));
     let index = files.files.iter().find(|f| f.path == "server.js").unwrap().index;
-    assert!(!m.plugin_file(files.ticket, index, 0, 64).bytes.is_empty() && files.files.iter().all(|f| f.mark.is_none()));
+    assert!(!m.plugin_file(files.ticket, index).is_empty() && files.files.iter().all(|f| f.mark.is_none()));
     m.run_plugin_command("postgresql".into(), PluginCommand::Uninstall).wait().await;
     assert!(matches!(m.plugin_dialog(), Some(PluginDialog::Files { .. })), "one dialog at a time");
     m.close_plugin_dialog(files.ticket);
-    assert_eq!((m.plugin_dialog(), m.plugin_file(files.ticket, index, 0, 64).bytes.len()), (None, 0));
+    assert_eq!((m.plugin_dialog(), m.plugin_file(files.ticket, index)), (None, String::new()));
 
     mock.edit_plugins(APT, |list| list[0].current.as_mut().unwrap().sha256 = "0".repeat(64));
     m.refresh_plugins().wait().await;
@@ -363,22 +363,4 @@ async fn removal_choices_before_the_first_list() {
     assert!(steps.last().unwrap().detail.is_some());
     gate.release();
     w.wait().await;
-}
-
-#[tokio::test(start_paused = true)]
-async fn file_blocks_render_once_per_open_file() {
-    use crate::plugins::confirm::FILE_RENDERS;
-    let (_app, _mock, m) = open(0).await;
-    for expected in [0, 3] {
-        m.run_plugin_command("postgresql".into(), PluginCommand::Files).wait().await;
-        let Some(PluginDialog::Files { files }) = m.plugin_dialog() else { panic!() };
-        for (n, index) in [0, 1, 0].into_iter().enumerate() {
-            let first = m.plugin_file(files.ticket, index, 0, 8);
-            let next = m.plugin_file(files.ticket, index, first.next, 8);
-            assert_eq!(next.next, 16);
-            assert_eq!(FILE_RENDERS.get(), expected + n + 1);
-        }
-        m.close_plugin_dialog(files.ticket);
-        assert!(m.plugin_file(files.ticket, 0, 0, 8).bytes.is_empty());
-    }
 }

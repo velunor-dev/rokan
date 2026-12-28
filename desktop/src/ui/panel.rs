@@ -76,6 +76,30 @@ pub fn panel_header(t: &Theme) -> Div {
         .border_b(px(m.separator))
         .border_color(t.color(Hairline))
 }
+pub fn detail_header(mark: impl IntoElement, id: &'static str, name: String, trailing: Option<impl IntoElement>, t: &Theme) -> Div {
+    let m = &t.metrics;
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .h(px(m.h44))
+        .pl(px(m.spacing[2]))
+        .pr(px(m.h32))
+        .gap(px(m.spacing[1]))
+        .child(mark)
+        .child(
+            clipped(id, name, t)
+                .flex_1()
+                .min_w_0()
+                .text_size(px(m.title))
+                .font_weight(SEMIBOLD)
+                .text_color(t.color(TextEmphasis)),
+        )
+        .children(trailing)
+}
+pub fn detail_note(text: String, t: &Theme) -> Div {
+    div().py(px(t.metrics.spacing[0])).whitespace_normal().child(text)
+}
 pub fn popover_size(t: &Theme) -> (f32, f32) {
     (t.metrics.sheet_width * 0.6, t.metrics.bottom_height * 1.5)
 }

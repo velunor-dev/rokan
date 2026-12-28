@@ -39,7 +39,7 @@ public struct PluginsPage: View {
 
     private func toolbar(_ view: PluginsView) -> some View {
         let theme = settings.theme
-        let title = view.filter == .all ? L("ui-plugins-all") : view.filter.title
+        let title = view.filter == .all ? L("ui-plugins-all") : pluginFilterTitle(filter: view.filter)
         return HStack(spacing: theme.spacing(1)) {
             Text(title).font(Font(theme.font(.title))).foregroundStyle(theme.color(.textEmphasis)).lineLimit(1)
                 .accessibilityAddTraits(.isHeader)
@@ -85,18 +85,6 @@ struct PluginsCatalogNote: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(theme.spacing(2))
                 .accessibilityIdentifier("plugins-checked")
-        }
-    }
-}
-
-extension PluginFilter {
-    @MainActor var title: String {
-        switch self {
-        case .all: L("ui-manage-all")
-        case .installed: L("plugin-list-installed")
-        case .updates: L("plugin-list-update")
-        case .hosts: L("plugin-home-host")
-        case .local: L("plugin-home-local")
         }
     }
 }

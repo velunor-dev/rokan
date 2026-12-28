@@ -302,32 +302,32 @@ struct TransferTable: NSViewRepresentable {
         func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
             let theme = parent.theme
             if let run = run(at: row), run.header == row {
-                let cell = reuse(TextCell.section) { SectionCell() }
+                let cell = table.reuse(TextCell.section) { SectionCell() }
                 show(run.section, in: cell)
                 return cell
             }
             guard let transfer = transfer(at: row), let id = tableColumn?.identifier.rawValue else { return nil }
             switch id {
             case "direction":
-                let cell = reuse(TransferDirectionCell.reuse) { TransferDirectionCell() }
+                let cell = table.reuse(TransferDirectionCell.reuse) { TransferDirectionCell() }
                 cell.show(transfer.direction, theme: theme)
                 return cell
             case "progress":
-                let cell = reuse(TransferProgressCell.reuse) { TransferProgressCell() }
+                let cell = table.reuse(TransferProgressCell.reuse) { TransferProgressCell() }
                 cell.show(transfer, theme: theme)
                 return cell
             case "actions":
-                let cell = reuse(TransferActionsCell.reuse) { TransferActionsCell() }
+                let cell = table.reuse(TransferActionsCell.reuse) { TransferActionsCell() }
                 cell.show(transfer, theme: theme)
                 cell.onAction = { [weak self] action, row in self?.parent.actions.perform(action, row: row) }
                 return cell
             case "from", "to":
-                let cell = reuse(TransferPathCell.reuse) { TransferPathCell(identifier: TransferPathCell.reuse) }
+                let cell = table.reuse(TransferPathCell.reuse) { TransferPathCell(identifier: TransferPathCell.reuse) }
                 cell.path = (id == "from") == (transfer.direction == .download) ? transfer.from : transfer.to
                 cell.show(cell.path, font: theme.font(.mono), color: theme.nsColor(.textSecondary), theme: theme)
                 return cell
             default:
-                let cell = reuse(TextCell.text) { TextCell(identifier: TextCell.text) }
+                let cell = table.reuse(TextCell.text) { TextCell(identifier: TextCell.text) }
                 cell.label.lineBreakMode = id == "name" ? .byTruncatingMiddle : .byTruncatingTail
                 cell.textField?.alignment = id == "size" || id == "speed" ? .right : .left
                 let (body, mono) = (theme.font(.body), theme.font(.mono))
@@ -355,19 +355,9 @@ struct TransferTable: NSViewRepresentable {
         }
 
         func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
-            let view = reuse(HostRowView.reuse) { TransferRowView() }
+            let view = table.reuse(HostRowView.reuse) { TransferRowView() }
             view.percent = transfer(at: row).flatMap(TransferProgressCell.progress)
             view.theme = parent.theme
-            return view
-        }
-
-        private func reuse<View: NSView>(_ identifier: NSUserInterfaceItemIdentifier, make: () -> View) -> View {
-            if let view = table.makeView(withIdentifier: identifier, owner: nil) as? View {
-                view.stopRowMotion()
-                return view
-            }
-            let view = make()
-            view.identifier = identifier
             return view
         }
 

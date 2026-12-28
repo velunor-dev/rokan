@@ -371,7 +371,7 @@ async fn exercise() {
     drop(files);
     let (words, _) = backend.recovery_words(None).await.unwrap();
     backend.lock().await.unwrap();
-    let root = backend.unlock_recovery(words.clone()).await.unwrap();
+    let (root, _) = backend.reset_password(words.clone(), Zeroizing::new(PASS.into())).await.unwrap();
     backend.install_root(root).await.unwrap();
 
     backend

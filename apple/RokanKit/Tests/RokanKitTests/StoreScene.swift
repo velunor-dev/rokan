@@ -63,6 +63,13 @@ import Testing
         AX.press(try #require(element(id)))
     }
 
+    func shown(_ id: String) -> NSObject? { AX.find(id, in: frame.attachedSheet) }
+
+    func pressSheet(_ id: String) async throws {
+        try await until { shown(id).map(AX.enabled) == true }
+        AX.press(try #require(shown(id)))
+    }
+
     func field(_ id: String) -> NSTextField? {
         guard let place = element(id).map(AX.frame) else { return nil }
         return hosting.testDescendants.lazy.compactMap { $0 as? NSTextField }.first {

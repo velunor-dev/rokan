@@ -15,7 +15,6 @@
 //! A fixed service next to those a query names only starts them, so it is listed as `exited`.
 //! `manage.plugin_check` refuses what the package manager of the host has no packages for. What only a real server could
 //! have, such as another version, comes from `set_plugin_options`; an installation does not look at it.
-//! The scene `NoDocker` refuses every package, because no embedded one needs Docker.
 //! shortcut: outputs and replies are not cut (64 KiB, `REPLY_LIMIT`), and no log files are added to the log list; add
 //! both when a test needs them.
 //! shortcut: a certificate order is not refused while a run works, as the agent does when it comes to the deployment.
@@ -54,7 +53,6 @@ pub enum PluginScene {
     None,
     Stopped,
     Many,
-    NoDocker,
     Running,
     RunningScript,
     Done,
@@ -90,7 +88,6 @@ pub(super) struct Plugins {
     script: MockRun,
     refusal: Option<ManageError>,
     overtaken: bool,
-    no_docker: bool,
     lose_reply: bool,
     refuse: Option<Refuse>,
     #[cfg(test)]
@@ -525,10 +522,8 @@ impl Plugins {
         if newer(&m.agent, AGENT_VERSION) {
             return Some(PluginUnsupported::AgentVersion { needs: m.agent.clone() });
         }
-        if !manager.is_some_and(|manager| m.managers().contains(&manager_name(manager))) {
-            return Some(PluginUnsupported::PackageManager);
-        }
-        self.no_docker.then_some(PluginUnsupported::Docker)
+        let served = manager.is_some_and(|manager| m.managers().contains(&manager_name(manager)));
+        (!served).then_some(PluginUnsupported::PackageManager)
     }
 }
 
@@ -1082,7 +1077,6 @@ impl Fixture {
                 }
             }
             Some(S::None) => {}
-            Some(S::NoDocker) => self.plugins.no_docker = true,
             Some(S::Stopped) => {
                 self.put_official(b, had());
                 for s in self

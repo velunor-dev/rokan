@@ -1,6 +1,5 @@
 //! Mirrors TransfersSidebar.swift. Apply each edit to the latest filter.
 use super::*;
-use base::input::InputEvent;
 use rokan_app::sessions::{SessionStatus, SessionTarget};
 fn change(owner: &Entity<TransfersStore>, cx: &mut App, edit: impl FnOnce(&mut TransferFilter)) {
     owner.update(cx, |s, cx| {
@@ -14,30 +13,8 @@ impl Surface {
         use TransferScope::*;
         let owner = self.store.read(cx).features.transfers.clone();
         let input = self.filter.get_or_insert_with(|| {
-            let label = t("ui-transfers-filter");
-            let input = ui::input_state(label.clone(), label, false, w, cx);
-            let query = owner.read(cx).header.filter.query.clone();
-            ui::fill_input(&input, query, w, cx);
-            let model = owner.clone();
-            cx.subscribe(&input, move |_, i, e: &InputEvent, cx| {
-                if matches!(e, InputEvent::Change) && !i.read(cx).is_composing() {
-                    let q = ui::input_value(&i, cx).to_string();
-                    change(&model, cx, |f| f.query = q)
-                }
-            })
-            .detach();
-            cx.observe_in(&owner, w, |s, owner, w, cx| {
-                let query = &owner.read(cx).header.filter.query;
-                if let Some(input) = &s.filter
-                    && !input.read(cx).is_composing()
-                    && ui::input_value(input, cx).as_ref() != query
-                {
-                    let query = query.clone();
-                    ui::fill_input(input, query, w, cx)
-                }
-            })
-            .detach();
-            input
+            let write = |owner: &Entity<TransfersStore>, query, cx: &mut App| change(owner, cx, |f| f.query = query);
+            ui::query_input(t("ui-transfers-filter"), &owner, |s| &s.header.filter.query, write, w, cx)
         });
         let h = &owner.read(cx).header;
         let scopes = [

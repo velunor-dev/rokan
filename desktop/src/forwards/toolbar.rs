@@ -22,12 +22,6 @@ pub(super) fn create(id: &'static str, f: &ForwardsStore, theme: &Theme) -> ui::
         })
         .build(theme)
 }
-pub(super) fn tool(id: &'static str, label: &str, glyph: Glyph, side: f32, theme: &Theme) -> ui::IconButton {
-    ui::icon_button(t(label), glyph, ui::IconButtonSize::Inline)
-        .id(id)
-        .frame(side, theme.metrics.radius)
-        .look(ui::IconLook::Tool)
-}
 impl page::Page {
     pub(super) fn toolbar(&self, width: f32, cx: &Context<Self>) -> Div {
         let s = self.store.read(cx);
@@ -84,7 +78,7 @@ impl page::Page {
                 .collect();
             bar = bar.child(ui::menu(items).selected(selected).build(
                 "scope-menu",
-                tool("forwards-filter", "ui-panel-filter", Glyph::Funnel, m.h32, theme).trigger(theme),
+                ui::tool_button("forwards-filter", "ui-panel-filter", Glyph::Funnel, m.h32, theme).trigger(theme),
                 theme,
             ))
         }
@@ -107,7 +101,7 @@ impl page::Page {
             .child(create("forwards-new", f, theme))
             .child(ui::menu(vec![start, stop]).build(
                 "all-menu",
-                tool("forwards-more", "ui-more", Glyph::DotsThree, m.h32, theme).trigger(theme),
+                ui::tool_button("forwards-more", "ui-more", Glyph::DotsThree, m.h32, theme).trigger(theme),
                 theme,
             ))
     }

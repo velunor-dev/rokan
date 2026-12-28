@@ -33,7 +33,7 @@ import UniformTypeIdentifiers
     }
 
     public func file(ticket: UInt64, index: UInt32) async -> String {
-        await pluginText { [plugins] in plugins.file(ticket: ticket, index: index, offset: $0, limit: $1) }
+        await Task.detached { [plugins] in plugins.file(ticket: ticket, index: index) }.value
     }
 }
 
@@ -58,19 +58,4 @@ extension PluginsDialog: Identifiable {
         images[svg] = image
         return image
     }
-}
-
-func pluginText(_ read: @escaping @Sendable (_ offset: UInt64, _ limit: UInt32) -> OutputBlock) async -> String {
-    let work = Task.detached {
-        var data = Data()
-        var offset: UInt64 = 0
-        while !Task.isCancelled {
-            let block = read(offset, 65536)
-            if block.bytes.isEmpty { return String(decoding: data, as: UTF8.self) }
-            data.append(block.bytes)
-            offset = block.next
-        }
-        return ""
-    }
-    return await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
 }

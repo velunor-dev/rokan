@@ -78,7 +78,6 @@ pub fn prepare(page: ShotPage, shell: Entity<Shell>, window: &mut Window, cx: &m
     let name = page.name();
     let root = shell.read(cx).store.clone();
     let core = root.read(cx).core().clone();
-    let motion = root.read(cx).theme().motion;
     window
         .spawn(cx, async move |cx| {
             let id = match setup(&core).await {
@@ -91,17 +90,7 @@ pub fn prepare(page: ShotPage, shell: Entity<Shell>, window: &mut Window, cx: &m
             if cx.update(|w, cx| show(&shell, w, cx)).is_err() {
                 return;
             }
-            for _ in 0..1000 {
-                let Ok(done) = cx.update(|_, cx| ready(root.read(cx), &id, cx)) else {
-                    return;
-                };
-                if done {
-                    let _ = cx.update(|w, _| page.after_transition(motion, w));
-                    return;
-                }
-                cx.background_executor().timer(std::time::Duration::from_millis(10)).await
-            }
-            eprintln!("SHOT {name}: process samples timed out")
+            page.wait(cx, |_, cx| ready(root.read(cx), &id, cx)).await
         })
         .detach()
 }

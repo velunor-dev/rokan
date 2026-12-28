@@ -94,16 +94,6 @@ impl OutputView {
             self.scroll.scroll_to_item(rows.len() - 1, ScrollStrategy::Bottom)
         }
     }
-    pub fn prepend(&mut self, lines: impl IntoIterator<Item = String, IntoIter: DoubleEndedIterator>) {
-        let mut added = 0;
-        for text in lines.into_iter().rev().take(self.limit) {
-            let row = self.line(text);
-            self.lines.borrow_mut().push_front(row);
-            added += 1;
-        }
-        self.lines.borrow_mut().truncate(self.limit);
-        shift(&self.scroll, added as f32)
-    }
     pub(crate) fn text(&self) -> String {
         self.lines.borrow().iter().map(|line| line.text.as_ref()).collect::<Vec<&str>>().join("\n")
     }

@@ -102,7 +102,7 @@ pub(super) fn cell(page: &page::Page, (index, c): (usize, &Column), row: &Forwar
                 let id = row.id.clone();
                 let store = store.clone();
                 cell = cell.child(
-                    toolbar::tool(name, key, glyph, m.h24, theme)
+                    ui::tool_button(name, key, glyph, m.h24, theme)
                         .disabled(!item.enabled)
                         .on_click(move |_, w, cx| {
                             cx.stop_propagation();
@@ -113,7 +113,7 @@ pub(super) fn cell(page: &page::Page, (index, c): (usize, &Column), row: &Forwar
             }
             cell.child(actions::menu(store, list, &row.id, menu).build(
                 "row-more",
-                toolbar::tool("forward-more", "ui-more", Glyph::DotsThree, m.h24, theme).trigger(theme),
+                ui::tool_button("forward-more", "ui-more", Glyph::DotsThree, m.h24, theme).trigger(theme),
                 theme,
             ))
         }

@@ -9,9 +9,9 @@
 //! shot whose target and number it names. The number is the sequence of an echo or the local port
 //! of a connection. Sockets that failed are opened again for the next shot.
 use super::{
-    Link, Reply, packet,
+    Reply, packet,
     pinger::Wire,
-    trace::{Answer, Shot, Trace},
+    trace::{Answer, Shot},
     verdict,
 };
 use rokan_collect::route::{RouteFault, RouteMethod};
@@ -88,7 +88,7 @@ impl Sockets {
             pending: Vec::new(),
         }
     }
-    fn open(&mut self, ip: IpAddr, method: RouteMethod) -> Result<(), RouteFault> {
+    pub(super) fn open(&mut self, ip: IpAddr, method: RouteMethod) -> Result<(), RouteFault> {
         let icmp = &mut self.icmp[usize::from(ip.is_ipv6())];
         if icmp.is_none() && (method == RouteMethod::Icmp || cfg!(target_os = "macos")) {
             let proto = if ip.is_ipv4() { libc::IPPROTO_ICMP } else { libc::IPPROTO_ICMPV6 };
@@ -219,31 +219,5 @@ impl Wire for Sockets {
     }
     fn retain(&mut self, keep: impl Fn(u16) -> bool) {
         self.pending.retain(|p| keep(p.seq));
-    }
-}
-
-pub struct Transport {
-    ip: IpAddr,
-    method: RouteMethod,
-    sockets: Sockets,
-}
-
-impl Transport {
-    pub fn new(ip: IpAddr, method: RouteMethod) -> Result<Self, RouteFault> {
-        let mut sockets = Sockets::new();
-        sockets.open(ip, method)?;
-        Ok(Self { ip, method, sockets })
-    }
-}
-
-impl Link for Transport {
-    fn send(&mut self, shot: Shot) -> Result<bool, RouteFault> {
-        self.sockets.send(self.ip, self.method, shot).map(|()| true)
-    }
-    fn wait(&mut self, wait: Duration) -> Result<Vec<Reply>, RouteFault> {
-        self.sockets.wait(wait)
-    }
-    fn retain(&mut self, trace: &Trace) {
-        self.sockets.retain(|seq| trace.pending(seq));
     }
 }

@@ -1,8 +1,12 @@
 //! Mirrors RokanViews/TableColumns.swift. Fitting never changes the saved widths or visibility.
+use super::*;
+use gpui_kit::Div;
 use rokan_app::{
     hosts::ColumnDef,
-    settings::{ColumnState, merged_columns},
+    i18n::t,
+    settings::{ColumnState, ColumnsEdit, merged_columns},
 };
+use std::{collections::HashMap, rc::Rc};
 
 #[derive(Clone)]
 pub struct Column {
@@ -79,4 +83,52 @@ pub(crate) fn fit_with_fill(cols: &[Column], available: f32, scale: f32, fill: &
         c.width *= scale
     }
     kept
+}
+
+/// A choice for each column and one that restores all of them. A column of priority 0 cannot be hidden.
+pub fn column_menu<'a>(columns: impl IntoIterator<Item = &'a Column>, change: impl Fn(ColumnsEdit, &mut App) + 'static) -> Vec<MenuItem> {
+    let change = Rc::new(change);
+    let choice = |c: &Column| {
+        let (change, id, on) = (change.clone(), c.id.clone(), !c.visible);
+        MenuItem::choice(c.title.clone(), c.visible, move |_, cx| change(ColumnsEdit::Visible { id: id.clone(), on }, cx))
+            .disabled(c.visible && c.priority == 0)
+    };
+    let mut items: Vec<_> = columns.into_iter().map(choice).collect();
+    items.push(MenuItem::new(t("ui-columns-reset"), Glyph::ArrowCounterClockwise, move |_, cx| {
+        change(ColumnsEdit::Reset, cx)
+    }));
+    items
+}
+
+pub(crate) fn snapped(width: f32, min: u32) -> u32 {
+    ((width / 8.).round() as u32).max(min.div_ceil(8)) * 8
+}
+
+/// The handle on the right edge of a header cell. `preview` holds the width during a drag, `done` gets the final one unscaled.
+pub(crate) fn column_handle<V: 'static>(
+    c: &Column,
+    theme: &Theme,
+    cx: &Context<V>,
+    preview: fn(&mut V) -> &mut Option<(String, f32)>,
+    done: fn(&mut V, HashMap<String, u32>, &mut Context<V>),
+) -> Div {
+    let m = &theme.metrics;
+    let (max, min, scale) = (m.sheet_width, c.min, m.scale);
+    let (id, dragged) = (c.id.clone(), c.id.clone());
+    splitter(c.title.clone(), gpui_kit::Axis::Horizontal, c.width / max, max, theme)
+        .limits(min as f32 * scale / max..=1.)
+        .step(m.spacing[1] / max)
+        .on_preview(cx.listener(move |s, value: &f32, _, cx| {
+            *preview(s) = Some((dragged.clone(), *value * max));
+            cx.notify()
+        }))
+        .on_change(cx.listener(move |s, value: &f32, _, cx| {
+            *preview(s) = None;
+            done(s, [(id.clone(), snapped(*value * max / scale, min))].into(), cx);
+            cx.notify()
+        }))
+        .build()
+        .absolute()
+        .right_0()
+        .h_full()
 }

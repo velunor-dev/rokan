@@ -1535,6 +1535,13 @@ pub(super) mod tests {
         draw(cx);
         form
     }
+    pub(in crate::manage) fn rejected() -> ManageFailure {
+        ManageFailure::Diagnostic {
+            message: t("manage-site-rejected"),
+            detail: "nginx: test:7".into(),
+            kind: DiagnosticKind::Rejected,
+        }
+    }
     pub(in crate::manage) fn reject_save(s: &Scene, form: &Entity<Form>, error: ManageFailure, cx: &mut VisualTestContext) {
         s.wait(cx, |m| m.model.settled());
         s.store.read_with(cx, |m, _| {
@@ -1567,16 +1574,7 @@ pub(super) mod tests {
             f.domains.update(cx, |_, cx| cx.emit(InputEvent::Change));
         });
         draw(cx);
-        reject_save(
-            &s,
-            &form,
-            ManageFailure::Diagnostic {
-                message: t("manage-site-rejected"),
-                detail: "nginx: test:7".into(),
-                kind: DiagnosticKind::Rejected,
-            },
-            cx,
-        );
+        reject_save(&s, &form, rejected(), cx);
         crate::bridge::wait_until(cx, |cx| form.read_with(cx, |f, _| f.failure.is_some()));
         form.update_in(cx, |f, w, cx| {
             assert_eq!(f.output.as_ref().unwrap().text.as_str(), "nginx: test:7");
@@ -2117,16 +2115,7 @@ pub(super) mod tests {
     fn tray_keeps_failed_site_save_bound(cx: &mut TestAppContext) {
         let (s, cx) = Scene::ready(cx, 0, ManageSection::Sites);
         let form = draft(&s, "local.test", cx);
-        reject_save(
-            &s,
-            &form,
-            ManageFailure::Diagnostic {
-                message: t("manage-site-rejected"),
-                detail: "nginx: test:7".into(),
-                kind: DiagnosticKind::Rejected,
-            },
-            cx,
-        );
+        reject_save(&s, &form, rejected(), cx);
         s.hide(cx);
         crate::bridge::wait_until(cx, |cx| form.read_with(cx, |f, _| f.failure.is_some()));
         s.raise(Some(AppPage::Terminal), cx);

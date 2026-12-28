@@ -14,9 +14,8 @@ impl Render for Inspector {
         let (header, section): SectionViews<Option<common::InspectorHeader>, Option<AnyElement>> = match current {
             Services => (services::State::inspector_header, services::inspector),
             Cron => (cron::State::inspector_header, cron::inspector),
-            Logs => (logs::State::inspector_header, logs::inspector),
             Firewall => (firewall::State::inspector_header, firewall::inspector),
-            Security => (security::State::inspector_header, security::inspector),
+            Logs | Security => (|_, _, _| None, |_, _, _| None),
             Sites => (sites::State::inspector_header, sites::inspector),
             Certs => (certs::State::inspector_header, certs::inspector),
             Plugins => return div(),

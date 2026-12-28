@@ -69,18 +69,9 @@ impl page::Page {
     }
 
     fn chooser(&self, columns: &[Column]) -> ui::Menu {
-        let column = |c: &Column| {
-            let (store, id, on) = (self.store.clone(), c.id.clone(), !c.visible);
-            ui::MenuItem::choice(c.title.clone(), c.visible, move |_, cx| {
-                edit(&store, ColumnsEdit::Visible { id: id.clone(), on }, cx)
-            })
-            .disabled(c.priority == 0)
-        };
         let store = self.store.clone();
-        let reset = ui::MenuItem::new(t("ui-columns-reset"), Glyph::ArrowCounterClockwise, move |_, cx| {
-            edit(&store, ColumnsEdit::Reset, cx)
-        });
-        ui::menu(columns.iter().filter(|c| !c.title.is_empty()).map(column).chain([reset]).collect())
+        let titled = columns.iter().filter(|c| !c.title.is_empty());
+        ui::menu(table_layout::column_menu(titled, move |change, cx| edit(&store, change, cx)))
     }
 
     fn header(&self, cols: &[Column], cx: &Context<Self>) -> Div {
@@ -115,29 +106,16 @@ impl page::Page {
             } else {
                 cell.child(div().size_full().flex().items_center().px(px(m.spacing[1])).child(title))
             };
-            let (max, min, scale) = (m.sheet_width, c.min, m.scale);
-            let (id, preview) = (c.id.clone(), c.id.clone());
-            cell.child(
-                ui::splitter(c.title.clone(), gpui_kit::Axis::Horizontal, c.width / max, max, theme)
-                    .limits(min as f32 * scale / max..=1.)
-                    .step(m.spacing[1] / max)
-                    .on_preview(cx.listener(move |s, value: &f32, _, cx| {
-                        s.preview = Some((preview.clone(), *value * max));
-                        cx.notify()
-                    }))
-                    .on_change(cx.listener(move |s, value: &f32, _, cx| {
-                        s.preview = None;
-                        let width = ((*value * max / scale / 8.).round() as u32).max(min.div_ceil(8)) * 8;
-                        let order = merged(&s.store, cx).into_iter().map(|c| c.id).collect();
-                        let resized = [(id.clone(), width)].into();
-                        edit(&s.store, ColumnsEdit::Arrange { order, resized }, cx);
-                        cx.notify()
-                    }))
-                    .build()
-                    .absolute()
-                    .right_0()
-                    .h_full(),
-            )
+            cell.child(table_layout::column_handle(
+                c,
+                theme,
+                cx,
+                |s| &mut s.preview,
+                |s, resized, cx| {
+                    let order = merged(&s.store, cx).into_iter().map(|c| c.id).collect();
+                    edit(&s.store, ColumnsEdit::Arrange { order, resized }, cx)
+                },
+            ))
         };
         heading(theme).children(cols.iter().map(cell))
     }
@@ -319,7 +297,7 @@ impl page::Page {
         }
         if event.keystroke.key == "enter" && current.is_some() && self.focus.owns(w) {
             let connection = self.host.clone();
-            actions::open(&self.store, CostFormStart::Host { connection }, w, cx);
+            sheet::open(&self.store, CostFormStart::Host { connection }, w, cx);
             cx.stop_propagation()
         }
     }
@@ -351,7 +329,7 @@ impl page::Page {
                         .id("cost-add")
                         .on_click(move |_, w, cx| {
                             let connection = Some(connection.clone());
-                            actions::open(&store, CostFormStart::Host { connection }, w, cx)
+                            sheet::open(&store, CostFormStart::Host { connection }, w, cx)
                         })
                         .build(theme)
                         .description(host.name.clone());

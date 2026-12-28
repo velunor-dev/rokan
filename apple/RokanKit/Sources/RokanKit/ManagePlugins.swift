@@ -126,7 +126,7 @@ extension ManageStore {
     }
 
     public func pluginFile(ticket: UInt64, index: UInt32) async -> String {
-        await pluginText { [model] in model.pluginFile(ticket: ticket, index: index, offset: $0, limit: $1) }
+        await Task.detached { [model] in model.pluginFile(ticket: ticket, index: index) }.value
     }
 
     @discardableResult public func requestPluginAction(_ action: String, row: String? = nil) -> ManageWork {

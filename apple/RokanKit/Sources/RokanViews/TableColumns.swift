@@ -195,6 +195,16 @@ enum TableLayout {
 }
 
 extension NSTableView {
+    func reuse<View: NSView>(_ identifier: NSUserInterfaceItemIdentifier, make: () -> View) -> View {
+        if let view = makeView(withIdentifier: identifier, owner: nil) as? View {
+            view.stopRowMotion()
+            return view
+        }
+        let view = make()
+        view.identifier = identifier
+        return view
+    }
+
     func setHeaderTooltips(_ keys: [String: String]) {
         for column in tableColumns {
             if let key = keys[column.identifier.rawValue] { column.setHeaderTooltip(L(key)) }

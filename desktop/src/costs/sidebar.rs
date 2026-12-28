@@ -9,37 +9,12 @@ pub(super) struct Filter {
 
 impl Filter {
     fn field(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Entity<InputState> {
-        if let Some(input) = &self.input {
-            return input.clone();
-        }
-        let feature = self.store.read(cx).features.costs.clone();
-        let label = t("ui-costs-filter");
-        let input = ui::input_state(label.clone(), label, false, w, cx);
-        ui::fill_input(&input, feature.read(cx).snapshot.filter.clone(), w, cx);
-        let model = feature.read(cx).model.clone();
-        let mut last = ui::input_value(&input, cx);
-        cx.observe(&input, move |_, input, cx| {
-            let typed = ui::input_value(&input, cx);
-            if !input.read(cx).is_composing() && typed != last {
-                last = typed;
-                model.set_filter(last.to_string())
-            }
-        })
-        .detach();
-        cx.observe_in(&feature, w, |s, feature, w, cx| {
-            let filter = &feature.read(cx).snapshot.filter;
-            if let Some(input) = &s.input
-                && !input.read(cx).is_composing()
-                && ui::input_value(input, cx).as_ref() != filter
-            {
-                let filter = filter.clone();
-                ui::fill_input(input, filter, w, cx)
-            }
-            cx.notify()
-        })
-        .detach();
-        self.input = Some(input.clone());
-        input
+        let new = || {
+            let feature = self.store.read(cx).features.costs.clone();
+            let write = |f: &Entity<CostsStore>, text, cx: &mut App| f.read(cx).model.set_filter(text);
+            ui::query_input(t("ui-costs-filter"), &feature, |f| &f.snapshot.filter, write, w, cx)
+        };
+        self.input.get_or_insert_with(new).clone()
     }
 }
 

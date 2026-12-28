@@ -47,6 +47,11 @@ fn token(inspected: Result<Inspected, AppError>) -> u64 {
     }
 }
 
+async fn undo_ticket(app: &App) -> u64 {
+    let path = app.restore_record().unwrap().undo.unwrap();
+    token(app.inspect_backup(path, None, None).await)
+}
+
 fn ready(inspected: &Result<Inspected, AppError>, file: &str) -> (bool, bool) {
     match inspected {
         Ok(Inspected::Ready {
@@ -604,12 +609,12 @@ async fn pending_record_preserves_previous_undo_on_cancel_and_retry() {
     assert_eq!(app.restore_record().unwrap().undo.as_ref(), Some(&undo));
     assert_eq!(names(&app).await, ["b"]);
     for _ in 0..4 {
-        app.restore_backup(token(app.undo_restore().await)).await.unwrap();
+        app.restore_backup(undo_ticket(&app).await).await.unwrap();
         app.cancel_restore().await.unwrap();
         assert_eq!(app.restore_record().unwrap().undo.as_ref(), Some(&undo));
         assert!(Path::new(&undo).is_file());
     }
-    app.restore_backup(token(app.undo_restore().await)).await.unwrap();
+    app.restore_backup(undo_ticket(&app).await).await.unwrap();
     app.shutdown();
     drop(app);
     let record = env.file("restored.json");
@@ -626,7 +631,7 @@ async fn pending_record_preserves_previous_undo_on_cancel_and_retry() {
     let completed = app.restore_record().unwrap();
     assert_ne!(completed.undo.as_ref(), Some(&undo));
     assert!(completed.at > 0);
-    app.restore_backup(token(app.undo_restore().await)).await.unwrap();
+    app.restore_backup(undo_ticket(&app).await).await.unwrap();
     app.shutdown();
     drop(app);
     assert_eq!(names(env.app().await.as_ref()).await, ["b"]);
@@ -651,7 +656,7 @@ async fn settings_only_restore_keeps_copy_without_comparison() {
     ));
     app.restore_backup(token(checked)).await.unwrap();
     let app = env.restart(app).await;
-    app.restore_backup(token(app.undo_restore().await)).await.unwrap();
+    app.restore_backup(undo_ticket(&app).await).await.unwrap();
     app.shutdown();
     drop(app);
     assert_eq!(env.app().await.settings().state().scrollback, 20_000);

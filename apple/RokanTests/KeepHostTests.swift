@@ -108,7 +108,7 @@ import Testing
     @Test func aServerWithoutTheAgentSaysSoAndOffersInstall() async throws {
         let s = try await Scene.make {
             #expect($0.mockKeeping(connection: Scene.host, mode: .noAgent))
-            #expect($0.mockMonitor(connection: Scene.host, mode: .demo))
+            #expect($0.mockMonitor(connection: Scene.host))
             #expect($0.mockAgent(connection: Scene.host, mode: .absent))
         }
         defer { s.close() }

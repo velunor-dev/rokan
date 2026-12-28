@@ -72,7 +72,6 @@ pub struct PluginRow {
     pub icon: Option<String>,
     pub status: PluginStatus,
     pub status_text: String,
-    pub note: Option<String>,
     pub dot: ManageDot,
     pub busy: bool,
     pub headline: String,
@@ -117,7 +116,7 @@ impl Show<'_> {
 
     fn on_host(&self, p: &InstalledPlugin, b: Option<&Arc<Bundle>>) -> PluginRow {
         let lang = self.lang;
-        let release = p.current.as_ref().or(p.target.as_ref());
+        let release = release(p);
         let manifest = release.and_then(stored);
         let source = release.map(|r| match r.source {
             PluginSource::Official => self.say("plugin-confirm-official"),
@@ -137,38 +136,18 @@ impl Show<'_> {
             let text = say(id, &[("version", &target)], lang);
             p.step.map_or(text.clone(), |at| format!("{text} · {}", step(at, &task, lang)))
         };
-        let stopped = |task| p.failure.as_ref().map(|f| step(f.step, &task, lang));
         let update = b.filter(|b| outdated(p, b));
         let update_text = update.map(|b| say("plugin-list-available", &[("version", &line(&b.package.manifest.version))], lang));
-        let (status, status_text, note) = match p.state {
-            PluginState::Installed if update.is_some() => (PluginStatus::UpdateAvailable, self.say("plugin-list-installed"), update_text.clone()),
-            PluginState::Installed => (PluginStatus::Installed, self.say("plugin-list-installed"), None),
-            PluginState::Installing => (PluginStatus::Installing, running("plugin-list-installing", PluginTask::Install), None),
-            PluginState::Updating => (PluginStatus::Updating, running("plugin-list-updating", PluginTask::Update), None),
-            PluginState::Uninstalling => (PluginStatus::Uninstalling, running("plugin-list-uninstalling", PluginTask::Uninstall), None),
-            PluginState::InstallFailed => (
-                PluginStatus::InstallFailed,
-                self.say("plugin-list-install-failed"),
-                stopped(PluginTask::Install),
-            ),
-            PluginState::UpdateFailed => {
-                let using = version.as_ref().map(|version| say("plugin-list-still-using", &[("version", version)], lang));
-                (PluginStatus::UpdateFailed, self.say("plugin-list-update-failed"), using)
-            }
-            PluginState::UninstallFailed => (
-                PluginStatus::UninstallFailed,
-                self.say("plugin-list-uninstall-failed"),
-                stopped(PluginTask::Uninstall),
-            ),
-            PluginState::Damaged => (
-                PluginStatus::Damaged,
-                self.say("plugin-list-damaged"),
-                Some(self.say("plugin-list-damaged-note")),
-            ),
-        };
-        let note = match status {
-            PluginStatus::Installed if manifest.is_none() => Some(self.say("plugin-list-newer-rokan")),
-            _ => note,
+        let (status, status_text) = match p.state {
+            PluginState::Installed if update.is_some() => (PluginStatus::UpdateAvailable, self.say("plugin-list-installed")),
+            PluginState::Installed => (PluginStatus::Installed, self.say("plugin-list-installed")),
+            PluginState::Installing => (PluginStatus::Installing, running("plugin-list-installing", PluginTask::Install)),
+            PluginState::Updating => (PluginStatus::Updating, running("plugin-list-updating", PluginTask::Update)),
+            PluginState::Uninstalling => (PluginStatus::Uninstalling, running("plugin-list-uninstalling", PluginTask::Uninstall)),
+            PluginState::InstallFailed => (PluginStatus::InstallFailed, self.say("plugin-list-install-failed")),
+            PluginState::UpdateFailed => (PluginStatus::UpdateFailed, self.say("plugin-list-update-failed")),
+            PluginState::UninstallFailed => (PluginStatus::UninstallFailed, self.say("plugin-list-uninstall-failed")),
+            PluginState::Damaged => (PluginStatus::Damaged, self.say("plugin-list-damaged")),
         };
 
         let reinstall = b.is_some_and(|b| p.current.as_ref().is_some_and(|r| r.source == PluginSource::Official && r.sha256 == b.sha256));
@@ -195,13 +174,12 @@ impl Show<'_> {
                 .join(" · "),
             status,
             status_text,
-            note,
             dot: match p.state {
                 PluginState::Installed => ManageDot::Ok,
                 PluginState::Installing | PluginState::Updating | PluginState::Uninstalling => ManageDot::Offline,
                 PluginState::InstallFailed | PluginState::UpdateFailed | PluginState::UninstallFailed | PluginState::Damaged => ManageDot::Alert,
             },
-            busy: matches!(p.state, PluginState::Installing | PluginState::Updating | PluginState::Uninstalling),
+            busy: working(p),
             update_text: update_text.filter(|_| update.is_some()),
             update,
             menu: menu.iter().map(|&command| self.button(&p.id, command, true)).collect(),
@@ -209,9 +187,30 @@ impl Show<'_> {
     }
 }
 
+pub(crate) fn working(p: &InstalledPlugin) -> bool {
+    matches!(p.state, PluginState::Installing | PluginState::Updating | PluginState::Uninstalling)
+}
+
+/// What is on the host, or was tried on it when nothing is.
+pub(crate) fn release(p: &InstalledPlugin) -> Option<&PluginRelease> {
+    p.current.as_ref().or(p.target.as_ref())
+}
+
+pub(crate) fn newest(p: &InstalledPlugin) -> Option<&PluginRelease> {
+    p.target.as_ref().or(p.current.as_ref())
+}
+
+pub(crate) fn label(task: &PluginTask) -> &'static str {
+    match task {
+        PluginTask::Install => "plugin-task-label-install",
+        PluginTask::Update => "plugin-task-label-update",
+        PluginTask::Uninstall => "plugin-task-label-uninstall",
+        PluginTask::Action { .. } => "plugin-task-label-action",
+    }
+}
+
 pub(crate) fn outdated(p: &InstalledPlugin, offered: &Bundle) -> bool {
-    let newest = p.target.as_ref().or(p.current.as_ref());
-    newest.is_some_and(|r| r.source == PluginSource::Official && newer(&offered.package.manifest.version, &r.version))
+    newest(p).is_some_and(|r| r.source == PluginSource::Official && newer(&offered.package.manifest.version, &r.version))
 }
 
 pub(crate) fn choice(version: Option<&str>, lang: &str) -> String {
@@ -324,7 +323,7 @@ mod tests {
         let gone = vec![(Uninstall, "卸载…")];
         let (ok, off, bad) = (ManageDot::Ok, ManageDot::Offline, ManageDot::Alert);
         let update = Some((Update, "更新…"));
-        for (state, current, target, built_in, status, text, note, dot, version, button, menu) in [
+        for (state, current, target, built_in, status, text, dot, version, button, menu) in [
             (
                 S::Installed,
                 Some("1.0.0"),
@@ -332,7 +331,6 @@ mod tests {
                 "1.0.0",
                 T::Installed,
                 "已安装",
-                None,
                 ok,
                 "1.0.0",
                 None,
@@ -345,7 +343,6 @@ mod tests {
                 "1.1.0",
                 T::UpdateAvailable,
                 "已安装",
-                Some("可更新到 1.1.0"),
                 ok,
                 "1.0.0",
                 update,
@@ -358,7 +355,6 @@ mod tests {
                 "1.0.0",
                 T::Installing,
                 "正在安装 · 安装系统包",
-                None,
                 off,
                 "1.0.0",
                 None,
@@ -371,7 +367,6 @@ mod tests {
                 "1.1.0",
                 T::Updating,
                 "正在更新到 1.1.0 · 检查系统包",
-                None,
                 off,
                 "1.0.0",
                 None,
@@ -384,7 +379,6 @@ mod tests {
                 "1.1.0",
                 T::Uninstalling,
                 "正在卸载 · 安装系统包",
-                None,
                 off,
                 "1.0.0",
                 None,
@@ -397,7 +391,6 @@ mod tests {
                 "1.0.0",
                 T::InstallFailed,
                 "安装失败",
-                Some("运行安装脚本"),
                 bad,
                 "1.0.0",
                 None,
@@ -410,7 +403,6 @@ mod tests {
                 "1.1.0",
                 T::InstallFailed,
                 "安装失败",
-                Some("运行安装脚本"),
                 bad,
                 "1.0.0",
                 Some((Install, "安装…")),
@@ -423,7 +415,6 @@ mod tests {
                 "1.1.0",
                 T::UpdateFailed,
                 "更新失败",
-                Some("仍在使用 1.0.0"),
                 bad,
                 "1.0.0",
                 None,
@@ -436,7 +427,6 @@ mod tests {
                 "1.2.0",
                 T::UpdateFailed,
                 "更新失败",
-                Some("仍在使用 1.0.0"),
                 bad,
                 "1.0.0",
                 update,
@@ -449,7 +439,6 @@ mod tests {
                 "1.1.0",
                 T::UninstallFailed,
                 "卸载失败",
-                Some("运行安装脚本"),
                 bad,
                 "1.0.0",
                 None,
@@ -458,11 +447,7 @@ mod tests {
         ] {
             let row = shown(plugin(state, current, target), built_in);
             let name = format!("{state:?} {built_in}");
-            assert_eq!(
-                (row.status, row.status_text.as_str(), row.note.as_deref(), row.dot),
-                (status, text, note, dot),
-                "{name}"
-            );
+            assert_eq!((row.status, row.status_text.as_str(), row.dot), (status, text, dot), "{name}");
             assert_eq!(row.busy, matches!(state, S::Installing | S::Updating | S::Uninstalling), "{name}");
             assert_eq!(row.update.as_ref().map(|b| (b.command, b.title.as_str())), button, "{name}");
             assert_eq!(row.update_text, button.map(|_| format!("可更新到 {built_in}")), "{name}");
@@ -486,10 +471,7 @@ mod tests {
         let rows = all(&installed, "1.1.0");
         for (row, name, icon) in [(&rows[0], "Demo", true), (&rows[1], "other", false)] {
             assert_eq!((row.name.as_str(), row.icon.is_some()), (name, icon));
-            assert_eq!(
-                (row.status, row.status_text.as_str(), row.note.as_deref()),
-                (PluginStatus::Damaged, "已损坏", Some("无法读取安装记录"))
-            );
+            assert_eq!((row.status, row.status_text.as_str()), (PluginStatus::Damaged, "已损坏"));
             assert_eq!(row.dot, ManageDot::Alert);
             assert_eq!(row.headline, "db-01 · 插件版本未知");
             assert_eq!(commands(&row.menu), [(ForceRemove, "强制移除…")]);
@@ -518,7 +500,7 @@ mod tests {
             p.current.as_mut().unwrap().source = source;
             let row = shown(p, "1.1.0");
             let status = if updates { PluginStatus::UpdateAvailable } else { PluginStatus::Installed };
-            assert_eq!((row.status, row.note.is_some(), row.update.is_some()), (status, updates, updates), "{version}");
+            assert_eq!((row.status, row.update.is_some()), (status, updates), "{version}");
         }
     }
 
@@ -565,10 +547,7 @@ mod tests {
                 p.id = id.into();
                 p.current.as_mut().unwrap().manifest = text;
                 let row = shown(p, "1.0.0");
-                assert_eq!(
-                    (row.name.as_str(), row.status, row.note.as_deref()),
-                    (name, PluginStatus::Installed, Some("需要更高版本的 Rokan"))
-                );
+                assert_eq!((row.name.as_str(), row.status), (name, PluginStatus::Installed));
                 assert_eq!(row.headline, "db-01 · 插件版本 2.0.0 · 官方");
                 assert_eq!(commands(&row.menu), [(Uninstall, "卸载…")]);
             }

@@ -18,26 +18,13 @@ use gpui_kit::{
     prelude::*,
     px,
 };
-use rokan_app::{i18n::t, icons::Icon};
+use rokan_app::{documents::document_row, i18n::t, icons::Icon};
 
 pub(super) struct Panel {
     pub(super) input: Entity<InputState>,
     pub(super) with: Option<Entity<InputState>>,
     pub(super) problem: Option<String>,
     pub(super) lines: bool,
-}
-
-// Line `n` counts from 1, `n%` of the lines from 0.
-fn row(target: &str, lines: usize) -> Option<usize> {
-    let target = target.trim();
-    let row = match target.strip_suffix(['%', '％']) {
-        Some(percent) => {
-            let percent = percent.trim().parse::<f64>().ok().filter(|percent| (0.0..=100.0).contains(percent))?;
-            (lines as f64 * percent / 100.) as usize
-        }
-        None => target.parse::<usize>().ok()?.checked_sub(1)?,
-    };
-    Some(row.min(lines - 1))
 }
 
 impl DocumentWindow {
@@ -207,13 +194,13 @@ impl DocumentWindow {
             return self.seek(Seek::Line(target), w, cx);
         }
         let text = self.editor.read(cx).text();
-        match row(&target, text.lines_len()) {
-            Some(row) => {
-                let at = text.line_start_offset(row);
+        match document_row(target, text.lines_len() as u32) {
+            Ok(row) => {
+                let at = text.line_start_offset(row as usize);
                 self.close_panel(w, cx);
                 self.jump(at..at, cx)
             }
-            None => self.refuse(t("document-goto-invalid"), cx),
+            Err(error) => self.refuse(error.to_string(), cx),
         }
     }
 

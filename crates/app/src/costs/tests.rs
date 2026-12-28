@@ -30,7 +30,7 @@ pub(super) async fn env(scenario: MockScenario) -> Env {
 pub(super) async fn env_with(mock: Arc<MockBackend>) -> Env {
     let (app, rec) = start_prepared(mock.clone(), system("en-US"), seed).await;
     app.hosts().reload().await.unwrap();
-    app.settings().set_cost_currency(CostCurrency::Code { code: "CNY".into() }).await.unwrap();
+    app.settings().set_cost_currency(Some("CNY".into())).await.unwrap();
     let env = Env {
         fixture: app.costs(),
         app,
@@ -427,16 +427,15 @@ async fn amounts_without_a_rate_are_ordered_by_currency() {
         },
     ])
     .await;
-    let code = |code: &str| CostCurrency::Code { code: code.into() };
     let (dollars, yen, rubles) = (["2 dollars", "10 dollars"], ["1500 yen", "9000 yen"], ["5 rubles", "400 rubles"]);
     let down = |pair: [&'static str; 2]| [pair[1], pair[0]];
     for (currency, ascending, expected) in [
-        (code("CNY"), true, [["2 dollars", "1500 yen"], ["10 dollars", "9000 yen"], rubles]),
-        (code("CNY"), false, [["9000 yen", "10 dollars"], ["1500 yen", "2 dollars"], down(rubles)]),
-        (CostCurrency::None, true, [dollars, yen, rubles]),
-        (CostCurrency::None, false, [down(dollars), down(yen), down(rubles)]),
+        (Some("CNY"), true, [["2 dollars", "1500 yen"], ["10 dollars", "9000 yen"], rubles]),
+        (Some("CNY"), false, [["9000 yen", "10 dollars"], ["1500 yen", "2 dollars"], down(rubles)]),
+        (None, true, [dollars, yen, rubles]),
+        (None, false, [down(dollars), down(yen), down(rubles)]),
     ] {
-        env.app.settings().set_cost_currency(currency.clone()).await.unwrap();
+        env.app.settings().set_cost_currency(currency.map(Into::into)).await.unwrap();
         for column in ["price", "monthly"] {
             env.costs().set_sort(column.into(), ascending);
             let expected = [expected.concat(), vec!["free"]].concat();
@@ -455,10 +454,10 @@ async fn amounts_stay_in_their_own_currency_without_rates_or_a_target() {
         assert_eq!(sums(&page), ["¥137.00 + $613.58 + €464.40", "¥11.42 + $51.13 + €38.70", "$89.15 + €38.70"]);
         assert_eq!(rows(&page)[0].monthly, "$1.25");
     };
-    env.app.settings().set_cost_currency(CostCurrency::None).await.unwrap();
+    env.app.settings().set_cost_currency(None).await.unwrap();
     own(env.costs().snapshot(ZH));
     assert!(!facts(&env.detail("生产环境").renewal).iter().any(|fact| fact.starts_with("折合")));
-    env.app.settings().set_cost_currency(CostCurrency::Region).await.unwrap();
+    env.app.settings().set_cost_currency(Some("CNY".into())).await.unwrap();
     env.costs().inner.edit(|state| state.local.rates.take().is_some());
     own(env.costs().snapshot(ZH));
 
@@ -521,23 +520,16 @@ async fn a_domain_says_what_its_registry_does() {
         ..entry
     };
     env.save(vec![
-        domain("grace.net", Some(date(2027, 12, 22)), Phase::AutoRenewed),
         domain("gone.net", Some(date(2026, 11, 18)), Phase::PendingDelete),
         domain("blank.de", None, Phase::Active),
         manual(domain("same.com", Some(date(2027, 6, 30)), Phase::Active)),
     ])
     .await;
     use CostAction::{LookUp, Renew};
-    use CostTone::{Alert, Muted, Warning};
+    use CostTone::{Alert, Muted};
     let lost = ("域名处于赎回期，即将被删除。", Some("是否可以赎回及费用，请咨询注册商"), Alert);
     let hidden = ("注册局不公布到期日，请手动填写并在续费后更新。", None, Muted);
     for (name, banner, actions, status) in [
-        (
-            "grace.net",
-            Some(("尚未确认是否已续费。", Some("注册局已自动延期至 2027-12-22，未付款时仍会被收回"), Warning)),
-            vec![Renew, LookUp],
-            "自动续期宽限期",
-        ),
         ("gone.net", Some(lost), vec![LookUp], "等待删除"),
         ("blank.de", Some(hidden), vec![], "正常"),
         ("same.com", None, vec![Renew, LookUp], "正常"),
@@ -552,10 +544,6 @@ async fn a_domain_says_what_its_registry_does() {
         let tone = if name == "gone.net" { Alert } else { CostTone::Plain };
         assert_eq!(detail.registry[2].tone, tone, "{name}");
     }
-    assert_eq!(
-        (env.named("grace.net").due.text.as_str(), env.named("grace.net").action),
-        ("2026-12-22", Some(LookUp))
-    );
 
     env.costs().show(CostScope::Undated);
     let page = env.page();

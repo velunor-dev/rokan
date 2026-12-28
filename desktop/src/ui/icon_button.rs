@@ -98,6 +98,13 @@ pub fn icon_button(label: impl Into<SharedString>, glyph: Glyph, size: IconButto
     }
 }
 
+pub fn tool_button(id: &'static str, key: &str, glyph: Glyph, side: f32, t: &Theme) -> IconButton {
+    icon_button(rokan_app::i18n::t(key), glyph, IconButtonSize::Inline)
+        .id(id)
+        .frame(side, t.metrics.radius)
+        .look(IconLook::Tool)
+}
+
 pub fn panel_toggle(edge: PanelEdge, open: Option<bool>) -> IconButton {
     let key = match edge {
         PanelEdge::Left => "ui-panel-left",
@@ -161,8 +168,8 @@ impl<F: Fn(&ClickEvent, &mut Window, &mut App) + 'static> IconButton<F> {
         self.spec.badge = badge;
         self
     }
-    pub fn boxed(mut self, boxed: bool) -> Self {
-        self.spec.boxed = boxed;
+    pub fn unboxed(mut self) -> Self {
+        self.spec.boxed = false;
         self
     }
     pub fn press(mut self) -> Self {

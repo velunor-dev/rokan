@@ -28,27 +28,10 @@ enum Line {
 impl page::Page {
     fn chooser(&self, cx: &App) -> ui::Menu {
         let s = self.store.read(cx);
-        let mut items = vec![];
-        for col in columns(s, &s.features.forwards.read(cx).snapshot).into_iter().filter(|c| !c.title.is_empty()) {
-            let store = self.store.clone();
-            let item = ui::MenuItem::choice(col.title, col.visible, move |_, cx| {
-                edit(
-                    &store,
-                    ColumnsEdit::Visible {
-                        id: col.id.clone(),
-                        on: !col.visible,
-                    },
-                    cx,
-                )
-            })
-            .disabled(col.priority == 0);
-            items.push(item)
-        }
+        let columns = columns(s, &s.features.forwards.read(cx).snapshot);
         let store = self.store.clone();
-        items.push(ui::MenuItem::new(t("ui-columns-reset"), Glyph::ArrowCounterClockwise, move |_, cx| {
-            edit(&store, ColumnsEdit::Reset, cx)
-        }));
-        ui::menu(items)
+        let titled = columns.iter().filter(|c| !c.title.is_empty());
+        ui::menu(table_layout::column_menu(titled, move |change, cx| edit(&store, change, cx)))
     }
     fn header(&self, cols: &[Column], cx: &Context<Self>) -> impl IntoElement + use<> {
         let s = self.store.read(cx);
@@ -88,35 +71,17 @@ impl page::Page {
                         let id = id.clone();
                         ForwardsStore::run(&feature, cx, async move { model.set_sort(id, ascending).await })
                     });
-                let (max, min, scale) = (m.sheet_width, c.min, m.scale);
-                let id = c.id.clone();
-                let preview = id.clone();
-                let splitter = ui::splitter(c.title.clone(), gpui_kit::Axis::Horizontal, c.width / max, max, theme)
-                    .limits(min as f32 * scale / max..=1.)
-                    .step(m.spacing[1] / max)
-                    .on_preview(cx.listener(move |s, value: &f32, _, cx| {
-                        s.preview = Some((preview.clone(), *value * max));
-                        cx.notify()
-                    }))
-                    .on_change(cx.listener(move |s, value: &f32, _, cx| {
-                        s.preview = None;
+                let splitter = table_layout::column_handle(
+                    c,
+                    theme,
+                    cx,
+                    |s| &mut s.preview,
+                    |s, resized, cx| {
                         let store = s.store.read(cx);
                         let order = columns(store, &store.features.forwards.read(cx).snapshot).into_iter().map(|c| c.id).collect();
-                        let width = ((*value * max / scale / 8.).round() as u32).max(min.div_ceil(8)) * 8;
-                        edit(
-                            &s.store,
-                            ColumnsEdit::Arrange {
-                                order,
-                                resized: [(id.clone(), width)].into(),
-                            },
-                            cx,
-                        );
-                        cx.notify()
-                    }))
-                    .build()
-                    .absolute()
-                    .right_0()
-                    .h_full();
+                        edit(&s.store, ColumnsEdit::Arrange { order, resized }, cx)
+                    },
+                );
                 let help = match c.id.as_str() {
                     "listen" => Some("ui-tip-forward-listen"),
                     "target" => Some("ui-tip-forward-target"),

@@ -7,6 +7,7 @@
 use super::*;
 use crate::i18n::{current, t};
 use crate::plugins::form::{self, PluginFieldIssue, PluginForm, PluginInput};
+use crate::plugins::list::label;
 use crate::plugins::page::{self as display, PageInput, PluginBlock, PluginLoad, PluginPage, PluginRowBlock, QueryData};
 use crate::plugins::ports::{moved, opening};
 use crate::plugins::text::{local, name, paragraph};
@@ -468,7 +469,7 @@ impl ManageModel {
                     drop(guard);
                     let result = reply.and_then(|bytes| ManageReply::<PluginActionReply>::decode(&bytes).map_err(|_| ManageFault::Invalid));
                     let task = PluginTask::Action { action };
-                    let label = plugins::label(&task);
+                    let label = label(&task);
                     let mut issue = None;
                     let mut unknown = false;
                     let mut run = None;

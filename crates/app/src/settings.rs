@@ -793,8 +793,10 @@ impl SettingsModel {
         self.prefs(|prefs| prefs.costs.lookup = on).await
     }
 
-    pub async fn set_cost_currency(&self, currency: CostCurrency) -> Result<(), AppError> {
-        self.prefs(|prefs| prefs.costs.currency = currency.offered()).await
+    /// Without a code the totals stay in their own currencies.
+    pub async fn set_cost_currency(&self, code: Option<String>) -> Result<(), AppError> {
+        let currency = code.map_or(CostCurrency::None, |code| CostCurrency::Code { code }.offered());
+        self.prefs(|prefs| prefs.costs.currency = currency).await
     }
 
     pub fn currency_choices(&self) -> Vec<CurrencyChoice> {
@@ -995,10 +997,6 @@ impl SettingsModel {
 
     pub fn edit_columns(&self, table: String, defs: Vec<ColumnDef>, edit: ColumnsEdit) -> Arc<SettingsWrite> {
         self.columns(table, |stored| edit.apply(defs, stored))
-    }
-
-    pub fn set_layout(&self, page: String, layout: PageLayout) -> Arc<SettingsWrite> {
-        self.edit_layout(page, Vec::new(), LayoutEdit::Replace { layout })
     }
 
     pub fn edit_layout(&self, page: String, panels: Vec<PanelSlot>, edit: LayoutEdit) -> Arc<SettingsWrite> {

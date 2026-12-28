@@ -14,7 +14,7 @@ pub fn downloads() -> io::Result<PathBuf> {
 #[cfg(target_os = "linux")]
 pub fn downloads() -> io::Result<PathBuf> {
     let home = super::home();
-    let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|path| path.is_absolute());
+    let config = super::xdg("XDG_CONFIG_HOME");
     let dirs = std::fs::read_to_string(config.unwrap_or_else(|| home.join(".config")).join("user-dirs.dirs"));
     Ok(downloads_in(&dirs.unwrap_or_default(), &home))
 }

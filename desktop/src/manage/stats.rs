@@ -174,7 +174,7 @@ pub(super) fn toolbar(root: &Entity<Store>, w: &Window, cx: &App) -> common::Man
         ui::icon_button(t("ui-more"), Glyph::DotsThree, ui::IconButtonSize::Inline)
             .id("stats-more")
             .look(ui::IconLook::Bare)
-            .boxed(false)
+            .unboxed()
             .trigger(theme),
         theme,
     );

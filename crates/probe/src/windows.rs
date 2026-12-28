@@ -10,9 +10,9 @@
 //! Windows repeats a refused connection for two seconds unless it is told not
 //! to repeat the SYN. Systems before Windows 10 1709 may not know that value.
 use super::{
-    Link, Reply,
+    Reply,
     pinger::Wire,
-    trace::{Answer, Shot, Trace},
+    trace::{Answer, Shot},
     verdict,
 };
 use rokan_collect::route::{RouteFault, RouteMethod};
@@ -106,7 +106,7 @@ impl Sockets {
             connected: None,
         }
     }
-    fn open(&mut self, ip: IpAddr, method: RouteMethod) -> Result<(), RouteFault> {
+    pub(super) fn open(&mut self, ip: IpAddr, method: RouteMethod) -> Result<(), RouteFault> {
         if method != RouteMethod::Icmp {
             static INIT: std::sync::Once = std::sync::Once::new();
             INIT.call_once(|| {
@@ -126,13 +126,6 @@ impl Sockets {
             *icmp = handle;
         }
         Ok(())
-    }
-    fn shoot(&mut self, ip: IpAddr, method: RouteMethod, shot: Shot) -> Result<bool, RouteFault> {
-        self.open(ip, method)?;
-        match method {
-            RouteMethod::Icmp => self.echo(ip, shot),
-            RouteMethod::Tcp { port } => self.connect(ip, port, shot).map(|()| true),
-        }
     }
     fn echo(&mut self, ip: IpAddr, shot: Shot) -> Result<bool, RouteFault> {
         if self.echoes.len() == ECHOES {
@@ -323,37 +316,18 @@ impl Wire for Sockets {
     fn send(&mut self, ip: IpAddr, method: RouteMethod, shot: Shot) -> Result<(), RouteFault> {
         self.shoot(ip, method, shot)?.then_some(()).ok_or(RouteFault::Network)
     }
+    fn shoot(&mut self, ip: IpAddr, method: RouteMethod, shot: Shot) -> Result<bool, RouteFault> {
+        self.open(ip, method)?;
+        match method {
+            RouteMethod::Icmp => self.echo(ip, shot),
+            RouteMethod::Tcp { port } => self.connect(ip, port, shot).map(|()| true),
+        }
+    }
     fn wait(&mut self, wait: Duration) -> Result<Vec<Reply>, RouteFault> {
         self.receive(wait)
     }
     fn retain(&mut self, keep: impl Fn(u16) -> bool) {
         self.connections.retain(|connection| keep(connection.seq));
-    }
-}
-
-pub struct Transport {
-    ip: IpAddr,
-    method: RouteMethod,
-    sockets: Sockets,
-}
-
-impl Transport {
-    pub fn new(ip: IpAddr, method: RouteMethod) -> Result<Self, RouteFault> {
-        let mut sockets = Sockets::new();
-        sockets.open(ip, method)?;
-        Ok(Self { ip, method, sockets })
-    }
-}
-
-impl Link for Transport {
-    fn send(&mut self, shot: Shot) -> Result<bool, RouteFault> {
-        self.sockets.shoot(self.ip, self.method, shot)
-    }
-    fn wait(&mut self, wait: Duration) -> Result<Vec<Reply>, RouteFault> {
-        self.sockets.receive(wait)
-    }
-    fn retain(&mut self, trace: &Trace) {
-        self.sockets.retain(|seq| trace.pending(seq));
     }
 }
 

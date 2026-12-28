@@ -66,10 +66,9 @@ mod unix {
     }
 
     pub fn claim(on_args: impl FnMut(Vec<String>) + Send + 'static) -> io::Result<Claim> {
-        let dir = |name| std::env::var_os(name).map(PathBuf::from).filter(|path| path.is_absolute());
-        let data = dir("XDG_DATA_HOME").unwrap_or_else(|| crate::os::home().join(".local/share"));
+        let data = crate::os::xdg("XDG_DATA_HOME").unwrap_or_else(|| crate::os::home().join(".local/share"));
         let args: Vec<_> = std::env::args().skip(1).collect();
-        start(&socket(dir("XDG_RUNTIME_DIR"), &data), &args, on_args)
+        start(&socket(crate::os::xdg("XDG_RUNTIME_DIR"), &data), &args, on_args)
     }
 
     /// The runtime directory of another user, which `su` leaves in the environment, does not count.

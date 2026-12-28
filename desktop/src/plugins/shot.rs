@@ -11,7 +11,7 @@ use rokan_app::{
     backend::mock::MockPluginsScene,
     manage::ManageSection,
 };
-use std::{rc::Rc, time::Duration};
+use std::rc::Rc;
 
 pub(super) const NARROW: gpui_kit::Size<Pixels> = gpui_kit::size(px(960.), px(600.));
 
@@ -204,7 +204,6 @@ pub(crate) fn prepare(page: ShotPage, shell: Entity<Shell>, w: &mut Window, cx: 
     }
     let store = shell.read(cx).store.clone();
     let core = store.read(cx).core().clone();
-    let motion = store.read(cx).theme().motion;
     let mut stage = Stage {
         page,
         shell,
@@ -220,34 +219,22 @@ pub(crate) fn prepare(page: ShotPage, shell: Entity<Shell>, w: &mut Window, cx: 
             return;
         }
         let mut entered = false;
-        for _ in 0..1500 {
-            let Ok(done) = cx.update(|w, cx| {
-                let shown = stage.page();
-                if stage.store.read(cx).boot().page != shown {
-                    stage.shell.update(cx, |shell, cx| shell.show(Some(shown), w, cx));
-                    return false;
-                }
-                if !entered {
-                    entered = stage.known();
-                    if entered {
-                        stage.enter(w, cx)
-                    }
-                    return false;
-                }
-                let done = stage.done(cx);
-                if done {
-                    page.after_transition(motion, w)
-                }
-                done
-            }) else {
-                return;
-            };
-            if done {
-                return;
+        page.wait(cx, |w, cx| {
+            let shown = stage.page();
+            if stage.store.read(cx).boot().page != shown {
+                stage.shell.update(cx, |shell, cx| shell.show(Some(shown), w, cx));
+                return false;
             }
-            cx.background_executor().timer(Duration::from_millis(10)).await
-        }
-        eprintln!("SHOT {}: timed out", page.name());
+            if !entered {
+                entered = stage.known();
+                if entered {
+                    stage.enter(w, cx)
+                }
+                return false;
+            }
+            stage.done(cx)
+        })
+        .await
     })
     .detach()
 }

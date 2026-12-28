@@ -328,7 +328,7 @@ fn actions(store: &Entity<ManageStore>, row: &Service, inline: bool, m: &ManageS
     let trigger = ui::icon_button(format!("{} {}", t("ui-more"), row.unit), Glyph::DotsThree, ui::IconButtonSize::Inline)
         .id(id("service-more", "manage-service-more"))
         .look(ui::IconLook::Bare)
-        .boxed(false)
+        .unboxed()
         .trigger(theme);
     bar.child(ui::menu(items).separators(sep).build(id("service-menu", "manage-service-menu"), trigger, theme))
 }
@@ -460,8 +460,7 @@ pub(super) fn inspector(store: &Entity<ManageStore>, w: &mut Window, cx: &mut Ap
     };
     let refused = refused(m, row);
     let mut body = ui::scroll("service-inspector", div().size_full(), ui::ScrollAxis::Vertical)
-        .edge_fade(Panel, theme)
-        .bg(theme.color(Panel))
+        .panel_fade(theme)
         .text_size(px(dim.body))
         .text_color(theme.color(Text));
     if row.active == "active" {

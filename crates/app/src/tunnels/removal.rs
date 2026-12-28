@@ -21,10 +21,10 @@ use super::flow::{Progress, rule_port};
 use super::form::{Draft, ENTRY, TARGET, WAIT};
 use super::list::{Far, Kind, Pair, end};
 use super::state::Talk;
-use super::undo::{Keep, Left, Owner, Pass, Servers, Undo, both, opening, passage};
+use super::undo::{Keep, Left, Owner, Pass, Servers, Undo, opening, passage};
 use super::{Failure, Inner, Open, Purpose, Stage, State, TunnelBox, TunnelStage};
 use crate::activity::Event;
-use crate::i18n::{Arg, Text};
+use crate::i18n::{self, Arg, Text};
 use crate::route::{Reason, Tasks, without_agent};
 use rokan_core::collect::manage::Rule;
 use rokan_core::collect::tunnel::{Side, TunnelPeer, TunnelRule, TunnelState};
@@ -65,7 +65,7 @@ impl Removal {
     fn extent(&self, lang: &str) -> String {
         let mut ports: Vec<_> = self.parts.iter().flatten().filter_map(|part| part.opening.as_ref().map(rule_port)).collect();
         ports.dedup();
-        let port = ports.into_iter().reduce(|left, right| both(left, right, lang));
+        let port = (!ports.is_empty()).then(|| i18n::list(&ports, lang));
         let id = match (self.part(), &port) {
             _ if self.kind == Kind::WireGuard => match (self.part(), &port) {
                 _ if self.shared => "tunnel-removes-shared-interface",

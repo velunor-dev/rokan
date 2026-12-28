@@ -62,7 +62,7 @@ fn build(key: &Key, store: &Entity<PluginsStore>, w: &mut Window, cx: &mut App) 
             };
             let (model, shown, close) = (s.model.clone(), store.clone(), store.clone());
             let source = Source {
-                read: Arc::new(move |index, offset| model.file(ticket, index, offset, files::BLOCK)),
+                read: Arc::new(move |index| model.file(ticket, index)),
                 stands: Box::new(move |cx| self::ticket(&shown.read(cx).dialog) == Some(ticket)),
                 close: std::rc::Rc::new(move |cx| {
                     close.update(cx, |s, cx| {

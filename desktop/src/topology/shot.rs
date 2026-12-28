@@ -5,10 +5,9 @@ use super::*;
 use crate::{shell::Shell, shot::ShotPage};
 use rokan_app::{
     app::{App as Core, AppPage},
-    backend::mock::{MockMonitorMode, MockTunnelScene as Scene},
+    backend::mock::MockTunnelScene as Scene,
     settings::OverviewMode,
 };
-use std::time::Duration;
 
 const CONNECTED: [&str; 5] = ["prod-web-01", "prod-web-02", "prod-db-01", "test-api-01", "nas-home"];
 
@@ -33,7 +32,7 @@ impl Stage {
         let many = self.page == ShotPage::TopologyMany;
         for host in self.core.hosts().rows(0, 100).rows {
             if many {
-                self.core.mock_monitor(host.id.clone(), MockMonitorMode::Demo);
+                self.core.mock_monitor(host.id.clone());
             }
             if many || CONNECTED.contains(&&*host.name) {
                 self.core.sessions().connect(host.id);
@@ -86,8 +85,7 @@ impl Stage {
 }
 
 pub(crate) fn prepare(page: ShotPage, shell: Entity<Shell>, w: &mut Window, cx: &mut App) {
-    let store = shell.read(cx).store.read(cx);
-    let (core, motion) = (store.core().clone(), store.theme().motion);
+    let core = shell.read(cx).store.read(cx).core().clone();
     let mut stage = Stage {
         page,
         shell,
@@ -99,22 +97,7 @@ pub(crate) fn prepare(page: ShotPage, shell: Entity<Shell>, w: &mut Window, cx: 
             eprintln!("SHOT {}: mock tunnels failed", page.name());
             return;
         }
-        for _ in 0..1500 {
-            let Ok(done) = cx.update(|w, cx| {
-                let done = stage.done(cx);
-                if done {
-                    page.after_transition(motion, w)
-                }
-                done
-            }) else {
-                return;
-            };
-            if done {
-                return;
-            }
-            cx.background_executor().timer(Duration::from_millis(10)).await
-        }
-        eprintln!("SHOT {}: timed out", page.name())
+        page.wait(cx, |_, cx| stage.done(cx)).await
     })
     .detach()
 }

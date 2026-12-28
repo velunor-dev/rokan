@@ -49,7 +49,7 @@ impl Render for Page {
                 Cron => (cron::State::toolbar, cron::page),
                 Logs => (logs::State::toolbar, logs::page),
                 Firewall => (firewall::State::toolbar, firewall::page),
-                Security => (security::State::toolbar, security::page),
+                Security => (|_, _, _| Default::default(), security::page),
                 Sites => (sites::State::toolbar, sites::page),
                 Certs => (certs::State::toolbar, certs::page),
                 Plugins => (plugins::State::toolbar, plugins::page),

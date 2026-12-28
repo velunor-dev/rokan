@@ -15,10 +15,10 @@
 
 use super::due::{self, Stage};
 use super::local::Mark;
-use super::view::{amount, joined};
+use super::view::amount;
 use super::{CostScope, Costs, Inner, State, now};
 use crate::app::SystemNotice;
-use crate::i18n::{Arg, Text};
+use crate::i18n::{self, Arg, Text};
 use jiff::Timestamp;
 use jiff::civil::Date;
 use rokan_core::costs::Price;
@@ -73,7 +73,8 @@ impl Notice {
             return (only.name.clone(), only.text(lang));
         }
         let count = Arg::Num(self.items.len() as i64);
-        let names = joined(self.items.iter().take(NAMED).map(|item| item.name.clone()), lang).unwrap_or_default();
+        let names: Vec<&str> = self.items.iter().take(NAMED).map(|item| item.name.as_str()).collect();
+        let names = i18n::list(&names, lang);
         let title = Text::new("costs-notice-many").arg("count", count.clone()).render(lang);
         let body = match self.items.len() > NAMED {
             true => Text::new("costs-notice-names").arg("names", Arg::Str(names)).arg("count", count).render(lang),

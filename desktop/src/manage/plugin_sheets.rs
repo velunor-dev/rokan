@@ -1,6 +1,6 @@
 //! Reviews retain their own ticket and content through exit. The files of a package are shown by the reader of the plugins page.
 use super::*;
-use crate::plugins::files::{BLOCK, Reader, Source};
+use crate::plugins::files::{Reader, Source};
 
 pub(super) fn ticket(dialog: &Option<PluginDialog>) -> Option<u64> {
     dialog.as_ref().map(dialog_ticket)
@@ -25,7 +25,7 @@ pub(super) fn build(key: &SheetKey, store: &Entity<ManageStore>, w: &mut Window,
             let id = files.ticket;
             let (model, shown, close) = (s.model.clone(), store.clone(), store.clone());
             let source = Source {
-                read: Arc::new(move |index, offset| model.plugin_file(id, index, offset, BLOCK)),
+                read: Arc::new(move |index| model.plugin_file(id, index)),
                 stands: Box::new(move |cx| ticket(&shown.read(cx).plugins.dialog) == Some(id)),
                 close: std::rc::Rc::new(move |cx| {
                     close.update(cx, |m, cx| {
@@ -214,8 +214,8 @@ mod tests {
         draw(cx);
         loaded(&s, cx);
         click(cx, "plugins-copy");
-        let expected = s.core.manage().plugin_file(files.ticket, files.files[1].index, 0, 65536).bytes;
-        cx.update(|_, cx| assert!(cx.read_from_clipboard().unwrap().text().unwrap().as_bytes() == expected));
+        let expected = s.core.manage().plugin_file(files.ticket, files.files[1].index);
+        cx.update(|_, cx| assert!(cx.read_from_clipboard().unwrap().text().unwrap() == expected));
         click(cx, "plugins-back");
         assert!(s.core.manage().plugin_dialog().is_none());
         shutdown(&s.root, cx)

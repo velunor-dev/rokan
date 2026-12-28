@@ -1,5 +1,4 @@
-// A date can be typed or picked from a month. The core names the days and judges the text; the calendar only walks through
-// its months. A step that leaves the six weeks shown is taken in the month next to it, which shows the current day too.
+// A date can be typed or picked from a month. The core names the days, judges the text and walks through the months.
 // The popover would send Escape to its own dismissal, which leaves the focus nowhere, so the calendar answers it first.
 import RokanCore
 import RokanKit
@@ -60,19 +59,19 @@ private struct CalendarPanel: View {
     init(date: String, identifier: String, close: @escaping @MainActor (String?) -> Void) {
         self.identifier = identifier
         self.close = close
-        _page = State(initialValue: CalendarPage(date: date))
+        _page = State(initialValue: CalendarPage(calendarPlace(text: date)))
     }
 
     var body: some View {
         let theme = settings.theme
         VStack(spacing: theme.spacing(1)) {
             HStack(spacing: 0) {
-                IconButton(symbol: .arrowLeft, label: L("ui-date-previous-month"), size: .inline, action: { page.turn(-1) },
+                IconButton(symbol: .arrowLeft, label: L("ui-date-previous-month"), size: .inline, action: { page.move(months: -1) },
                            identifier: "\(identifier)-previous")
                 Text(page.month.title).font(Font(theme.font(.body, weight: .medium))).foregroundStyle(theme.color(.textEmphasis))
                     .frame(maxWidth: .infinity)
                     .accessibilityIdentifier("\(identifier)-month")
-                IconButton(symbol: .arrowRight, label: L("ui-date-next-month"), size: .inline, action: { page.turn(1) },
+                IconButton(symbol: .arrowRight, label: L("ui-date-next-month"), size: .inline, action: { page.move(months: 1) },
                            identifier: "\(identifier)-next")
             }
             grid
@@ -104,12 +103,12 @@ private struct CalendarPanel: View {
         .task { focused = true }
         .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow, .pageUp, .pageDown, .return]) { press in
             switch press.key {
-            case .upArrow: page.step(-7)
-            case .downArrow: page.step(7)
-            case .leftArrow: page.step(-1)
-            case .rightArrow: page.step(1)
-            case .pageUp: page.turn(-1)
-            case .pageDown: page.turn(1)
+            case .upArrow: page.move(days: -7)
+            case .downArrow: page.move(days: 7)
+            case .leftArrow: page.move(days: -1)
+            case .rightArrow: page.move(days: 1)
+            case .pageUp: page.move(months: -1)
+            case .pageDown: page.move(months: 1)
             default: close(page.day)
             }
             return .handled
@@ -117,43 +116,17 @@ private struct CalendarPanel: View {
     }
 }
 
-struct CalendarPage {
-    private(set) var month: CalendarMonth
-    private(set) var day: String
-    private var place: (year: Int16, month: Int8)
+private struct CalendarPage {
+    let month: CalendarMonth
+    let day: String
 
-    init(date: String) {
-        let place = calendarPlace(text: date)
-        self.place = (place.year, place.month)
+    init(_ place: CalendarPlace) {
         month = calendarMonth(year: place.year, month: place.month)
         day = place.date
     }
 
-    mutating func step(_ days: Int) {
-        let month = month
-        guard let index = month.days.firstIndex(where: { $0.date == day }) else { return }
-        guard month.days.indices.contains(index + days) else {
-            let before = month.title
-            show(days < 0 ? -1 : 1)
-            if self.month.title != before { step(days) }
-            return
-        }
-        let next = month.days[index + days]
-        day = next.date
-        if !next.inside { show(days < 0 ? -1 : 1) }
-    }
-
-    mutating func turn(_ months: Int8) {
-        let number = month.days.first { $0.date == day }?.text
-        show(months)
-        let inside = month.days.filter(\.inside)
-        day = (inside.first { $0.text == number } ?? inside[inside.count - 1]).date
-    }
-
-    private mutating func show(_ months: Int8) {
-        let next = place.month + months
-        place = (place.year + (next < 1 ? -1 : next > 12 ? 1 : 0), (next + 11) % 12 + 1)
-        month = calendarMonth(year: place.year, month: place.month)
+    mutating func move(months: Int32 = 0, days: Int32 = 0) {
+        self = Self(calendarMove(date: day, months: months, days: days))
     }
 }
 

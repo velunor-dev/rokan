@@ -28,6 +28,7 @@ use crate::activity::Event;
 use crate::i18n::{Text, current, list};
 use crate::manage::{Cause, FirewallOutcome, GuardedChange, ManageSystem, Refused};
 use crate::plugins::errors::fault;
+use crate::plugins::list::{label, release, working};
 use crate::plugins::official::Bundle;
 use crate::plugins::page::{QueryData, current_port};
 use crate::plugins::ports::{PortState, moved, opening, port_name, port_state};
@@ -130,11 +131,7 @@ impl Job {
 impl Plan {
     fn label(&self) -> (&'static str, String) {
         let m = &self.bundle.package.manifest;
-        let action = match self.task {
-            PluginTask::Update => "plugin-task-label-update",
-            _ => "plugin-task-label-install",
-        };
-        (action, format!("{} {}", name(m, &current()), line(&m.version)))
+        (label(&self.task), format!("{} {}", name(m, &current()), line(&m.version)))
     }
 }
 
@@ -174,10 +171,6 @@ pub(super) fn left_ports(ports: &[Port], lang: &str) -> String {
         notes.push(say("plugin-port-stopped", &[("ports", &list(&shut, lang))], lang));
     }
     notes.join("\n")
-}
-
-pub(super) fn working(p: &InstalledPlugin) -> bool {
-    matches!(p.state, PluginState::Installing | PluginState::Updating | PluginState::Uninstalling)
 }
 
 impl State {
@@ -443,11 +436,7 @@ impl Inner {
             sha256: plan.bundle.sha256.clone(),
             source: plan.bundle.origin,
             scripts_ok: plan.bundle.scripts(),
-            expected_sha256: plan
-                .entry
-                .as_ref()
-                .and_then(|p| p.current.as_ref().or(p.target.as_ref()))
-                .map(|r| r.sha256.clone()),
+            expected_sha256: plan.entry.as_ref().and_then(release).map(|r| r.sha256.clone()),
             source_version: plan.version.clone(),
         };
         let sent = self.ask(talk, at, plan, request).await;
@@ -503,17 +492,14 @@ impl Inner {
                 break refused;
             }
         };
-        let lost = matches!(
-            refused.cause,
-            Cause::Stopped | Cause::Fault(ManageFault::Timeout | ManageFault::Unavailable) | Cause::Agent(ManageError::Timeout)
-        );
-        if lost {
+        let halt = Halt::Refused(host, refused);
+        if halt.unread() {
             talk.pause(PAUSE).await.map_err(|halt| self.trouble(halt))?;
             if !unchanged().await? {
                 return Ok(None);
             }
         }
-        Err(self.trouble(Halt::Refused(host, refused)))
+        Err(self.trouble(halt))
     }
 
     async fn open_ports(&self, talk: &Talk, at: &At, plan: &Plan) -> Vec<Port> {

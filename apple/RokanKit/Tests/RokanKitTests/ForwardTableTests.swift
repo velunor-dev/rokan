@@ -213,9 +213,6 @@ import Testing
         let (origin, reloads) = (clip.bounds.origin, coordinator.reloads)
         let header = try #require(list.view(atColumn: 0, row: 0, makeIfNecessary: false) as? SectionCell)
         let below = try #require(list.view(atColumn: 0, row: count + 1, makeIfNecessary: false))
-        func animates(_ key: String, _ view: NSView?) -> Bool {
-            ([view] + (view?.testDescendants ?? [])).contains { $0?.layer?.animation(forKey: key) != nil }
-        }
         for open in [false, true, false, true] {
             let rows = total - (open ? 0 : count)
             header.onToggle?()

@@ -18,61 +18,23 @@ pub(super) fn view(store: Entity<Store>, compact: bool, cx: &mut App) -> AnyView
     .into()
 }
 
-type Entry = (PluginFilter, &'static str, &'static str, Glyph, fn(&PluginCounts) -> u32);
+type Entry = (PluginFilter, &'static str, Glyph, fn(&PluginCounts) -> u32);
 const ENTRIES: [Entry; 5] = [
-    (PluginFilter::All, "plugins-filter-all", "ui-manage-all", Glyph::ListBullets, |c| c.all),
-    (
-        PluginFilter::Installed,
-        "plugins-filter-installed",
-        "plugin-list-installed",
-        Glyph::Puzzle,
-        |c| c.installed,
-    ),
-    (
-        PluginFilter::Updates,
-        "plugins-filter-updates",
-        "plugin-list-update",
-        Glyph::ArrowClockwise,
-        |c| c.updates,
-    ),
-    (PluginFilter::Hosts, "plugins-filter-hosts", "plugin-home-host", Glyph::HardDrives, |c| c.hosts),
-    (PluginFilter::Local, "plugins-filter-local", "plugin-home-local", Glyph::TerminalWindow, |c| {
-        c.local
-    }),
+    (PluginFilter::All, "plugins-filter-all", Glyph::ListBullets, |c| c.all),
+    (PluginFilter::Installed, "plugins-filter-installed", Glyph::Puzzle, |c| c.installed),
+    (PluginFilter::Updates, "plugins-filter-updates", Glyph::ArrowClockwise, |c| c.updates),
+    (PluginFilter::Hosts, "plugins-filter-hosts", Glyph::HardDrives, |c| c.hosts),
+    (PluginFilter::Local, "plugins-filter-local", Glyph::TerminalWindow, |c| c.local),
 ];
 
 impl Filter {
     fn field(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Entity<InputState> {
-        if let Some(input) = &self.input {
-            return input.clone();
-        }
-        let feature = self.store.read(cx).features.plugins.clone();
-        let label = t("ui-plugins-search");
-        let input = ui::input_state(label.clone(), label, false, w, cx);
-        ui::fill_input(&input, feature.read(cx).view.query.clone(), w, cx);
-        let model = feature.read(cx).model.clone();
-        let mut last = ui::input_value(&input, cx);
-        cx.observe(&input, move |_, input, cx| {
-            let typed = ui::input_value(&input, cx);
-            if !input.read(cx).is_composing() && typed != last {
-                last = typed;
-                model.set_query(last.to_string())
-            }
-        })
-        .detach();
-        cx.observe_in(&feature, w, |s, feature, w, cx| {
-            let query = &feature.read(cx).view.query;
-            if let Some(input) = &s.input
-                && !input.read(cx).is_composing()
-                && ui::input_value(input, cx).as_ref() != query
-            {
-                let query = query.clone();
-                ui::fill_input(input, query, w, cx)
-            }
-        })
-        .detach();
-        self.input = Some(input.clone());
-        input
+        let new = || {
+            let feature = self.store.read(cx).features.plugins.clone();
+            let write = |f: &Entity<PluginsStore>, text, cx: &mut App| f.read(cx).model.set_query(text);
+            ui::query_input(t("ui-plugins-search"), &feature, |f| &f.view.query, write, w, cx)
+        };
+        self.input.get_or_insert_with(new).clone()
     }
 
     fn strip(&self, cx: &Context<Self>) -> Div {
@@ -103,9 +65,15 @@ impl Filter {
             })
         });
         let line = div().w(px(m.h28)).h(px(m.separator)).my(px(m.spacing[0])).bg(theme.color(Separator));
-        let filters = ENTRIES.iter().map(|(filter, id, title, glyph, count)| {
+        let filters = ENTRIES.iter().map(|(filter, id, glyph, count)| {
             let (model, filter) = (f.model.clone(), *filter);
-            entry(id, format!("{} · {}", t(title), count(&f.view.counts)), *glyph, f.view.filter == filter).on_click(move |_, _, _| model.set_filter(filter))
+            entry(
+                id,
+                format!("{} · {}", plugin_filter_title(filter), count(&f.view.counts)),
+                *glyph,
+                f.view.filter == filter,
+            )
+            .on_click(move |_, _, _| model.set_filter(filter))
         });
         div()
             .size_full()
@@ -134,7 +102,7 @@ impl Render for Filter {
         let m = &theme.metrics;
         let f = feature.read(cx);
         let mut list = ui::scroll("plugins-filters", div().flex_1(), ui::ScrollAxis::Vertical).edge_fade(Background, theme);
-        for (filter, id, title, glyph, count) in &ENTRIES {
+        for (filter, id, glyph, count) in &ENTRIES {
             if *filter == PluginFilter::Hosts {
                 list = list.child(
                     div()
@@ -149,7 +117,7 @@ impl Render for Filter {
             let (model, filter, id) = (f.model.clone(), *filter, *id);
             let glyph = crate::icons::icon(*glyph, px(m.icon_small), theme.color(Icon));
             let count = Some(count(&f.view.counts).to_string().into());
-            let row = ui::sidebar_row(id, t(title), glyph, count, filter == f.view.filter, theme);
+            let row = ui::sidebar_row(id, plugin_filter_title(filter), glyph, count, filter == f.view.filter, theme);
             list = list.child(row.debug_selector(move || id.into()).on_click(move |_, _, _| model.set_filter(filter)))
         }
         ui::sidebar(ui::sidebar_filter(&input, theme).build(), theme).child(list)

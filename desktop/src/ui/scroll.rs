@@ -75,6 +75,9 @@ impl Scroll {
     pub fn edge_fade(self, surface: ThemeColorName, t: &Theme) -> Self {
         self.fade(Fade::new(surface, t))
     }
+    pub fn panel_fade(self, t: &Theme) -> Self {
+        self.edge_fade(Panel, t).bg(t.color(Panel))
+    }
     pub(super) fn fade(mut self, fade: Fade) -> Self {
         self.fade = Some(fade);
         self

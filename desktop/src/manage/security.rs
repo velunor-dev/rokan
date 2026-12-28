@@ -583,9 +583,6 @@ pub(super) fn page(store: &Entity<ManageStore>, w: &mut Window, cx: &mut App) ->
     }
     body.child(firewall::feedback(store, None, theme, cx)).child(scroll).into_any_element()
 }
-pub(super) fn inspector(_: &Entity<ManageStore>, _: &mut Window, _: &mut App) -> Option<AnyElement> {
-    None
-}
 pub(super) fn shot(page: ShotPage, shell: Entity<Shell>, w: &mut Window, cx: &mut App) {
     firewall::prepare(page, shell, w, cx, security_sample)
 }

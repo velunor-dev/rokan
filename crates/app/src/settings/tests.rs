@@ -930,7 +930,11 @@ async fn layout_roundtrip_and_size_limits() {
         },
         ..Default::default()
     };
-    app.settings().set_layout("overview".into(), layout.clone()).wait().await.unwrap();
+    app.settings()
+        .edit_layout("overview".into(), vec![], LayoutEdit::Replace { layout: layout.clone() })
+        .wait()
+        .await
+        .unwrap();
     assert_eq!(saved(&mock)["layouts"]["overview"]["leading"]["size"].as_u64(), Some(240));
     let (app, _rec) = start(mock, "en-US").await;
     assert_eq!(app.settings().layout("overview".into()), Some(layout));
@@ -946,7 +950,11 @@ async fn layout_roundtrip_and_size_limits() {
         },
         ..Default::default()
     };
-    app.settings().set_layout("terminal".into(), layout).wait().await.unwrap();
+    app.settings()
+        .edit_layout("terminal".into(), vec![], LayoutEdit::Replace { layout })
+        .wait()
+        .await
+        .unwrap();
     let stored = app.settings().layout("terminal".into()).unwrap();
     assert_eq!((stored.leading.size, stored.bottom.size, stored.trailing.size), (Some(160), Some(2000), None));
 }
@@ -1007,9 +1015,19 @@ async fn layout_writes_recover_on_the_next_change_and_reset_clears_all_pages() {
         ..Default::default()
     };
     mock.fail_next(method::SAVE_SETTINGS, BackendError::Unavailable);
-    assert!(app.settings().set_layout("terminal".into(), collapsed.clone()).wait().await.is_err());
+    assert!(
+        app.settings()
+            .edit_layout("terminal".into(), vec![], LayoutEdit::Replace { layout: collapsed.clone() })
+            .wait()
+            .await
+            .is_err()
+    );
     assert_eq!(app.settings().layout("terminal".into()), Some(collapsed.clone()));
-    app.settings().set_layout("overview".into(), collapsed.clone()).wait().await.unwrap();
+    app.settings()
+        .edit_layout("overview".into(), vec![], LayoutEdit::Replace { layout: collapsed.clone() })
+        .wait()
+        .await
+        .unwrap();
     let (app, _rec) = start(mock.clone(), "en-US").await;
     assert_eq!(app.settings().layout("terminal".into()), Some(collapsed.clone()));
     assert_eq!(app.settings().layout("overview".into()), Some(collapsed));
@@ -1158,7 +1176,7 @@ async fn cost_settings_travel_with_a_backup() {
     let settings = app.settings();
     settings.set_cost_reminder(None).await.unwrap();
     settings.set_cost_lookup(false).await.unwrap();
-    settings.set_cost_currency(code("JPY")).await.unwrap();
+    settings.set_cost_currency(Some("JPY".into())).await.unwrap();
     assert_eq!(read(&Prefs::read(mock.settings().as_deref())), (None, false, code("JPY")));
     let chosen: Vec<_> = settings.currency_choices().into_iter().filter(|choice| choice.chosen).collect();
     assert_eq!(chosen.iter().map(|choice| choice.title.as_str()).collect::<Vec<_>>(), ["Japanese Yen JPY"]);
@@ -1171,9 +1189,9 @@ async fn cost_settings_travel_with_a_backup() {
     let restored = app.core.settings.merged_for_restore(&backup, true).unwrap();
     assert_eq!(read(&Prefs::read(Some(&restored))), (Some(30), true, CostCurrency::Region));
 
-    settings.set_cost_currency(CostCurrency::None).await.unwrap();
+    settings.set_cost_currency(None).await.unwrap();
     assert_eq!(read(&Prefs::read(mock.settings().as_deref())).2, CostCurrency::None);
-    settings.set_cost_currency(CostCurrency::Region).await.unwrap();
+    settings.set_cost_currency(Some("RUB".into())).await.unwrap();
     assert!(saved(&mock).get("cost_currency").is_none());
     for (file, expected) in [
         (r#"{"format":1,"cost_reminder":7,"cost_currency":"EUR"}"#, (Some(7), true, code("EUR"))),

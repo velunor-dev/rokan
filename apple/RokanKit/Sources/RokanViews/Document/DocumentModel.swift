@@ -305,29 +305,22 @@ import RokanKit
         targetProblem = nil
         attempt += 1
         let attempt = attempt
-        let wanted = target.trimmingCharacters(in: .whitespaces)
-        if state.partial {
-            find.stop()
-            do {
-                let offset = try await document.locate(target: wanted)
+        do {
+            if state.partial {
+                find.stop()
+                let at = try await document.locate(target: target)
                 guard attempt == self.attempt, goingTo else { return }
-                go(to: offset, around: wanted.hasSuffix("%") || wanted.hasSuffix("％"))
-            } catch {
-                if attempt == self.attempt && !isLocked() { targetProblem = error.message }
-                return
-            }
-        } else {
-            let count = view.starts.count + (view.open ? 1 : 0)
-            let line: Int
-            if wanted.hasSuffix("%") || wanted.hasSuffix("％"), let percent = Double(wanted.dropLast()), 0...100 ~= percent {
-                line = Int(percent / 100 * Double(count - 1))
-            } else if let number = Int(wanted), number > 0 {
-                line = min(number, count) - 1
+                switch at {
+                case .around(let offset): go(to: offset, around: true)
+                case .from(let offset), .before(let offset): go(to: offset)
+                }
             } else {
-                targetProblem = L("document-goto-invalid")
-                return
+                let line = Int(try documentRow(target: target, rows: UInt32(view.starts.count + (view.open ? 1 : 0))))
+                view.reveal(NSRange(location: line < view.starts.count ? view.starts[line] : view.length, length: 0))
             }
-            view.reveal(NSRange(location: line < view.starts.count ? view.starts[line] : view.length, length: 0))
+        } catch {
+            if attempt == self.attempt && !isLocked() { targetProblem = error.message }
+            return
         }
         endGoingTo()
     }

@@ -255,8 +255,7 @@ pub(super) fn view(r: &TransferRow, h: &TransferHeader, owner: &Entity<Transfers
         .child(title)
         .child(
             ui::scroll("transfer-detail-list", div().min_h_0().flex_1(), ui::ScrollAxis::Vertical)
-                .edge_fade(Panel, theme)
-                .bg(theme.color(Panel))
+                .panel_fade(theme)
                 .child(body),
         )
         .child(footer)

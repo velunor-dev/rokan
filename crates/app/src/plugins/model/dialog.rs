@@ -11,13 +11,11 @@
 //! `note` of a host is a few words, `detail` the whole sentence when there is more to say.
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 use rokan_core::collect::manage::ManageRequest;
-use rokan_core::collect::plugins::{
-    InstalledPlugin, PluginFault, PluginOptions, PluginRefusal, PluginRelease, PluginSource, PluginState, PluginTask, PluginUnsupported,
-};
+use rokan_core::collect::plugins::{PluginFault, PluginOptions, PluginRefusal, PluginRelease, PluginSource, PluginState, PluginTask, PluginUnsupported};
 use rokan_core::collect::sites::Installer;
 use rokan_core::collect::{AGENT_VERSION, newer};
 use rokan_core::ssh::Line;
@@ -26,13 +24,13 @@ use rokan_plugin_core::package::MAX_ARCHIVE;
 use tokio::time::Instant;
 use uuid::Uuid;
 
-use super::hosts::{Phase, Place, Plan, Unread, working};
+use super::hosts::{Phase, Place, Plan, Unread};
 use super::{Inner, State};
 use crate::i18n::{Text, current, t};
 use crate::manage::{FirewallView, ManageDot};
-use crate::plugins::confirm::{self, FileReader, PluginConfirm, PluginFiles, Purpose, Request, WAIT, admit_file, package_files};
+use crate::plugins::confirm::{self, PluginConfirm, PluginFiles, Purpose, Request, WAIT, admit_file, package_files};
 use crate::plugins::errors::{fault, refusal};
-use crate::plugins::list::{choice, chosen, outdated};
+use crate::plugins::list::{choice, chosen, outdated, release, working};
 use crate::plugins::official::Bundle;
 use crate::plugins::text::{line, name, paragraph};
 use crate::plugins::{manager_name, managers, say};
@@ -105,7 +103,6 @@ pub struct PluginVersionChoice {
 
 pub(super) struct Dialog {
     pub ticket: u64,
-    pub reader: Arc<Mutex<FileReader>>,
     kind: Kind,
 }
 
@@ -205,11 +202,7 @@ impl Install {
 impl State {
     fn show(&mut self, kind: Kind) -> u64 {
         let ticket = self.next();
-        self.dialog = Some(Dialog {
-            ticket,
-            reader: Arc::default(),
-            kind,
-        });
+        self.dialog = Some(Dialog { ticket, kind });
         ticket
     }
 
@@ -290,10 +283,6 @@ fn needs(refused: &PluginRefusal, m: &Manifest, manager: Installer, version: Opt
     }
 }
 
-fn replaces(p: &InstalledPlugin) -> Option<&PluginRelease> {
-    p.current.as_ref().or(p.target.as_ref())
-}
-
 impl Inner {
     fn judge(&self, state: &State, install: &Install, target: &Target, lang: &str) -> Verdict {
         let m = &install.bundle.package.manifest;
@@ -367,7 +356,7 @@ impl Inner {
             let note = lacks(&reason, m, lang);
             return refused(PluginFault::Unsupported { reason }, note);
         };
-        if let Some(release) = entry.and_then(replaces) {
+        if let Some(release) = entry.and_then(release) {
             let new = &m.version;
             let version = if release.version == *new {
                 line(new)
@@ -441,7 +430,7 @@ impl Inner {
             .into_iter()
             .map(|target| {
                 let firewall = target.facts.as_ref().and_then(|facts| Some(&facts.as_ref().ok()?.firewall));
-                let release = state.entry(target.host, &m.id).and_then(replaces);
+                let release = state.entry(target.host, &m.id).and_then(release);
                 confirm::Place {
                     manager: firewall.and_then(|firewall| firewall.installer),
                     firewall,

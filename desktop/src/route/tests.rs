@@ -1,9 +1,9 @@
 use super::*;
 use crate::{
-    bridge::{draw, poll_until, wait_until},
+    bridge::{draw, wait_until},
     shell::{
         Shell,
-        tests::{assert_static, click, live, open, shutdown},
+        tests::{appears, assert_static, click, exists, live, open, shutdown},
     },
     shot::finish_frames,
 };
@@ -97,18 +97,6 @@ fn address(text: &str) -> RoutePlace {
 
 fn place(connection: &str) -> RoutePlace {
     RoutePlace::Host { connection: connection.into() }
-}
-
-fn exists(id: impl Into<gpui_kit::ElementId>, cx: &mut VisualTestContext) -> bool {
-    let id = id.into();
-    cx.update(|w, _| w.try_find(id).is_some())
-}
-
-fn appears(cx: &mut VisualTestContext, shown: impl Fn(&mut VisualTestContext) -> bool) {
-    poll_until(|| {
-        draw(cx);
-        shown(cx)
-    })
 }
 
 fn focused(id: impl Into<gpui_kit::ElementId>, cx: &mut VisualTestContext) -> Option<bool> {

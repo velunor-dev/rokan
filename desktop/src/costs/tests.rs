@@ -60,7 +60,7 @@ impl Scene {
     }
 
     fn open(&self, start: CostFormStart, cx: &mut VisualTestContext) -> Entity<sheet::Dialog> {
-        cx.update(|w, cx| actions::open(&self.root, start, w, cx));
+        cx.update(|w, cx| sheet::open(&self.root, start, w, cx));
         finish_frames(cx);
         self.sheet(cx).unwrap()
     }
@@ -500,7 +500,7 @@ fn cost_settings(cx: &mut TestAppContext) {
     });
     click(cx, SharedString::from(t("ui-costs-lookup")));
     settles(cx, |_| settings.state().cost_reminder == Some(7) && !settings.state().cost_lookup);
-    block_on(settings.set_cost_currency(CostCurrency::None)).unwrap();
+    block_on(settings.set_cost_currency(None)).unwrap();
     settles(cx, |_| settings.currency_choices().iter().any(|choice| choice.chosen && choice.code.is_none()));
     shutdown(&s.root, cx)
 }

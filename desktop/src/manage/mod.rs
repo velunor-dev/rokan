@@ -1,6 +1,6 @@
 //! Mirrors RokanViews/Manage/ManagePage.swift.
 //!
-//! Add either associated function inside the section's impl State. Omitted hooks use DefaultHeaders.
+//! A section's State has these associated functions. page.rs and inspector.rs fill in for a section without one.
 //! ```text
 //! pub(super) fn toolbar(root: &Entity<Store>, w: &mut Window, cx: &mut App) -> common::ManageToolbar
 //! pub(super) fn inspector_header(root: &Entity<Store>, w: &mut Window, cx: &mut App) -> Option<common::InspectorHeader>
@@ -56,23 +56,6 @@ type SectionViews<H, B> = (
     fn(&Entity<Store>, &mut Window, &mut App) -> H,
     fn(&Entity<ManageStore>, &mut Window, &mut App) -> B,
 );
-
-#[allow(dead_code, reason = "All sections may supply the same optional hook")]
-trait DefaultHeaders {
-    fn toolbar(_: &Entity<Store>, _: &mut Window, _: &mut App) -> common::ManageToolbar {
-        common::ManageToolbar::default()
-    }
-    fn inspector_header(_: &Entity<Store>, _: &mut Window, _: &mut App) -> Option<common::InspectorHeader> {
-        None
-    }
-}
-impl DefaultHeaders for services::State {}
-impl DefaultHeaders for cron::State {}
-impl DefaultHeaders for logs::State {}
-impl DefaultHeaders for firewall::State {}
-impl DefaultHeaders for security::State {}
-impl DefaultHeaders for sites::State {}
-impl DefaultHeaders for certs::State {}
 
 mod certs;
 mod config;

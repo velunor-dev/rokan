@@ -266,40 +266,6 @@ struct TopBarLayout: Layout {
     }
 }
 
-struct NavItem: View {
-    let title: String
-    let identifier: String
-    let selected: Bool
-    var icon: Icon?
-    var selectedFill = ThemeColorName.selectionNav
-    let action: @MainActor () -> Void
-    @Environment(SettingsStore.self) private var settings
-    @State private var hovering = false
-
-    var body: some View {
-        let theme = settings.theme
-        Button(action: action) {
-            HStack(spacing: theme.spacing(1)) {
-                if let icon {
-                    Image(icon: icon).glyph(CGFloat(theme.metrics.icon)).accessibilityHidden(true)
-                }
-                if !title.isEmpty {
-                    Text(title)
-                }
-            }
-            .font(Font(theme.font(.body)))
-            .foregroundStyle(theme.color(selected ? .textEmphasis : .textSecondary))
-            .padding(.horizontal, theme.spacing(2))
-            .frame(height: CGFloat(theme.metrics.h32))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(NavStyle(theme: theme, selected: selected, hovering: hovering, selectedFill: selectedFill))
-        .onHover { hovering = $0 }
-        .accessibilityIdentifier(identifier)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-}
-
 struct NavStyle: ButtonStyle {
     let theme: Theme
     let selected: Bool

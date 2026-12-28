@@ -166,7 +166,7 @@ impl Render for TopBar {
         let roomy = full + extra + slot(true) <= budget;
         let titled = full + slot(true) <= budget;
         let budget = (budget - slot(titled)).max(0.);
-        let visible = ui::fitting(&tabs, gap, m.h32, budget, None).len();
+        let visible = ui::fitting(&tabs, gap, m.h32, budget);
         let nav_width = if visible == PAGES.len() { full } else { span(visible) + m.h32 };
         let low = before + nav_width + 2. * margin;
         let opened = opening.height(slot(titled));

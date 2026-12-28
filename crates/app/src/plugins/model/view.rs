@@ -13,14 +13,14 @@ use rokan_core::collect::plugins::{InstalledPlugin, PluginSource, PluginState, P
 use rokan_plugin_core::manifest::Manifest;
 use uuid::Uuid;
 
-use super::hosts::{Job, Phase, Unread, left_ports, working};
+use super::hosts::{Job, Phase, Unread, left_ports};
 use super::{Inner, State};
 use crate::format::day_time;
 use crate::i18n::{Arg, Text, current, list, t};
 use crate::manage::{ManageDot, ManageIssue};
 use crate::plugins::confirm::{PluginTerm, granted};
 use crate::plugins::errors::{failure, step};
-use crate::plugins::list::{PluginButton, PluginCommand, button, chosen, icon, outdated, stored};
+use crate::plugins::list::{PluginButton, PluginCommand, button, chosen, icon, outdated, release, stored, working};
 use crate::plugins::official::Bundle;
 use crate::plugins::ports::port_name;
 use crate::plugins::say;
@@ -38,6 +38,17 @@ pub enum PluginFilter {
     Updates,
     Hosts,
     Local,
+}
+
+#[cfg_attr(feature = "uniffi", uniffi::export)]
+pub fn plugin_filter_title(filter: PluginFilter) -> String {
+    t(match filter {
+        PluginFilter::All => "ui-manage-all",
+        PluginFilter::Installed => "plugin-list-installed",
+        PluginFilter::Updates => "plugin-list-update",
+        PluginFilter::Hosts => "plugin-home-host",
+        PluginFilter::Local => "plugin-home-local",
+    })
 }
 
 /// `checked` and `issue` are about the catalog. `empty` stands in place of the rows.
@@ -244,10 +255,7 @@ impl Inner {
                 .hosts
                 .iter()
                 .filter_map(|(_, _, job)| Manifest::from_json(&(*job)?.plan.as_ref()?.bundle.package.manifest_json).ok());
-            let releases = known
-                .hosts
-                .iter()
-                .filter_map(|(_, p, _)| p.as_ref()?.current.as_ref().or(p.as_ref()?.target.as_ref()));
+            let releases = known.hosts.iter().filter_map(|(_, p, _)| release(p.as_ref()?));
             let found: Vec<_> = releases.filter_map(stored).chain(planned).collect();
             known.manifest = found.into_iter().reduce(|a, b| if newer(&b.version, &a.version) { b } else { a });
         }
@@ -320,7 +328,7 @@ impl Inner {
         let update = known.outdated().then(|| word("plugin-list-update"));
         let planned = |job: Option<&Job>| Some(job?.plan.as_ref()?.bundle.origin);
         let there = |(_, p, job): &(Uuid, Option<&InstalledPlugin>, Option<&Job>)| {
-            let release = p.and_then(|p| p.current.as_ref().or(p.target.as_ref()));
+            let release = p.and_then(release);
             release.map(|r| r.source).or_else(|| planned(*job))
         };
         let source = known.bundle().map(|b| b.origin).or_else(|| known.hosts.iter().find_map(there));
@@ -588,7 +596,7 @@ impl Inner {
             alert(&mut row, word(state_text(p)), note, raw);
             return row;
         }
-        let release = p.current.as_ref().or(p.target.as_ref());
+        let release = release(p);
         let own = release.filter(|r| r.source == PluginSource::File).and_then(stored);
         let m = own.as_ref().or(known.manifest());
         let update = known.offered.as_ref().is_some_and(|b| updatable(p, b));

@@ -282,8 +282,7 @@ pub fn inspector(row: &PlatformSecretRow, store: &Entity<Store>, [variables, not
         );
     column(theme).child(top).child(
         ui::scroll("ai-secret-inspector", div(), ui::ScrollAxis::Vertical)
-            .edge_fade(Panel, theme)
-            .bg(theme.color(Panel))
+            .panel_fade(theme)
             .flex_1()
             .child(variables.flush().render(t("ui-ai-secret-vars"), Some(row.vars.len().to_string()), vars, theme))
             .child(

@@ -256,17 +256,6 @@ final class DocumentTextView: NumberedTextView, @MainActor NSLayoutManagerDelega
     }
 }
 
-extension Array {
-    func partition(_ passes: (Element) -> Bool) -> Int {
-        var (low, high) = (0, count)
-        while low < high {
-            let middle = (low + high) / 2
-            if passes(self[middle]) { high = middle } else { low = middle + 1 }
-        }
-        return low
-    }
-}
-
 struct DocumentTextArea: NSViewRepresentable {
     let model: DocumentModel
     let style: DocumentTextView.Style

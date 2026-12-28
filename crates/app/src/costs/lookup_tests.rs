@@ -720,10 +720,10 @@ async fn rates_are_fetched_once_a_day() {
     wait(1).await;
     assert_eq!((fetched(), line().text.as_str()), (4, "汇率 2026-12-25 · 欧洲央行参考汇率，仅供估算"));
 
-    env.app.settings().set_cost_currency(CostCurrency::None).await.unwrap();
+    env.app.settings().set_cost_currency(None).await.unwrap();
     wait(48).await;
     assert_eq!((fetched(), line().text.as_str()), (4, "按原币种显示"));
-    env.app.settings().set_cost_currency(CostCurrency::Region).await.unwrap();
+    env.app.settings().set_cost_currency(Some("CNY".into())).await.unwrap();
     turn().await;
     assert_eq!(fetched(), 5, "at once when they are wanted again");
 }

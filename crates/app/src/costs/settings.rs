@@ -8,7 +8,7 @@ use super::money::{CURRENCIES, Currency, currency, home_currency, targets};
 use crate::i18n::{LanguageChoice, Text};
 use serde_json::{Map, Value, json};
 
-const REMINDERS: [u16; 4] = [3, 7, 14, 30];
+const REMINDERS: [u16; 4] = [30, 14, 7, 3];
 pub(super) const DEFAULT_REMINDER: u16 = 30;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -36,6 +36,12 @@ pub(crate) struct CostPrefs {
     pub reminder: Option<u16>,
     pub lookup: bool,
     pub currency: CostCurrency,
+}
+
+/// The days before the due date that a first reminder can be set to.
+#[cfg_attr(feature = "uniffi", uniffi::export)]
+pub fn cost_reminders() -> Vec<u16> {
+    REMINDERS.to_vec()
 }
 
 pub(crate) fn offered_reminder(days: Option<u16>) -> Option<u16> {

@@ -353,10 +353,9 @@ async fn showcase_seeds_remote_files() {
 mod controls {
     use super::within;
     use crate::app::{App, AppError, BootState};
-    use crate::backend::mock::{MockKnownSource, MockMonitorMode, MockPrompt, MockScenario, SHOWCASE_DEPLOY_KEY, SHOWCASE_DEPLOYMENTS, SHOWCASE_HOSTS};
+    use crate::backend::mock::{MockKnownSource, MockPrompt, MockScenario, SHOWCASE_DEPLOY_KEY, SHOWCASE_DEPLOYMENTS, SHOWCASE_HOSTS};
     use crate::deployments::{DeploymentAction, DeploymentOutcome};
     use crate::i18n::Text;
-    use crate::monitor::MonitorStatus;
     use crate::prompts::{KbdField, PromptKind};
     use crate::sessions::{HostKeyAction, HostKeyIssue, HostKeyKind, SessionStatus};
     use crate::testing::{Recorder, settle, system};
@@ -515,24 +514,6 @@ mod controls {
         keys.select(SHOWCASE_DEPLOY_KEY.to_string());
         let deployments = keys.state().selected.unwrap().deployments;
         assert_eq!(deployments[0].status.outcome, DeploymentOutcome::Done);
-    }
-
-    #[tokio::test]
-    async fn mock_monitor_sets_the_mode_before_a_connect() {
-        let run = async {
-            let (app, rec) = showcase_app().await;
-            assert!(!app.mock_monitor("not-a-uuid".into(), MockMonitorMode::Paused));
-            assert!(app.mock_monitor(host(0), MockMonitorMode::Unsupported));
-            assert!(app.mock_monitor(host(1), MockMonitorMode::Slow));
-            app.sessions().connect(host(0));
-            app.sessions().connect(host(1));
-            let status = |n: usize| app.monitor().host(host(n)).map(|host| host.usage.status);
-            rec.until(|_| status(0) == Some(MonitorStatus::Unsupported) && status(1) == Some(MonitorStatus::Slow))
-                .await;
-        };
-        tokio::time::timeout(Duration::from_secs(10), run)
-            .await
-            .expect("the app booted and both hosts reached their mode");
     }
 
     #[tokio::test]
@@ -1407,33 +1388,18 @@ async fn process_controls_validate_hosts_and_apply_scripted_answers() {
     let monitors = mock.lock().monitors.len();
     let unknown = Uuid::from_u128(0xdead).to_string();
     for connection in ["not-a-uuid".to_owned(), unknown] {
-        assert!(!app.mock_processes(connection.clone(), MockProcessesMode::Paused));
+        assert!(!app.mock_processes(connection.clone(), MockProcessesMode::TooMany));
         assert!(!app.mock_signal_answer(connection, MockSignalAnswer::Denied));
     }
     assert_eq!(mock.lock().monitors.len(), monitors);
     let link = within(mock.open_monitor(host, Line(1))).await.unwrap();
     let demo = within(link.processes()).await.unwrap();
-    for mode in [
-        MockProcessesMode::TooMany,
-        MockProcessesMode::Paused,
-        MockProcessesMode::Unsupported,
-        MockProcessesMode::Failed,
-    ] {
-        assert!(app.mock_processes(host.to_string(), mode));
-        for _ in 0..2 {
-            let answer = within(link.processes()).await;
-            let matched = match mode {
-                MockProcessesMode::TooMany => matches!(
-                    answer,
-                    Err(MonitorError::Failed(BackendError::Manager(ManagerError::CommandLimit(CommandLimit::Output))))
-                ),
-                MockProcessesMode::Paused => matches!(answer, Err(MonitorError::Paused)),
-                MockProcessesMode::Unsupported => matches!(answer, Err(MonitorError::Unsupported)),
-                MockProcessesMode::Failed => matches!(answer, Err(MonitorError::Failed(BackendError::Unavailable))),
-                MockProcessesMode::Demo => unreachable!(),
-            };
-            assert!(matched, "{mode:?}");
-        }
+    assert!(app.mock_processes(host.to_string(), MockProcessesMode::TooMany));
+    for _ in 0..2 {
+        assert!(matches!(
+            within(link.processes()).await,
+            Err(MonitorError::Failed(BackendError::Manager(ManagerError::CommandLimit(CommandLimit::Output))))
+        ));
     }
     assert!(app.mock_processes(host.to_string(), MockProcessesMode::Demo));
     let again = within(link.processes()).await.unwrap();

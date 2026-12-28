@@ -557,7 +557,6 @@ pub trait Backend: Send + Sync {
     fn revoke(&self, connection: Uuid, deployment: Uuid, expected: Deployment, manual: bool) -> BoxFuture<'_, BResult<Deployment>>;
 
     fn change_root(&self, access: RootAccess, new_root: RootKey, password: Option<Zeroizing<String>>) -> BoxFuture<'_, BResult<RootChangeOutcome>>;
-    fn unlock_recovery(&self, words: Zeroizing<String>) -> BoxFuture<'_, BResult<RootKey>>;
 
     fn trusted_host_keys(&self, endpoint: Endpoint) -> BoxFuture<'_, BResult<Vec<PublicKey>>>;
     fn all_host_keys(&self) -> BoxFuture<'_, BResult<Vec<rokan_core::trust_store::TrustedHostKey>>>;

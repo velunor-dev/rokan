@@ -54,11 +54,11 @@ pub(super) fn actions(store: &Entity<Store>, row: &CostRow, active: bool, cx: &A
             .on_click(move |_, w, cx| actions::act(&owner, &id, CostAction::Renew, w, cx))
             .build(theme)
             .into_any_element(),
-        Some(CostAction::LookUp) => actions::icon_button("cost-look-up", "ui-costs-look-up", Glyph::ArrowClockwise, theme)
+        Some(CostAction::LookUp) => ui::tool_button("cost-look-up", "ui-costs-look-up", Glyph::ArrowClockwise, m.h24, theme)
             .on_click(move |_, w, cx| actions::act(&owner, &id, CostAction::LookUp, w, cx))
             .build(theme)
             .into_any_element(),
-        None => actions::icon_button("cost-edit", "ui-host-action-edit", Glyph::PencilSimple, theme)
+        None => ui::tool_button("cost-edit", "ui-host-action-edit", Glyph::PencilSimple, m.h24, theme)
             .on_click(move |_, w, cx| actions::edit(&owner, &id, w, cx))
             .build(theme)
             .into_any_element(),

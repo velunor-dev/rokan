@@ -857,7 +857,6 @@ mod probe {
             fn recheck(&self, connection: Uuid, deployment: Uuid, expected: Deployment) -> BoxFuture<'_, BResult<Deployment>>;
             fn revoke(&self, connection: Uuid, deployment: Uuid, expected: Deployment, manual: bool) -> BoxFuture<'_, BResult<Deployment>>;
             fn change_root(&self, access: RootAccess, new_root: RootKey, password: Option<Zeroizing<String>>) -> BoxFuture<'_, BResult<RootChangeOutcome>>;
-            fn unlock_recovery(&self, words: Zeroizing<String>) -> BoxFuture<'_, BResult<RootKey>>;
             fn trusted_host_keys(&self, endpoint: Endpoint) -> BoxFuture<'_, BResult<Vec<PublicKey>>>;
             fn remove_host_key(&self, endpoint: Endpoint, key: PublicKey) -> BoxFuture<'_, BResult<()>>;
             fn all_host_keys(&self) -> BoxFuture<'_, BResult<Vec<rokan_core::trust_store::TrustedHostKey>>>;
@@ -1642,8 +1641,8 @@ async fn a_large_remote_file_is_searched_and_counted_on_the_host() {
     let read = server.sftp().moved();
     assert_eq!(document.line_at(1_600_000 * line + 5).await, Some(1_600_001));
     assert_eq!(document.line_at(1_500_000 * line).await, Some(1_500_001));
-    let at = document.locate("1650001".into()).await.unwrap();
-    assert_eq!(at, 1_650_000 * line);
+    let at = 1_650_000 * line;
+    assert_eq!(document.locate("1650001".into()).await, Ok(PartAt::From { offset: at }));
     let query = "/01234567 'quoted' back\\slash".to_owned();
     let start = 1_234_567 * line + 19;
     let found = Ok(Some(FoundText {
@@ -2470,8 +2469,9 @@ async fn real_root_change_reopens_and_accepts_only_new_recovery_words() {
     );
     assert!(app.settings().state().recovery_saved);
     app.lock().await;
-    assert!(app.unlock_recovery(old.words.clone()).await.is_err());
-    app.unlock_recovery(new.words.clone()).await.unwrap();
+    app.reset_password(old.words.clone(), "pw".into()).await;
+    assert!(app.state().lock.locked);
+    app.reset_password(new.words.clone(), "pw".into()).await;
     assert!(!app.state().lock.locked);
     app.shutdown();
     drop((keys, app, backend));

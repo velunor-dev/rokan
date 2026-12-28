@@ -15,11 +15,6 @@ use std::time::Duration;
 use tokio::task::AbortHandle;
 
 #[cfg_attr(feature = "uniffi", uniffi::export)]
-pub fn secret_delete_title(name: String) -> String {
-    i18n::tf("ui-ai-secret-delete-title", &[("name", Arg::Str(name))])
-}
-
-#[cfg_attr(feature = "uniffi", uniffi::export)]
 pub fn tier_label(tier: Tier) -> String {
     let source = match tier {
         Tier::Full => access::Tier::Full,
@@ -1025,7 +1020,8 @@ impl AiModel {
                         message.push('\n');
                         message.push_str(&i18n::t("ui-ai-secret-delete-impact"));
                     }
-                    ("ai-secret-delete", secret_delete_title(row.name), message, "ui-ai-secret-delete")
+                    let title = i18n::tf("ui-ai-secret-delete-title", &[("name", Arg::Str(row.name))]);
+                    ("ai-secret-delete", title, message, "ui-ai-secret-delete")
                 }
                 AiQuestion::Revoke { id } => {
                     let view = model.view();

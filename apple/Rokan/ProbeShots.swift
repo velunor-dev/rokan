@@ -794,14 +794,14 @@ extension Probe {
                 guard app.mockAgent(connection: connection, mode: .password) else { Self.fail("sudo setup failed") }
             }
             if page == .agentUninstall {
-                guard app.mockMonitor(connection: connection, mode: .demo) else { Self.fail("monitor setup failed") }
+                guard app.mockMonitor(connection: connection) else { Self.fail("monitor setup failed") }
             }
             if [.benchConfirm, .benchResult, .benchCompare].contains(page) {
                 guard app.mockAgent(connection: connection, mode: .running) else { Self.fail("benchmark agent setup failed") }
             }
             let id = local ? sessions.openLocal() : sessions.connect(connection: connection)
             model.page = .terminal
-            _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+            Self.exposeAccessibility()
             if local { NSApp.activate(ignoringOtherApps: true) }
             _ = await Self.until("the monitor readings", seconds: 10) {
                 if local { monitor.watchLocal(visible: true) }
@@ -833,8 +833,7 @@ extension Probe {
                     window.attachedSheet.flatMap { Self.element("prompt-password", in: $0) }
                 }
             } else if page == .agentStates || page == .agentUninstall {
-                let tab = await Self.until("the system tab") { Self.element("dock-tab-system", in: window) }
-                _ = tab.perform(NSSelectorFromString("accessibilityPerformPress"))
+                await press("dock-tab-system", in: window)
                 let button = await Self.until("the running agent") { Self.element("monitor-agent-uninstall", in: window) }
                 if page == .agentUninstall {
                     _ = button.perform(NSSelectorFromString("accessibilityPerformPress"))
@@ -844,8 +843,7 @@ extension Probe {
                 }
             } else {
                 controller.state.previewBench = page != .systemConfig
-                let tab = await Self.until("the system tab") { Self.element("dock-tab-system", in: window) }
-                _ = tab.perform(NSSelectorFromString("accessibilityPerformPress"))
+                await press("dock-tab-system", in: window)
                 if page == .systemConfig {
                     _ = await Self.until("the GPU configuration") { Self.element("system-config-gpu", in: window) }
                 } else {
@@ -854,8 +852,7 @@ extension Probe {
                     case .benchResult: ("bench-history-0", "bench-result-copy")
                     default: ("bench-compare", "bench-compare-copy")
                     }
-                    let action = await Self.until(button) { Self.element(button, in: window) }
-                    _ = action.perform(NSSelectorFromString("accessibilityPerformPress"))
+                    await press(button, in: window)
                     let sheet = await Self.until("the benchmark sheet") { window.attachedSheet }
                     _ = await Self.until(target) { Self.element(target, in: sheet) }
                     if page == .benchConfirm {
@@ -877,7 +874,7 @@ extension Probe {
             _ = await Self.until("monitor widget samples", seconds: 10) {
                 monitor.connection == connection && monitor.host != nil && monitor.points.count > 1 ? true : nil
             }
-            _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+            Self.exposeAccessibility()
             monitor.seedChartHistory()
             _ = await Self.until("the monitor editor") { Self.element("widgets-done", in: window) }
         case .quickCommands:
@@ -885,7 +882,7 @@ extension Probe {
             controller.state.previewQuickID = model.settings.quickGroups.flatMap(\.items).first { $0.command.hasPrefix("tail ") }?.id
             controller.state.settingsCategory = .quickCommands
             model.page = .settings
-            _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+            Self.exposeAccessibility()
             _ = await Self.until("the quick command editor") { Self.element("quick-save", in: window) }
         case .batchResults:
             _ = await showHosts(size: nil)
@@ -921,7 +918,7 @@ extension Probe {
             let table = await showHosts(size: nil)
             if page == .overviewNarrow {
                 try await model.settings.setLanguage(.tag(tag: "en"))
-                _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+                Self.exposeAccessibility()
                 _ = await Self.until("the page overflow menu") { Self.element("nav-more", in: window) }
                 break
             }
@@ -959,7 +956,7 @@ extension Probe {
                     await controller.state.toggleDock(dock, page: .overview, settings: model.settings)
                 }
             case .columns:
-                _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+                Self.exposeAccessibility()
                 let header = await Self.until("the header of the hosts") { Self.find(in: content) { (view: NSTableHeaderView) in
                     view.visibleRect.width > 0 && view.tableView?.accessibilityIdentifier() == "hosts-table"
                 } }
@@ -1044,7 +1041,7 @@ extension Probe {
             monitor.seedChartHistory()
             #endif
             if page == .sidebarHostMenu {
-                _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+                Self.exposeAccessibility()
                 let host: NSView = await Self.until("a sidebar host") {
                     Self.find(in: content) { (view: NSView) in
                         view.accessibilityIdentifier().hasPrefix("sidebar-host-") && !view.visibleRect.isEmpty
@@ -1056,7 +1053,7 @@ extension Probe {
                 break
             }
             if page == .tabMenu || page == .commandBarMenu {
-                _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+                Self.exposeAccessibility()
                 if page == .tabMenu {
                     let tabs = sessions.snapshot.tabs
                     let tab = tabs[min(2, tabs.count - 1)]
@@ -1066,16 +1063,14 @@ extension Probe {
                     Self.rightClick(at: NSPoint(x: rect.midX, y: rect.midY), in: window)
                     _ = await Self.until("the tab menu") { Self.element("ui-close-other-tabs", in: window) }
                 } else {
-                    let button = await Self.until("the toolbar menu") { Self.element("toolbar-more", in: window) }
-                    _ = button.perform(NSSelectorFromString("accessibilityPerformPress"))
+                    await press("toolbar-more", in: window)
                     _ = await Self.until("the command bar checkmark") { Self.element("toolbar-command-bar", in: window) }
                 }
                 break
             }
             if page == .splitMenu {
-                _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
-                let button = await Self.until("the left pane's split button") { Self.element("pane-split-\(ringing.id)", in: window) }
-                _ = button.perform(NSSelectorFromString("accessibilityPerformPress"))
+                Self.exposeAccessibility()
+                await press("pane-split-\(ringing.id)", in: window)
                 _ = await Self.until("the open split menu") { Self.element("split-menu-left", in: window) }
             }
             if page != .splitMenu {
@@ -1086,7 +1081,7 @@ extension Probe {
                 files.select(ids: ["compose.yaml"], at: place)
                 guard page == .filesPermissions else { break }
                 guard case .success(let modes) = await files.modes(at: place, rows: ["compose.yaml"]) else { Self.fail("modes failed") }
-                _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+                Self.exposeAccessibility()
                 controller.state.openPermissions(at: place, revision: files.snapshot.revision, rows: [(id: "compose.yaml", name: "compose.yaml")], modes: modes)
                 _ = await Self.until("the laid out files-mode-sheet") { () -> NSWindow? in
                     guard let sheet = window.attachedSheet else { return nil }
@@ -1108,11 +1103,10 @@ extension Probe {
             }
         case .transfersPopover:
             guard await app.mockOverview() else { Self.fail("mockOverview failed") }
-            _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+            Self.exposeAccessibility()
             model.page = .overview
             _ = await Self.until("the two running transfers") { stores.transfers.snapshot.running == 2 ? true : nil }
-            let button = await Self.until("the transfers button") { Self.element("nav-transfers", in: window) }
-            _ = button.perform(NSSelectorFromString("accessibilityPerformPress"))
+            await press("nav-transfers", in: window)
             _ = await Self.until("the transfers list") { Self.element("popover-transfers-view-all", in: window) }
             try await Task.sleep(for: .milliseconds(500))
         case .forwards:
@@ -1225,12 +1219,11 @@ extension Probe {
             default: .security
             }
             model.page = .settings
-            _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+            Self.exposeAccessibility()
             if page == .settingsKeys {
                 let keys = stores.keys
                 let first = await Self.until("the keys") { keys.snapshot.keys.first?.id }
-                let row = await Self.until("the first key's row") { Self.element("key-\(first)", in: window) }
-                _ = row.perform(NSSelectorFromString("accessibilityPerformPress"))
+                await press("key-\(first)", in: window)
                 _ = await Self.until("the key detail") { Self.element("key-public", in: window) }
             }
             if page == .settingsKnownHosts {
@@ -1238,8 +1231,7 @@ extension Probe {
                 _ = await Self.until("the keys and trusted hosts") {
                     !keys.snapshot.keys.isEmpty && !keys.snapshot.knownHosts.isEmpty ? true : nil
                 }
-                let tab = await Self.until("the Known Hosts tab") { Self.element("keys-tab-known-hosts", in: window) }
-                _ = tab.perform(NSSelectorFromString("accessibilityPerformPress"))
+                await press("keys-tab-known-hosts", in: window)
                 _ = await Self.until("the trusted host rows") {
                     let rows = keys.snapshot.knownHosts
                     return !rows.isEmpty && rows.allSatisfy { row in
@@ -1263,7 +1255,7 @@ extension Probe {
             }
         #endif
         case .updateAvailable, .updateDownloading, .updateNarrow, .updateHidden:
-            _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+            Self.exposeAccessibility()
             model.page = .overview
             delegate.updates?.sample(page == .updateDownloading ? .downloading(version: "0.2.0") : .available(version: "0.2.0"))
             let button = await Self.until("the update button") { Self.element("topbar-update", in: window) }
@@ -1280,9 +1272,8 @@ extension Probe {
             guard page != .settingsAbout else { break }
             app.mockComponentsMissing(missing: page == .settingsAboutComponentsMissing)
             if page == .settingsAboutComponentsFailed { app.mockFailNext(call: "components") }
-            _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
-            let button = await Self.until("the component list button") { Self.element("about-view-all", in: window) }
-            _ = button.perform(NSSelectorFromString("accessibilityPerformPress"))
+            Self.exposeAccessibility()
+            await press("about-view-all", in: window)
             _ = await Self.until("the component list") { window.attachedSheet }
         case .settingsShortcuts:
             let settings = model.settings
@@ -1290,7 +1281,7 @@ extension Probe {
             controller.state.settingsCategory = .shortcuts
             model.page = .settings
             controller.state.recordShortcut(.find, key: "K", modifiers: [.primary], settings: settings)
-            _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+            Self.exposeAccessibility()
             _ = await Self.until("the shortcut conflict") { Self.element("shortcut-replace", in: window) }
         case .searchFiles:
             let files = stores.files
@@ -1320,7 +1311,7 @@ extension Probe {
                 return nil
             }
             typing.insertText(query, replacementRange: NSRange(location: NSNotFound, length: 0))
-            _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+            Self.exposeAccessibility()
             _ = await Self.until("the file result") { Self.element("search-result-\(result.id)", in: panel) }
         case .editor, .editorAdvanced:
             let editor = stores.editor
@@ -1333,7 +1324,7 @@ extension Probe {
             } else {
                 try await editor.open(id: "5c020000-0000-4000-8000-000000000003", group: nil).get()
             }
-            _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+            Self.exposeAccessibility()
             controller.state.sheet = .editor
             let sheet = await Self.until("the laid out sheet-editor") { () -> NSWindow? in
                 guard let sheet = window.attachedSheet else { return nil }
@@ -1341,8 +1332,7 @@ extension Probe {
                 return Self.hasEditor(in: sheet) ? sheet : nil
             }
             if page == .editorAdvanced {
-                let network = await Self.until("the Network section") { Self.element("editor-section-network", in: sheet) }
-                _ = network.perform(NSSelectorFromString("accessibilityPerformPress"))
+                await press("editor-section-network", in: sheet)
                 _ = await Self.until("the jump host row") { Self.element("editor-jump-0", in: sheet) }
             } else {
                 let password = await Self.until("the password field") {
@@ -1380,7 +1370,7 @@ extension Probe {
                 return !snapshot.loading && (snapshot.total == 0) == (page == .manageEmpty) ? true : nil
             }
             model.page = .manage
-            _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+            Self.exposeAccessibility()
             let id = page == .manageEmpty ? "manage-add-host" : "manage-host"
             _ = await Self.until(id) { Self.element(id, in: window) }
         case .welcomeEmpty:
@@ -1392,7 +1382,7 @@ extension Probe {
             let importer = stores.importer
             _ = await Self.until("the import sources") { importer.snapshot.sources.isEmpty ? nil : true }
         case .importer:
-            _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+            Self.exposeAccessibility()
             controller.state.openImporter()
             let sheet = await Self.until("the laid out sheet-importer") { () -> NSWindow? in
                 guard let sheet = window.attachedSheet else { return nil }
@@ -1441,7 +1431,7 @@ extension Probe {
             } else {
                 identifier = "nav-settings"
             }
-            _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+            Self.exposeAccessibility()
             let button = await Self.until(identifier) { Self.element(identifier, in: window) }
             guard let frame = button.value(forKey: "accessibilityFrame") as? NSValue,
                   let text = button.value(forKey: "accessibilityHelp") as? String else { Self.fail("missing tooltip for \(identifier)") }
@@ -1500,13 +1490,10 @@ extension Probe {
     }
 
     private func prepareRoute(_ page: ShotPage, window: NSWindow) async {
-        func host(_ name: String) async -> String {
-            await Self.until(name) { stores.hosts.commandTargets().first { $0.name == name }?.id }
-        }
-        let (web, api) = await (host("prod-web-01"), host("test-api-01"))
+        let (web, api) = await (hostID("prod-web-01"), hostID("test-api-01"))
         var agents: [(String, MockAgentMode)] = [(web, .running)]
         if page == .routeServers { agents.append((api, .running)) }
-        if page == .routeAgent { agents.append((await host("nas-home"), .absent)) }
+        if page == .routeAgent { agents.append((await hostID("nas-home"), .absent)) }
         for (id, mode) in agents {
             guard app.mockAgent(connection: id, mode: mode) else { Self.fail("route agent setup failed") }
             stores.sessions.connect(connection: id)
@@ -1523,9 +1510,9 @@ extension Probe {
         }
         app.mockRoutes(scene: scene)
         model.page = .overview
-        _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+        Self.exposeAccessibility()
         stores.hosts.selected = stores.hosts.hosts.row(id: web)
-        let entry = page == .routeOffline ? RouteEntry.terminal(connection: await host("test-worker-01")) : .host(connection: web)
+        let entry = page == .routeOffline ? RouteEntry.terminal(connection: await hostID("test-worker-01")) : .host(connection: web)
         controller.state.route = entry
         let sheet = await Self.until("the route sheet") { window.attachedSheet }
         _ = await Self.until("the route end") { Self.element("route-end", in: sheet) }
@@ -1572,15 +1559,8 @@ extension Probe {
         default: .boards
         }
         guard await app.mockLatency(scene: scene) else { Self.fail("mockLatency failed") }
-        _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
-        func press(_ id: String, in root: NSObject? = nil) async {
-            let element = await Self.until(id) { Self.element(id, in: root ?? window) }
-            _ = element.perform(NSSelectorFromString("accessibilityPerformPress"))
-        }
-        func id(_ name: String) async -> String {
-            await Self.until(name) { hosts.commandTargets().first { $0.name == name }?.id }
-        }
-        let (web, db, api) = await (id("prod-web-01"), id("prod-db-01"), id(page == .latencyMatrixMany ? "prod-web-02" : "test-api-01"))
+        Self.exposeAccessibility()
+        let (web, db, api) = await (hostID("prod-web-01"), hostID("prod-db-01"), hostID(page == .latencyMatrixMany ? "prod-web-02" : "test-api-01"))
         let names = ["latency-matrix", "latency-mutual", "latency-form"].contains(where: page.rawValue.hasPrefix) && page != .latencyFormDelete
             ? page == .latencyMatrixEmpty ? ["prod-web-01", "prod-web-02", "prod-db-01"]
             : page == .latencyMatrixMany ? hosts.commandTargets().map(\.name)
@@ -1590,7 +1570,7 @@ extension Probe {
             guard app.mockAgent(connection: web, mode: .absent) else { Self.fail("agent setup failed") }
         }
         for name in names {
-            let host = await id(name)
+            let host = await hostID(name)
             sessions.connect(connection: host)
             _ = await Self.until("the targets of \(name)", seconds: 12) {
                 hosts.commandTargets().contains { $0.id == host && $0.connected } && !latency.panel(host).loading ? true : nil
@@ -1620,7 +1600,7 @@ extension Probe {
             _ = await Self.until("the matrix") { Self.element("latency-cell-\(web)-\(db)", in: window) }
             switch page {
             case .latencyMatrixCell:
-                await press("latency-cell-\(web)-\(api)")
+                await press("latency-cell-\(web)-\(api)", in: window)
                 _ = await Self.until("the popover") { Self.element("latency-cell-chart", in: window) }
             case .latencyMatrixMany:
                 guard let content = window.contentView, let scroll = Self.find(in: content, { (view: NSScrollView) in
@@ -1631,7 +1611,7 @@ extension Probe {
             case .latencyMatrixNarrow:
                 _ = await Self.until("the switch at rest") { ShotMotion.pending == 0 ? true : nil }
                 await controller.state.toggleDock(.leading, page: .overview, settings: model.settings)
-                await press("overview-more")
+                await press("overview-more", in: window)
                 _ = await Self.until("the overflow menu") { Self.element("overview-matrix", in: window) }
             default: break
             }
@@ -1640,12 +1620,12 @@ extension Probe {
         switch page {
         case .latencyMutual, .latencyMutualSkipped:
             model.page = .overview
-            let ends = page == .latencyMutual ? [web, await id("prod-web-02"), api] : [web, db, await id("nas-home")]
+            let ends = page == .latencyMutual ? [web, await hostID("prod-web-02"), api] : [web, db, await hostID("nas-home")]
             latency.update { $0.openMutual(hosts: ends) }
             _ = await Self.until("the directions") { latency.mutual?.canStart == true ? window.attachedSheet : nil }
         case .latencyMutualMenu:
             let table = await showHosts(size: nil)
-            let ends = [web, await id("prod-web-02"), api]
+            let ends = [web, await hostID("prod-web-02"), api]
             let rows = await Self.until("the hosts of the menu") { () -> IndexSet? in
                 let rows = (0..<hosts.displayCount).filter { controller.state.hostTable.hostID(at: $0).map(ends.contains) == true }
                 return rows.count == ends.count ? IndexSet(rows) : nil
@@ -1665,7 +1645,7 @@ extension Probe {
             if page == .latencyWidgetTarget { latency.update { $0.setSource(connection: web, id: api) } }
             try await showPanel([MonitorWidget(id: "latency", style: .line), MonitorWidget(id: "memory", style: .bar)])
             _ = await Self.until("the latency widget") { Self.element("widget-chart-latency", in: window) }
-            if page == .latencyWidgetMenu { await press("latency-source") }
+            if page == .latencyWidgetMenu { await press("latency-source", in: window) }
         case .latencyForm, .latencyFormMenu, .latencyFormTyped, .latencyFormTcp, .latencyFormErrors:
             latency.update { $0.openForm(connection: web, target: .new) }
             let sheet = await Self.until("the form") { window.attachedSheet }
@@ -1676,7 +1656,7 @@ extension Probe {
                 edit(.type, .address(text: "203.0.113.999"), .left(field: .address), .tcp(on: true), .port(text: "70000"), .left(field: .port),
                      .loss(text: "0"), .left(field: .loss), .alertDelay(on: true), .left(field: .delay))
             default:
-                edit(.choose(connection: await id("prod-web-02")))
+                edit(.choose(connection: await hostID("prod-web-02")))
                 if page == .latencyFormTcp { edit(.tcp(on: true), .port(text: "22")) }
             }
         case .latencyFormChanged, .latencyFormConflict:
@@ -1711,7 +1691,7 @@ extension Probe {
             }
             _ = await Self.until("the history") { latency.panel(web).expanded?.loading == false ? Self.element("latency-chart", in: window) : nil }
             if page == .latencyFormDelete {
-                await press("latency-delete")
+                await press("latency-delete", in: window)
                 _ = await Self.until("the confirmation") { window.attachedSheet }
             }
         }
@@ -1719,7 +1699,7 @@ extension Probe {
 
     private func prepareCosts(_ page: ShotPage, window: NSWindow) async {
         let (costs, hosts, sessions) = (stores.costs, stores.hosts, stores.sessions)
-        _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+        Self.exposeAccessibility()
         let states: [ShotPage] = [.costsManual, .costsOffline, .costsUnpublished, .costsMissing, .costsGrace, .costsRedemption, .costsPinned]
         let state = states.firstIndex(of: page)
         let scene: MockCostScene = switch page {
@@ -1730,13 +1710,6 @@ extension Probe {
         }
         guard await app.mockLatency(scene: .boards), await app.mockCosts(scene: scene) else { Self.fail("mockCosts failed") }
         func cost(_ index: Int) -> String { "5c080000-0000-4000-8000-" + String(format: "%012x", index) }
-        func press(_ id: String, in root: NSObject? = nil) async {
-            let element = await Self.until(id) { Self.element(id, in: root ?? window) }
-            _ = element.perform(NSSelectorFromString("accessibilityPerformPress"))
-        }
-        func host(_ name: String) async -> String {
-            await Self.until(name) { hosts.commandTargets().first { $0.name == name }?.id }
-        }
         func edit(_ changes: CostFormChange...) {
             for change in changes { costs.update { $0.editForm(change: change) } }
         }
@@ -1746,7 +1719,7 @@ extension Probe {
         }
         let connected = page == .overviewCostsNone ? ["nas-home"] : ["prod-web-01", "prod-web-02", "prod-db-01"]
         for name in connected {
-            let id = await host(name)
+            let id = await hostID(name)
             sessions.connect(connection: id)
             _ = await Self.until("\(name) online", seconds: 12) { hosts.commandTargets().contains { $0.id == id && $0.connected } ? true : nil }
         }
@@ -1762,7 +1735,7 @@ extension Probe {
             guard case .success = await model.settings.editColumns(
                 table: "hosts", defs: hosts.snapshot.columns, edit: .visible(id: "expires", on: true)
             ) else { Self.fail("the column stayed hidden") }
-            hosts.selected = hosts.hosts.row(id: await host(connected[0]))
+            hosts.selected = hosts.hosts.row(id: await hostID(connected[0]))
             _ = await Self.until("the costs of the host") {
                 page == .overviewCosts ? Self.element("host-detail-cost-\(cost(2))-0", in: window) : Self.element("host-detail-cost-add", in: window)
             }
@@ -1789,10 +1762,10 @@ extension Probe {
             _ = await Self.until("the silent registry") { costs.form?.results.contains(where: \.busy) == true ? true : nil }
         case .costsFormHost, .costsHostsMenu:
             let sheet = await form(.host(connection: nil))
-            for name in connected.prefix(page == .costsFormHost ? 3 : 2) { edit(.host(connection: await host(name), on: true)) }
+            for name in connected.prefix(page == .costsFormHost ? 3 : 2) { edit(.host(connection: await hostID(name), on: true)) }
             if page == .costsHostsMenu {
                 await press("cost-hosts", in: sheet)
-                let last = await host("test-api-01")
+                let last = await hostID("test-api-01")
                 _ = await Self.until("the menu of the hosts") { Self.element("cost-host-\(last)", in: sheet) }
             } else {
                 edit(.vendor(text: "Hetzner"), .amount(text: "38.70"), .currency(code: "EUR"), .cycle(cycle: .month), .due(text: "2027-01-01"),
@@ -1821,8 +1794,8 @@ extension Probe {
             edit(.source(source: .manual), .due(text: "2027-06-30"))
         case .costsFormDelete:
             costs.update { $0.select(id: cost(2)) }
-            await press("cost-detail-more")
-            await press("cost-delete")
+            await press("cost-detail-more", in: window)
+            await press("cost-delete", in: window)
             _ = await Self.until("the confirmation") { window.attachedSheet }
         case .costsEmpty, .costsFailed:
             _ = await Self.until("the message") { Self.element(page.rawValue, in: window) }
@@ -1841,12 +1814,12 @@ extension Probe {
         default: .topology
         }
         guard await app.mockTunnels(scene: scene) else { Self.fail("mockTunnels failed") }
-        _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+        Self.exposeAccessibility()
         let names = page == .topologyMany
             ? await Self.until("the hosts of the scene") { hosts.commandTargets().count == 14 ? hosts.commandTargets().map(\.name) : nil }
             : ["prod-web-01", "prod-web-02", "prod-db-01", "test-api-01", "nas-home"]
         for name in names {
-            stores.sessions.connect(connection: await Self.until(name) { hosts.commandTargets().first { $0.name == name }?.id })
+            stores.sessions.connect(connection: await hostID(name))
         }
         model.page = .overview
         model.settings.setOverviewMode(.topology)
@@ -1870,7 +1843,7 @@ extension Probe {
 
     private func prepareWindowsSetup(_ page: ShotPage, window: NSWindow) async throws {
         let setup = model.windowsSetup
-        _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+        Self.exposeAccessibility()
         if page == .windowsSetupEntry {
             try await stores.editor.open(id: nil, group: nil).get()
             controller.state.sheet = .editor
@@ -1897,15 +1870,14 @@ extension Probe {
         case .windowsSetupIncomplete: break
         default: return
         }
-        let button = await Self.until("the button") { Self.element("windows-setup-connect", in: sheet) }
-        _ = button.perform(NSSelectorFromString("accessibilityPerformPress"))
+        await press("windows-setup-connect", in: sheet)
         _ = await Self.until("the answer") {
             page == .windowsSetupBusy ? setup.snapshot.busy.map { _ in true } : Self.element("windows-setup-info-error", in: sheet).map { _ in true }
         }
     }
 
     private func prepareDocument(_ page: ShotPage, size: NSSize) async throws -> NSWindow {
-        _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+        Self.exposeAccessibility()
         let (files, host) = (stores.files, "5c020000-0000-4000-8000-000000000000")
         let (dir, name) = switch page {
         case .documentLarge: ("/var/log/nginx", "access.log")
@@ -1994,16 +1966,15 @@ extension Probe {
         }
         if scene == .overview, await !app.mockOverview() { Self.fail("mockOverview failed") }
         guard let ids = await app.mockDesktops(scene: scene) else { Self.fail("mockDesktops failed") }
-        _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+        Self.exposeAccessibility()
         if page == .windowsAgentStates {
-            let id = await Self.until("the host that installs") { hosts.commandTargets().first { $0.name == "pc-newer-agent" }?.id }
+            let id = await hostID("pc-newer-agent")
             if !app.mockAgent(connection: id, mode: .installing) { Self.fail("mockAgent failed") }
         }
         for id in ids { stores.sessions.connect(connection: id) }
         if page == .windowsAgentUninstall {
             model.page = .terminal
-            let tab = await Self.until("the system tab") { Self.element("dock-tab-system", in: window) }
-            _ = tab.perform(NSSelectorFromString("accessibilityPerformPress"))
+            await press("dock-tab-system", in: window)
             _ = await Self.until("the running agent", seconds: 12) { Self.element("monitor-agent-uninstall", in: window) }
             guard let host = ids.last(where: { stores.monitor.agent(connection: $0)?.state == .running }), let confirmer = delegate.confirmer
             else { Self.fail("no running agent") }
@@ -2023,7 +1994,7 @@ extension Probe {
             ]
             var shown: [(name: String, id: String)] = []
             for (name, state) in agents {
-                let id = await Self.until(name) { hosts.commandTargets().first { $0.name == name }?.id }
+                let id = await hostID(name)
                 hosts.selected = hosts.hosts.row(id: id)
                 _ = await Self.until("the agent of \(name)", seconds: 12) { stores.monitor.agent(connection: id)?.state == state ? true : nil }
                 shown.append((name, id))
@@ -2080,8 +2051,7 @@ extension Probe {
             }
         case .desktopsMenu:
             hosts.selected = hosts.hosts.row(id: ids[0])
-            let more = await Self.until("the menu button") { Self.element("desktop-more-\(ids[0])", in: window) }
-            _ = more.perform(NSSelectorFromString("accessibilityPerformPress"))
+            await press("desktop-more-\(ids[0])", in: window)
         case .desktopsColumns:
             let heading = await Self.until("the heading of the cards") { Self.element("desktops-heading", in: window) }
             _ = heading.perform(NSSelectorFromString("accessibilityPerformShowMenu"))
@@ -2117,14 +2087,7 @@ extension Probe {
         default: .fresh
         }
         guard await app.mockTunnels(scene: scene) else { Self.fail("mockTunnels failed") }
-        _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
-        func press(_ id: String, in root: NSObject? = nil) async {
-            let element = await Self.until(id) { Self.element(id, in: root ?? window) }
-            _ = element.perform(NSSelectorFromString("accessibilityPerformPress"))
-        }
-        func id(_ name: String) async -> String {
-            await Self.until(name) { hosts.commandTargets().first { $0.name == name }?.id }
-        }
+        Self.exposeAccessibility()
         let far = switch page {
         case .tunnelFormReverse, .tunnelConfirmReverse, .tunnelStatesUnreachable: "nas-home"
         case .tunnelFormPrivate: "test-api-01"
@@ -2136,11 +2099,11 @@ extension Probe {
         case .tunnelFormOutdated: "pi-lab"
         default: "prod-db-01"
         }
-        let entry = await id([.tunnelStatesTarget, .tunnelStatesOrphaned].contains(page) ? "prod-db-01" : "prod-web-01")
+        let entry = await hostID([.tunnelStatesTarget, .tunnelStatesOrphaned].contains(page) ? "prod-db-01" : "prod-web-01")
         let others = page == .tunnelStatesPart ? [] : ["prod-db-01", "prod-web-02", "nas-home"] + (page == .tunnelFormOffline ? [] : [far])
-        if page == .tunnelFormOutdated, !app.mockAgent(connection: await id(far), mode: .stopped) { Self.fail("mockAgent failed") }
+        if page == .tunnelFormOutdated, !app.mockAgent(connection: await hostID(far), mode: .stopped) { Self.fail("mockAgent failed") }
         for name in ["prod-web-01"] + Set(others).sorted() {
-            let host = await id(name)
+            let host = await hostID(name)
             stores.sessions.connect(connection: host)
             _ = await Self.until("the connection to \(name)", seconds: 12) {
                 hosts.commandTargets().contains { $0.id == host && $0.connected } ? true : nil
@@ -2151,8 +2114,8 @@ extension Probe {
                 stores.sessions.focus(session: session.id)
             }
             model.page = .terminal
-            await press("dock-tab-system")
-            await press("monitor-agent-uninstall")
+            await press("dock-tab-system", in: window)
+            await press("monitor-agent-uninstall", in: window)
             _ = await Self.until("the forwards that stop") { window.attachedSheet.flatMap { Self.element("stopped-forwards", in: $0) } }
             return
         }
@@ -2165,7 +2128,7 @@ extension Probe {
         _ = await Self.until("the forwards") { manage.firewall != nil && tunnels.forwards(entry).shown ? true : nil }
 
         if page.rawValue.hasPrefix("tunnel-form") || page.rawValue.hasPrefix("tunnel-confirm") {
-            await prepareTunnelForm(page, far: await id(far), press: press, window: window)
+            await prepareTunnelForm(page, far: await hostID(far), window: window)
             return
         }
         func row(_ target: String) async -> HostForwardRow {
@@ -2186,25 +2149,25 @@ extension Probe {
             manage.selectForward(await row("10.0.3.8").key)
         case .tunnelStatesReapply:
             manage.selectForward(await row(far).key)
-            await press("tunnel-banner-action")
+            await press("tunnel-banner-action", in: window)
             _ = await Self.until("the confirmation", seconds: 12) { window.attachedSheet.flatMap { Self.element("tunnel-next", in: $0) } }
         case .tunnelStatesWireGuardDiffers, .tunnelStatesWireGuardDown, .tunnelStatesWireGuardForwardless:
             _ = await Self.until("the way to apply again", seconds: 12) { tunnels.forwards(entry).detail?.banner?.button }
         case .tunnelStatesDelete, .tunnelStatesPart:
             manage.selectForward(await row(far).key)
-            await press("tunnel-delete")
+            await press("tunnel-delete", in: window)
             _ = await Self.until("the question") { window.attachedSheet.flatMap { Self.element("tunnel-delete-confirm", in: $0) } }
         default:
             manage.selectForward(await row(far).key)
         }
     }
 
-    private func prepareTunnelForm(_ page: ShotPage, far: String, press: (String, NSObject?) async -> Void, window: NSWindow) async {
+    private func prepareTunnelForm(_ page: ShotPage, far: String, window: NSWindow) async {
         let tunnels = model.tunnels
         func edit(_ changes: TunnelChange...) {
             for change in changes { tunnels.update { $0.edit(change: change) } }
         }
-        await press("fw-forward-add", nil)
+        await press("fw-forward-add", in: window)
         let sheet = await Self.until("the form") { window.attachedSheet }
         if page == .tunnelFormAddress {
             edit(.target(target: .address), .port(text: "2201"), .source(text: "10.0.0.0/8"), .address(text: "10.0.3.8"), .toPort(text: "22"))
@@ -2235,8 +2198,8 @@ extension Probe {
         }
         edit(.port(text: port), .source(text: source), chosen.change)
         switch page {
-        case .tunnelFormService: await press("tunnel-service", sheet)
-        case .tunnelFormWay: await press("tunnel-way", sheet)
+        case .tunnelFormService: await press("tunnel-service", in: sheet)
+        case .tunnelFormWay: await press("tunnel-way", in: sheet)
         case .tunnelFormPlain: edit(.port(text: "8081"), .via(via: .plain))
         case .tunnelFormWireGuard, .tunnelConfirmWireGuard, .tunnelConfirmInstalling, .tunnelConfirmInstallFailed:
             edit(.port(text: "8081"), .via(via: .wireGuard))
@@ -2267,7 +2230,7 @@ extension Probe {
 
     private func preparePlugins(_ page: ShotPage, window: NSWindow) async throws {
         let (plugins, manage) = (stores.plugins, stores.manage)
-        _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+        Self.exposeAccessibility()
         let scene: MockPluginsScene = switch page {
         case .pluginsRunning: .installing
         case .pluginsRefusals: .refusals
@@ -2278,10 +2241,6 @@ extension Probe {
         guard await app.mockPluginsPage(scene: scene), await app.mockOverview() else { Self.fail("mockPluginsPage failed") }
         func host(_ name: String) async -> String {
             await Self.until("\(name) online", seconds: 12) { stores.hosts.commandTargets().first { $0.name == name && $0.connected }?.id }
-        }
-        func press(_ id: String, in root: NSWindow) async {
-            let element = await Self.until(id) { Self.element(id, in: root) }
-            _ = element.perform(NSSelectorFromString("accessibilityPerformPress"))
         }
         func install() -> PluginInstall? {
             guard case .install(let install) = plugins.dialog else { return nil }
@@ -2433,13 +2392,9 @@ extension Probe {
         _ = await Self.until("the connected plugin host", seconds: 12) { store.snapshot.status == .available ? true : nil }
         if let scene, !app.mockPlugins(connection: connection, scene: scene) { Self.fail("missing plugin scene for \(page.rawValue)") }
         model.page = .manage
-        _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+        Self.exposeAccessibility()
         await store.refresh()
         let id = page == .managePluginsScript ? "node-exporter" : host == "0" ? "postgresql" : "redis"
-        func press(_ identifier: String, in root: NSWindow) async {
-            let button = await Self.until(identifier) { Self.element(identifier, in: root) }
-            _ = button.perform(NSSelectorFromString("accessibilityPerformPress"))
-        }
         func sheet(_ identifier: String, focus: String? = nil) async -> NSWindow {
             let dialog = await Self.until(identifier) { () -> NSWindow? in
                 guard let sheet = window.attachedSheet, Self.element(identifier, in: sheet) != nil else { return nil }
@@ -2717,9 +2672,8 @@ extension Probe {
                 store.siteDraft = draft
                 let sheet = await Self.until("the site editor") { window.attachedSheet }
                 if page == .manageCertIssueSiteMenu {
-                    _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
-                    let picker = await Self.until("the certificate picker") { Self.element("site-cert-picker", in: sheet) }
-                    _ = picker.perform(NSSelectorFromString("accessibilityPerformPress"))
+                    Self.exposeAccessibility()
+                    await press("site-cert-picker", in: sheet)
                     _ = await Self.until("the certificate menu") { Self.element("site-cert-issue", in: sheet) }
                 }
                 return
@@ -2989,6 +2943,19 @@ extension Probe {
 
     private static func hasEditor(in sheet: NSWindow) -> Bool {
         element("sheet-editor", in: sheet) != nil
+    }
+
+    private static func exposeAccessibility() {
+        _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+    }
+
+    private func hostID(_ name: String) async -> String {
+        await Self.until(name) { stores.hosts.commandTargets().first { $0.name == name }?.id }
+    }
+
+    private func press(_ identifier: String, in root: NSObject) async {
+        let element = await Self.until(identifier) { Self.element(identifier, in: root) }
+        _ = element.perform(NSSelectorFromString("accessibilityPerformPress"))
     }
 
     private static func element(_ identifier: String, in root: NSObject) -> NSObject? {

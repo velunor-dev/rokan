@@ -31,7 +31,7 @@ pub(crate) use local::{FaultKind, Looked};
 pub(crate) use money::Currency;
 use money::Rates;
 pub(crate) use remind::NOTICE;
-pub use settings::{CostCurrency, CurrencyChoice};
+pub use settings::{CostCurrency, CurrencyChoice, cost_reminders};
 pub(crate) use settings::{CostPrefs, currency_choices, offered_reminder};
 pub use view::{
     CostAction, CostBanner, CostDeletion, CostDetail, CostEmpty, CostFact, CostGroup, CostHost, CostKind, CostNote, CostRow, CostScope, CostScopeRow,
@@ -42,8 +42,9 @@ use crate::app::{AppError, Core, ModelId, failed};
 use crate::backend::real::write_atomically;
 use crate::backend::{BResult, BackendError};
 use crate::hosts::{Catalogue, Hosts};
+use crate::i18n;
 use crate::settings::SortState;
-use crate::{i18n, monitor};
+use crate::update::now;
 use jiff::Timestamp;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
@@ -196,10 +197,6 @@ pub(crate) fn today(zone: &TimeZone) -> Date {
 
 fn day_of(at: i64, zone: &TimeZone) -> Date {
     Timestamp::from_second(at).unwrap_or_default().to_zoned_datetime(zone.clone()).date()
-}
-
-fn now() -> i64 {
-    monitor::now() as i64 / 1000
 }
 
 #[cfg_attr(feature = "uniffi", uniffi::export)]

@@ -8,13 +8,11 @@ use std::{
 };
 
 pub fn place() -> PathBuf {
-    let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|path| path.is_absolute());
-    let config = config.unwrap_or_else(|| super::home().join(".config"));
+    let config = super::xdg("XDG_CONFIG_HOME").unwrap_or_else(|| super::home().join(".config"));
     config.join("autostart").join(format!("{APP_ID}.desktop"))
 }
 
-/// Versions of the one-line install lie next to `current`, which outlives each of them. Linux marks a program that an
-/// upgrade replaced while it runs; the new one is at the same path.
+/// The path that outlives an upgrade, which marks the replaced program as deleted or puts the new one under `current`.
 fn stable(exe: PathBuf) -> PathBuf {
     let exe = match exe.to_str().and_then(|path| path.strip_suffix(" (deleted)")) {
         Some(path) => path.into(),

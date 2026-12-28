@@ -964,16 +964,7 @@ mod tests {
             let keep = name.starts_with("keep");
             form.update_in(cx, |f, w, cx| f.configure_request(w, cx));
             if !keep {
-                site_form::tests::reject_save(
-                    &s,
-                    &form,
-                    ManageFailure::Diagnostic {
-                        message: t("manage-site-rejected"),
-                        detail: "nginx: test:7".into(),
-                        kind: DiagnosticKind::Rejected,
-                    },
-                    cx,
-                );
+                site_form::tests::reject_save(&s, &form, site_form::tests::rejected(), cx);
                 assert!(s.store.read_with(cx, |m, _| m.sites.form.is_none()));
                 s.wait(cx, |m| {
                     m.sites.form.as_ref() == Some(&form) && m.order.pane.current.is_none() && m.model.settled()

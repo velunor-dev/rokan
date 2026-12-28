@@ -5,7 +5,7 @@
 // Lock cleanup must close the notifications popover too. Leaving it open across a shell remount would mark new alerts
 // read on unlock. Fill the command bar before awaiting focus so a later pick or edit wins.
 //
-// Apply dock edits inside SettingsStore.setLayout, settling the full page catalogue before selecting a panel so a
+// Apply dock edits inside SettingsStore.editLayout, settling the full page catalogue before selecting a panel so a
 // first edit preserves tab order. Size-driven collapse and its overrides belong to this window only. Pane expansion
 // belongs to the tab and follows focus within it. Restore the layout before splitting or moving a pane.
 import AppKit

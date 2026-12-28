@@ -1660,7 +1660,6 @@ tray-pinned-count = { $n ->
     [one] { $n } pinned host
    *[other] { $n } pinned hosts
 }
-tray-counts-list = { $left }, { $right }
 tray-quit-message = Currently running: { $summary }. Quitting Rokan will end this activity.
 tray-quit-message-transfers = { tray-quit-message } Unfinished transfers will be canceled.
 tray-quit-unsaved = Unsaved files: { $names }. Their changes will be lost when you quit.
@@ -4063,10 +4062,7 @@ plugin-list-uninstalling = Uninstalling
 plugin-list-install-failed = Installation failed
 plugin-list-update-failed = Update failed
 plugin-list-uninstall-failed = Uninstallation failed
-plugin-list-still-using = Still using { $version }
 plugin-list-damaged = Damaged
-plugin-list-damaged-note = The installation record cannot be read
-plugin-list-newer-rokan = Needs a newer version of Rokan
 plugin-list-version = Plugin version { $version }
 plugin-list-version-unknown = Plugin version unknown
 plugin-list-files = View plugin files

@@ -33,14 +33,7 @@ class NumberedTextView: NSTextView, @MainActor NSTextStorageDelegate {
         textContainer?.widthTracksTextView = true
     }
 
-    func number(at offset: Int) -> Int {
-        var (low, high) = (0, starts.count)
-        while low < high {
-            let middle = (low + high) / 2
-            if starts[middle] <= offset { low = middle + 1 } else { high = middle }
-        }
-        return low
-    }
+    func number(at offset: Int) -> Int { starts.partition { $0 > offset } }
 
     func textStorage(
         _ storage: NSTextStorage, didProcessEditing mask: NSTextStorageEditActions, range: NSRange, changeInLength delta: Int
@@ -101,6 +94,17 @@ class NumberedTextView: NSTextView, @MainActor NSTextStorageDelegate {
     }
 
     func numberTop(_ height: CGFloat, in row: NSRect) -> CGFloat { row.minY }
+}
+
+extension Array {
+    func partition(_ passes: (Element) -> Bool) -> Int {
+        var (low, high) = (0, count)
+        while low < high {
+            let middle = (low + high) / 2
+            if passes(self[middle]) { high = middle } else { low = middle + 1 }
+        }
+        return low
+    }
 }
 
 private final class Stretches: NSATSTypesetter {

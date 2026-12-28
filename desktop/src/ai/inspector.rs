@@ -130,8 +130,7 @@ impl Render for Inspector {
         };
         column(theme).child(top).child(
             ui::scroll("ai-inspector", div().debug_selector(|| "ai-inspector".into()), ui::ScrollAxis::Vertical)
-                .edge_fade(Panel, theme)
-                .bg(theme.color(Panel))
+                .panel_fade(theme)
                 .flex_1()
                 .child(details.render(t("ui-ai-details"), None, values, theme))
                 .child(tier.flush().render(t("ui-ai-tier"), None, permissions, theme))

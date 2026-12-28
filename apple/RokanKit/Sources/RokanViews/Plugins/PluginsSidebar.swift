@@ -22,7 +22,7 @@ struct PluginsSidebar: View {
                 Task { await window.toggleDock(.leading, page: .plugins, settings: settings) }
             }
             RailGroups(groups: [[search], [PluginFilter.all, .installed, .updates, .hosts, .local].map { filter in
-                RailItem(identifier: filter.identifier, title: filter.title, icon: filter.icon, detail: "\(count(filter))",
+                RailItem(identifier: filter.identifier, title: pluginFilterTitle(filter: filter), icon: filter.icon, detail: "\(count(filter))",
                          selected: plugins.snapshot.filter == filter) { pick(filter) }
             }])
             .padding(.top, Rail.edge)
@@ -57,7 +57,7 @@ struct PluginsSidebar: View {
     }
 
     private func item(_ filter: PluginFilter) -> some View {
-        SidebarItem(title: filter.title, identifier: filter.identifier, selected: plugins.snapshot.filter == filter,
+        SidebarItem(title: pluginFilterTitle(filter: filter), identifier: filter.identifier, selected: plugins.snapshot.filter == filter,
                     count: SidebarModel.count(count(filter))) {
             Image(icon: filter.icon).resizable().scaledToFit().foregroundStyle(settings.theme.color(.textSecondary)).accessibilityHidden(true)
         } action: { pick(filter) }

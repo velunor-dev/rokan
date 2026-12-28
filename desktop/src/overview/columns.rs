@@ -5,7 +5,7 @@ use super::*;
 use gpui_kit::base::FocusTrapElement as _;
 use rokan_app::settings::{ColumnsEdit, TableState};
 use std::collections::HashMap;
-use ui::table_layout::{Column, merge};
+use ui::table_layout::{Column, column_handle, merge, snapped};
 
 pub fn resolve_columns(defs: &[rokan_app::hosts::ColumnDef], table: Option<&TableState>, scale: f32) -> Vec<Column> {
     let mut cols = merge(defs, table.map(|t| t.columns.clone()).unwrap_or_default());
@@ -51,9 +51,6 @@ pub(super) fn movable(axis: gpui_kit::Axis, store: &Entity<Store>, theme: &Theme
         move |(from, to): &(String, String), _, cx| edit(&store, arrange(store.read(cx), from, to), cx),
     )
 }
-fn snapped(width: f32, min: u32) -> u32 {
-    ((width / 8.).round() as u32).max(min.div_ceil(8)) * 8
-}
 impl HostsView {
     fn resize(&self, resized: HashMap<String, u32>, cx: &mut App) {
         let order = merged(self.store.read(cx)).into_iter().map(|c| c.id).collect();
@@ -82,30 +79,7 @@ impl HostsView {
         self.resize(resized, cx)
     }
     pub(super) fn handle(&self, c: &Column, theme: &Theme, cx: &Context<Self>) -> Div {
-        let m = &theme.metrics;
-        let scale = m.scale;
-        let min = c.min;
-        let id = c.id.clone();
-        let max = m.sheet_width;
-        ui::splitter(c.title.clone(), gpui_kit::Axis::Horizontal, c.width / max, max, theme)
-            .step(m.spacing[1] / max)
-            .limits(min as f32 * scale / max..=1.)
-            .on_preview(cx.listener({
-                let id = id.clone();
-                move |s, value: &f32, _, cx| {
-                    s.preview = Some((id.clone(), *value * max));
-                    cx.notify()
-                }
-            }))
-            .on_change(cx.listener(move |s, value: &f32, _, cx| {
-                s.preview = None;
-                s.resize([(id.clone(), snapped(*value * max / scale, min))].into(), cx);
-                cx.notify()
-            }))
-            .build()
-            .absolute()
-            .right_0()
-            .h_full()
+        column_handle(c, theme, cx, |s| &mut s.preview, |s, resized, cx| s.resize(resized, cx))
     }
     pub(super) fn chooser(&self, theme: &Theme, popup: ui::motion::Popup, w: &gpui_kit::Window, cx: &Context<Self>) -> AnyElement {
         let m = &theme.metrics;

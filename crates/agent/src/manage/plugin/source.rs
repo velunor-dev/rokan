@@ -48,7 +48,7 @@ use crate::exec::Program;
 use crate::manage::job::Output;
 use crate::manage::nginx::pgp;
 use crate::manage::packages::{self, Commands};
-use crate::manage::repository::{self, RepoTarget, existing, publish};
+use crate::manage::repository::{self, RepoTarget, existing, has, publish};
 use crate::manage::{Manager, Reply, file_error, files as disk};
 
 pub(crate) type File = (PathBuf, Vec<u8>);
@@ -135,14 +135,6 @@ fn of(manager: &Manager, id: &str, r: &StoredRelease) -> Result<Vec<File>, Strin
     let (source, target) = source.zip(target(manager)).ok_or("this package has no source for this system")?;
     let key = fs::read(loaded.dir.join(&source.key)).map_err(|e| format!("{}: {e}", source.key))?;
     Ok(files(&manager.etc, id, source, key, version, &target))
-}
-
-fn has(path: &Path, bytes: &[u8]) -> io::Result<Option<bool>> {
-    let meta = match path.symlink_metadata() {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-        meta => meta?,
-    };
-    Ok(Some(meta.is_file() && meta.len() == bytes.len() as u64 && fs::read(path)? == bytes))
 }
 
 fn delete(path: &Path) -> io::Result<()> {

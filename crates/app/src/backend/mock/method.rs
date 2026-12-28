@@ -157,7 +157,6 @@ pub const CHANGE_ROOT: &str = "change_root";
 pub const TEST_CONNECTION: &str = "test_connection";
 pub const TOUCH_CONNECTION: &str = "touch_connection";
 pub const TRUSTED_HOST_KEYS: &str = "trusted_host_keys";
-pub const UNLOCK_RECOVERY: &str = "unlock_recovery";
 pub const TRASH_FILE: &str = "trash_file";
 pub const UPLOAD: &str = "upload";
 pub const REMOVE_UPLOAD: &str = "remove_upload";

@@ -361,15 +361,14 @@ impl DocumentWindow {
                         let at = if matches!(at, PartAt::Before { .. }) { part.text.len() } else { 0 };
                         return Ok(Sought::There(vec![part], at..at, None));
                     }
-                    Seek::Line(target) => {
-                        let offset = document.locate(target.clone()).await?;
-                        if target.trim_end().ends_with(['%', '％']) {
-                            let part = document.part(PartAt::Around { offset }).await?;
+                    Seek::Line(target) => match document.locate(target.clone()).await? {
+                        at @ PartAt::Around { offset } => {
+                            let part = document.part(at).await?;
                             let at = part.text.floor_char_boundary(Held::new(&part).at(offset));
                             return Ok(Sought::There(vec![part], at..at, None));
                         }
-                        (offset, None)
-                    }
+                        PartAt::From { offset } | PartAt::Before { offset } => (offset, None),
+                    },
                     Seek::Find { query, from, forward } => {
                         let Some(found) = document.find(query.clone(), *from, *forward).await? else {
                             return Ok(Sought::Nothing);

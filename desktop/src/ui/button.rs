@@ -367,24 +367,16 @@ pub fn control(id: impl Into<ElementId>, label: impl Into<SharedString>, t: &The
 pub enum ActionState {
     Idle,
     Busy(Duration),
-    Success,
-    Error(SharedString),
 }
 pub fn action_button(mut button: Button, state: ActionState, t: &Theme) -> gpui_kit::Div {
-    let mut row = div().flex().items_center().gap(px(t.metrics.spacing[1]));
-    match state {
-        ActionState::Busy(elapsed) => {
-            button = button.disabled(true);
-            button.busy = elapsed >= Duration::from_millis(300);
-            if button.busy {
-                button.glyph = None;
-            }
+    if let ActionState::Busy(elapsed) = state {
+        button = button.disabled(true);
+        button.busy = elapsed >= Duration::from_millis(300);
+        if button.busy {
+            button.glyph = None;
         }
-        ActionState::Success => button = button.icon(Glyph::Check),
-        ActionState::Error(reason) => row = row.child(div().text_color(t.color(StatusAlert)).text_size(px(t.metrics.caption)).child(reason)),
-        ActionState::Idle => {}
     }
-    row.child(button.build(t))
+    div().flex().items_center().child(button.build(t))
 }
 #[cfg(test)]
 mod tests {

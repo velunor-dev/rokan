@@ -97,7 +97,7 @@ import Testing
         let host = TestStatusHost()
         defer { host.close(); fixture.model.shutdown() }
         let grants = [SecretGrant(name: "ops", tier: .readOnly), SecretGrant(name: "ops", tier: .full)]
-        let dialog = ConfirmDialog(title: SecretLabels.deleteTitle("edge"), description: L("ui-ai-secret-delete-note"),
+        let dialog = ConfirmDialog(title: "edge", description: L("ui-ai-secret-delete-note"),
                                    action: L("ui-ai-secret-delete"), danger: true,
                                    detail: AnyView(SecretGrantList(grants: grants)), cancel: {}, confirm: {})
         host.window.setContentSize(NSSize(width: 448, height: 320))

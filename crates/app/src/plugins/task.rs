@@ -7,7 +7,7 @@
 use rokan_core::collect::plugins::{InstalledPlugin, PluginFailure, PluginStep, PluginTask, UninstallOptions};
 
 use super::errors::{failure, step};
-use super::list::{PluginButton, PluginCommand, button};
+use super::list::{PluginButton, PluginCommand, button, newest};
 use super::say;
 use super::text::line;
 use crate::i18n::list;
@@ -92,7 +92,7 @@ impl Task<'_> {
 
     fn all(&self) -> Vec<PluginStep> {
         use PluginStep::*;
-        let release = self.plugin.and_then(|p| p.target.as_ref().or(p.current.as_ref()));
+        let release = self.plugin.and_then(newest);
         let source = self.at == Repository || release.is_some_and(|r| r.source_version.is_some());
         let with = |mut all: Vec<_>| {
             all.retain(|step| *step != Repository || source);

@@ -380,7 +380,7 @@ impl TrayCounts {
     }
 
     fn quit_summary(&self, lang: &str) -> Option<String> {
-        let summary = [
+        let counts: Vec<String> = [
             (self.ssh, "tray-ssh-count"),
             (self.local, "tray-local-count"),
             (self.batches, "tray-batches-count"),
@@ -392,18 +392,16 @@ impl TrayCounts {
         .into_iter()
         .filter(|(count, _)| *count > 0)
         .map(|(count, key)| Text::new(key).arg("n", Arg::Num(count.into())).render(lang))
-        .reduce(|left, right| {
-            Text::new("tray-counts-list")
-                .arg("left", Arg::Str(left))
-                .arg("right", Arg::Str(right))
-                .render(lang)
-        })?;
+        .collect();
+        if counts.is_empty() {
+            return None;
+        }
         let message = if self.transfers == 0 {
             "tray-quit-message"
         } else {
             "tray-quit-message-transfers"
         };
-        Some(Text::new(message).arg("summary", Arg::Str(summary)).render(lang))
+        Some(Text::new(message).arg("summary", Arg::Str(i18n::list(&counts, lang))).render(lang))
     }
 }
 

@@ -35,31 +35,11 @@ impl Detail {
             item
         });
         let more = (!detail.menu.is_empty()).then(|| {
-            let trigger = ui::icon_button(t("plugin-view-more"), Glyph::DotsThree, ui::IconButtonSize::Inline)
-                .id("plugins-detail-more")
-                .frame(m.h24, m.radius)
-                .look(ui::IconLook::Tool)
-                .trigger(theme);
+            let trigger = ui::tool_button("plugins-detail-more", "plugin-view-more", Glyph::DotsThree, m.h24, theme).trigger(theme);
             ui::menu(items.collect()).build("plugins-detail-menu", trigger, theme)
         });
-        div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .h(px(m.h44))
-            .pl(px(m.spacing[2]))
-            .pr(px(m.h32))
-            .gap(px(m.spacing[1]))
-            .child(mark(f.icons.get(&detail.id), px(m.icon), theme.color(Icon)))
-            .child(
-                ui::clipped("plugins-detail-name", detail.name.clone(), theme)
-                    .flex_1()
-                    .min_w_0()
-                    .text_size(px(m.title))
-                    .font_weight(ui::SEMIBOLD)
-                    .text_color(theme.color(TextEmphasis)),
-            )
-            .children(more)
+        let mark = mark(f.icons.get(&detail.id), px(m.icon), theme.color(Icon));
+        ui::detail_header(mark, "plugins-detail-name", detail.name.clone(), more, theme)
     }
 
     fn buttons(&self, detail: &PluginDetail, cx: &Context<Self>) -> Div {
@@ -165,10 +145,11 @@ impl Detail {
 
     fn hosts(&self, plugin: &str, hosts: &PluginHosts, cx: &Context<Self>) -> ui::DetailSection {
         let theme = self.store.read(cx).theme();
-        let note = hosts
-            .note
-            .clone()
-            .map(|text| note(text, theme).text_size(px(theme.metrics.caption)).text_color(theme.color(TextTertiary)));
+        let note = hosts.note.clone().map(|text| {
+            ui::detail_note(text, theme)
+                .text_size(px(theme.metrics.caption))
+                .text_color(theme.color(TextTertiary))
+        });
         let body = div().children(hosts.rows.iter().map(|host| self.host(plugin, host, cx))).children(note);
         let count = (!hosts.rows.is_empty()).then(|| hosts.rows.len().to_string());
         ui::detail_section(&self.store, "plugins-hosts", t("plugin-home-host"), count, body)
@@ -220,10 +201,6 @@ impl Detail {
     }
 }
 
-fn note(text: String, theme: &Theme) -> Div {
-    div().py(px(theme.metrics.spacing[0])).whitespace_normal().child(text)
-}
-
 fn term(term: &rokan_app::plugins::confirm::PluginTerm) -> (String, String, bool) {
     let text = [Some(&term.text), term.note.as_ref()].into_iter().flatten();
     let text = text.map(String::as_str).collect::<Vec<_>>().join(" · ");
@@ -243,11 +220,10 @@ impl Render for Detail {
         let hosts = detail.hosts.as_ref().filter(|hosts| !hosts.rows.is_empty() || hosts.note.is_some());
         let body = ui::scroll("plugins-detail", div().flex_1().min_h_0(), ui::ScrollAxis::Vertical)
             .handle(&self.scroll)
-            .edge_fade(Panel, theme)
-            .bg(theme.color(Panel))
+            .panel_fade(theme)
             .when(!detail.buttons.is_empty(), |e| e.child(self.buttons(detail, cx)))
             .when(!detail.about.is_empty(), |e| {
-                let about = note(detail.about.clone(), theme).text_color(theme.color(TextSecondary));
+                let about = ui::detail_note(detail.about.clone(), theme).text_color(theme.color(TextSecondary));
                 e.child(ui::detail_section(&self.store, "plugins-about", t("ui-plugins-about"), None, about))
             })
             .children(hosts.map(|hosts| self.hosts(&detail.id, hosts, cx)))

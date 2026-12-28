@@ -113,11 +113,6 @@ pub(super) fn allow(port: u16, udp: bool, source: Option<String>) -> Rule {
     }
 }
 
-pub(super) fn both(left: String, right: String, lang: &str) -> String {
-    let text = Text::new("tray-counts-list").arg("left", Arg::Str(left));
-    text.arg("right", Arg::Str(right)).render(lang)
-}
-
 fn same(one: &TunnelPeer, other: &TunnelPeer) -> bool {
     let settings = |peer: &TunnelPeer| (peer.host.clone(), peer.name.clone(), peer.dial.clone(), peer.kind.clone(), peer.opened);
     settings(one) == settings(other)
@@ -324,11 +319,11 @@ impl Talk {
         }
         for (id, sides) in [(if run { "tunnel-left" } else { "tunnel-kept" }, stuck), ("tunnel-left-used", used)] {
             for (name, what) in servers.names.iter().zip(sides) {
-                let Some(what) = what.into_iter().reduce(|left, right| both(left, right, lang)) else {
+                if what.is_empty() {
                     continue;
-                };
+                }
                 let text = Text::new(id).arg("name", Arg::Str(name.clone()));
-                left.sentences.push(text.arg("what", Arg::Str(what)).render(lang));
+                left.sentences.push(text.arg("what", Arg::Str(i18n::list(&what, lang))).render(lang));
             }
         }
         left

@@ -89,6 +89,10 @@ extension NSView {
     var testDescendants: [NSView] { subviews.flatMap { [$0] + $0.testDescendants } }
 }
 
+@MainActor func animates(_ key: String, _ view: NSView?) -> Bool {
+    ([view] + (view?.testDescendants ?? [])).contains { $0?.layer?.animation(forKey: key) != nil }
+}
+
 extension NSHostingView {
     func testWindow(width: CGFloat, height: CGFloat) -> NSWindow {
         sizingOptions = []

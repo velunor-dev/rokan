@@ -417,7 +417,7 @@ mod tests {
                 icon_button("More", Glyph::DotsThree, IconButtonSize::Inline)
                     .id("more")
                     .look(IconLook::Bare)
-                    .boxed(false)
+                    .unboxed()
                     .build(&f.theme),
             )
         });
@@ -532,19 +532,18 @@ mod tests {
         });
     }
     #[gpui_kit::test]
-    fn date_time_field_bounds(cx: &mut TestAppContext) {
+    fn date_time_field_starts_in_1970(cx: &mut TestAppContext) {
         let (_, cx) = fixture(cx, 100, |_, _| div());
         cx.update(|w, cx| {
-            let time = 1_795_932_120;
-            let field = date_time::DateTimeField::new("Date", time, time - 60, time + 60, w, cx);
-            for (delta, ok) in [(-86400, false), (-120, false), (-60, true), (0, true), (60, true), (120, false), (86400, false)] {
-                field.update(cx, |f, cx| f.set(time + delta, w, cx));
-                assert_eq!(field.read(cx).value(cx), ok.then_some(time + delta));
+            let field = date_time::DateTimeField::new("Date", 1_795_932_120, w, cx);
+            for (time, ok) in [(1_795_932_120, true), (0, true), (-172_800, false)] {
+                field.update(cx, |f, cx| f.set(time, w, cx));
+                assert_eq!(field.read(cx).value(cx), ok.then_some(time));
             }
         })
     }
     #[gpui_kit::test]
-    fn output_view_follow_prepend_and_cached_matches(cx: &mut TestAppContext) {
+    fn output_view_follow_and_cached_matches(cx: &mut TestAppContext) {
         let (f, cx) = fixture(cx, 100, |_, _| div());
 
         struct Output(output_view::OutputView, Entity<Fixture>);
@@ -574,22 +573,11 @@ mod tests {
         });
         let scroll = v.read_with(cx, |v, _| v.0.scroll.clone());
         assert_eq!(scroll.is_scrolled_to_end(), Some(true));
-        scroll.scroll_to_item_strict(500, gpui_kit::ScrollStrategy::Top);
-        draw(cx);
-        let first = scroll.logical_scroll_top_index();
-        v.update(cx, |v, cx| {
-            v.0.prepend(["line -2".into(), "line -1".into()]);
-            cx.notify()
-        });
-        for _ in 0..20 {
-            draw(cx)
-        }
-        assert_eq!(scroll.logical_scroll_top_index(), first + 2);
         v.update(cx, |v, _| {
             v.0.keyword("line");
-            assert_eq!(v.0.scans(), 1002);
+            assert_eq!(v.0.scans(), 1000);
             v.0.keyword("500");
-            assert_eq!(v.0.scans(), 2004);
+            assert_eq!(v.0.scans(), 2000);
         });
     }
 }

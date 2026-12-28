@@ -52,6 +52,10 @@ pub(crate) trait Wire {
         Instant::now()
     }
     fn send(&mut self, ip: IpAddr, method: RouteMethod, shot: Shot) -> Result<(), RouteFault>;
+    /// False when there is no room for another probe.
+    fn shoot(&mut self, ip: IpAddr, method: RouteMethod, shot: Shot) -> Result<bool, RouteFault> {
+        self.send(ip, method, shot).map(|()| true)
+    }
     fn wait(&mut self, wait: Duration) -> Result<Vec<Reply>, RouteFault>;
     fn retain(&mut self, keep: impl Fn(u16) -> bool);
 }

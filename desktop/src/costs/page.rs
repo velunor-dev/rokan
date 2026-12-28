@@ -73,7 +73,7 @@ impl Page {
             CostEmpty::First { title, text } => {
                 let add = |id, label, kind, start: CostFormStart| {
                     let store = self.store.clone();
-                    button(id, label, kind_icon(kind), Rc::new(move |w, cx| actions::open(&store, start.clone(), w, cx)))
+                    button(id, label, kind_icon(kind), Rc::new(move |w, cx| sheet::open(&store, start.clone(), w, cx)))
                 };
                 let host = add(
                     "costs-first-host",

@@ -21,13 +21,10 @@ pub(super) fn view(store: Entity<Store>, cx: &mut App) -> AnyView {
 }
 
 fn title(filter: PluginFilter) -> String {
-    t(match filter {
-        PluginFilter::All => "ui-plugins-all",
-        PluginFilter::Installed => "plugin-list-installed",
-        PluginFilter::Updates => "plugin-list-update",
-        PluginFilter::Hosts => "plugin-home-host",
-        PluginFilter::Local => "plugin-home-local",
-    })
+    match filter {
+        PluginFilter::All => t("ui-plugins-all"),
+        filter => plugin_filter_title(filter),
+    }
 }
 
 impl Page {

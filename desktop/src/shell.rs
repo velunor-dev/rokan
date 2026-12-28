@@ -1540,6 +1540,19 @@ pub(crate) mod tests {
         draw(cx);
     }
 
+    pub(crate) fn exists(id: impl Into<gpui_kit::ElementId>, cx: &mut VisualTestContext) -> bool {
+        use gpui_kit::test::TestWindowExt as _;
+        let id = id.into();
+        cx.update(|w, _| w.try_find(id).is_some())
+    }
+
+    pub(crate) fn appears(cx: &mut VisualTestContext, shown: impl Fn(&mut VisualTestContext) -> bool) {
+        crate::bridge::poll_until(|| {
+            draw(cx);
+            shown(cx)
+        })
+    }
+
     #[gpui_kit::test]
     fn entry_actions_dispatch(cx: &mut TestAppContext) {
         use gpui_kit::test::TestWindowExt as _;

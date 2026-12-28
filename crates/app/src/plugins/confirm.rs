@@ -18,8 +18,7 @@
 //! A script can run or read any file of the package, so every file without a role of its own says that.
 //! The viewer shows a script whole whatever its bytes: the engine takes a file that is not UTF-8, so calling such a
 //! script «not a text file» would hide what runs. Bytes that are not UTF-8 are marked like hidden characters.
-//! A dialog keeps the display text of one file. Offsets address bytes in that text. The index in each
-//! PluginFileRow identifies the file regardless of display order. The role may be empty.
+//! The index in each PluginFileRow identifies the file regardless of display order. The role may be empty.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -29,13 +28,14 @@ use rokan_core::collect::plugins::{InstalledPlugin, PluginFault, PluginRelease, 
 use rokan_core::collect::sites::Installer;
 use rokan_plugin_core::manifest::{Manifest, Port, Repository};
 
+use super::list::release;
 use super::official::{Bundle, sha256};
 use super::ports::{PortState, open_text, port_name, port_state};
 use super::text::{line, local, visible, visible_bytes};
 use super::{PluginText, manager_name, say};
 use crate::format::bytes;
 use crate::i18n::{Arg, Text, current_tag, list};
-use crate::manage::{FirewallView, OutputBlock};
+use crate::manage::FirewallView;
 use crate::theme::Theme;
 
 pub const WAIT: u32 = 3;
@@ -570,50 +570,23 @@ pub(crate) fn admit_file(b: &Bundle, installed: Option<&InstalledPlugin>, manage
             reason: PluginUnsupported::PackageManager,
         });
     }
-    match installed.and_then(|p| p.current.as_ref().or(p.target.as_ref())) {
+    match installed.and_then(release) {
         Some(r) if newer(&r.version, &m.version) => Err(PluginFault::Older { installed: r.version.clone() }),
         Some(r) if r.source == PluginSource::Official => Err(PluginFault::Official),
         _ => Ok(()),
     }
 }
 
-#[cfg(test)]
-thread_local! {
-    pub(crate) static FILE_RENDERS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-#[derive(Default)]
-pub(crate) struct FileReader {
-    index: Option<u32>,
-    text: String,
-}
-
-impl FileReader {
-    pub(crate) fn block(&mut self, b: &Bundle, index: u32, offset: u64, limit: u32) -> OutputBlock {
-        if self.index != Some(index) {
-            *self = Self::default();
-            let Some((path, data)) = files(b).nth(index as usize) else {
-                return OutputBlock::default();
-            };
-            #[cfg(test)]
-            FILE_RENDERS.set(FILE_RENDERS.get() + 1);
-            self.text = if path.ends_with(".js") || path.ends_with(".sh") || data.starts_with(b"#!") || !data.contains(&0) {
-                visible_bytes(data)
-            } else {
-                let size = bytes(data.len() as u64);
-                say("plugin-confirm-binary", &[("size", &size), ("sha256", &sha256(data))], current_tag())
-            };
-            self.index = Some(index);
-        }
-        let text = &self.text;
-        let start = (offset as usize).min(text.len());
-        let end = start.saturating_add(limit as usize).min(text.len());
-        OutputBlock {
-            next: end as u64,
-            bytes: text.as_bytes()[start..end].to_vec(),
-            ..OutputBlock::default()
-        }
+/// The whole text of one file, which can take a while: not for the main thread.
+pub(crate) fn file_text(b: &Bundle, index: u32) -> String {
+    let Some((path, data)) = files(b).nth(index as usize) else {
+        return String::new();
+    };
+    if !path.ends_with(".js") && !path.ends_with(".sh") && !data.starts_with(b"#!") && data.contains(&0) {
+        let size = bytes(data.len() as u64);
+        return say("plugin-confirm-binary", &[("size", &size), ("sha256", &sha256(data))], current_tag());
     }
+    visible_bytes(data)
 }
 
 #[cfg(test)]
@@ -628,21 +601,6 @@ mod tests {
 
     fn redis() -> &'static Bundle {
         embedded().iter().find(|b| b.package.manifest.id == "redis").unwrap()
-    }
-
-    fn whole(b: &Bundle, index: u32, step: u32) -> String {
-        let (mut text, mut offset) = (vec![], 0);
-        let mut reader = FileReader::default();
-        loop {
-            let block = reader.block(b, index, offset, step);
-            assert_eq!((block.first, block.truncated), (0, false));
-            if block.bytes.is_empty() {
-                return String::from_utf8(text).unwrap();
-            }
-            assert_eq!(block.next, offset + block.bytes.len() as u64);
-            text.extend(block.bytes);
-            offset = block.next;
-        }
     }
 
     const APT: Place = Place {
@@ -726,7 +684,7 @@ mod tests {
         );
         assert_eq!(rows.len(), redis().package.files.len() + 1);
         assert!(view.files.files.iter().all(|f| f.size.ends_with('B') && f.mark.is_none() && !f.changed));
-        assert_eq!(whole(redis(), 4, 1000).into_bytes(), redis().package.files[3].data);
+        assert_eq!(file_text(redis(), 4).into_bytes(), redis().package.files[3].data);
 
         assert_eq!(view.spoken_action, "安装到 1 台主机");
         assert_eq!(
@@ -803,7 +761,7 @@ mod tests {
     fn scripts_and_non_binary_files_mark_invalid_bytes() {
         for (path, data) in [("a.sh", b"a\xff\0".as_slice()), ("tool", b"#!\xff\0"), ("notes", b"hi\xff")] {
             let b = bundle(manifest(json!({})), &[(path, data)], PluginSource::File);
-            assert!(whole(&b, 1, 4).contains("⟨0xFF⟩"));
+            assert!(file_text(&b, 1).contains("⟨0xFF⟩"));
         }
     }
 
@@ -1032,17 +990,15 @@ mod tests {
         let b = bundle(manifest(json!({})), &files, PluginSource::File);
         let at = |path: &str| 1 + b.package.files.iter().position(|f| f.path == path).unwrap() as u32;
         let shown = "let a = 1; /*⟨U+202E⟩*/\n\t⟨U+001B⟩[2J数据⟨U+000D⟩\nx".repeat(50);
-        for step in [7, 1000, u32::MAX] {
-            assert_eq!(whole(&b, at("server.js"), step), shown);
-        }
-        assert_eq!(whole(&b, at("lib/a.js"), 1000), "/*⟨0xFF⟩*/ run()");
-        let binary = whole(&b, at("data.bin"), 1000);
+        assert_eq!(file_text(&b, at("server.js")), shown);
+        assert_eq!(file_text(&b, at("lib/a.js")), "/*⟨0xFF⟩*/ run()");
+        let binary = file_text(&b, at("data.bin"));
         assert!(
             !binary.contains('\n') && binary.contains("2 B") && binary.contains(&sha256(b"\xff\x00")),
             "{binary}"
         );
-        assert_eq!(whole(&b, 0, 1000).into_bytes(), b.package.manifest_json);
-        assert!(FileReader::default().block(&b, 9, 0, 1000).bytes.is_empty());
+        assert_eq!(file_text(&b, 0).into_bytes(), b.package.manifest_json);
+        assert_eq!(file_text(&b, 9), "");
         let paths: Vec<_> = installing(&b, APT, "en").files.files.into_iter().map(|f| f.path).collect();
         assert!(paths.contains(&"a⟨U+200B⟩.txt".into()), "{paths:?}");
     }

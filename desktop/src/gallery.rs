@@ -266,7 +266,7 @@ impl Samples<'_> {
                 choice("ui-panel-files"),
                 choice("ui-nav-transfers").detail("2"),
                 choice("ui-nav-forwards").detail("2"),
-                choice("ui-command-history").mark(TabMark::Alert),
+                choice("ui-command-history"),
             ]
             .into_iter()
             .enumerate()

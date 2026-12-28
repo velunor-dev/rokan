@@ -674,10 +674,6 @@ async fn scenes_show_their_state() {
     assert_eq!(install(&mock, DNF, redis, true).await, Err(refused(St::UninstallFailed)));
     let p = list(&mock, DNF).await.remove(0);
     assert_eq!((p.state, p.current, p.added), (St::UninstallFailed, before.current, before.added));
-    mock.set_plugin_scene(DNF, S::NoDocker);
-    assert!(list(&mock, DNF).await.is_empty());
-    let reason = PluginUnsupported::Docker;
-    assert_eq!(install(&mock, DNF, redis, true).await, Err(fault(PluginFault::Unsupported { reason })));
     mock.set_plugin_scene(APT, S::Many);
     let many = list(&mock, APT).await;
     assert_eq!(many.len(), 11);

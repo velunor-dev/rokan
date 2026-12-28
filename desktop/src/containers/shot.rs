@@ -55,43 +55,33 @@ pub fn prepare(page: ShotPage, shell: Entity<Shell>, w: &mut Window, cx: &mut Ap
         eprintln!("SHOT {name}: missing mock Docker host");
         return;
     }
-    let motion = shell.read(cx).store.read(cx).theme().motion;
     w.spawn(cx, async move |cx| {
-        for _ in 0..800 {
-            let Ok(ready) = cx.update(|_, cx| {
-                let shell = shell.read(cx);
-                let s = shell.store.read(cx);
-                let c = s.features.containers.read(cx);
-                match page {
-                    ContainerStates => c.snapshot.status == ContainerStatus::PermissionDenied,
-                    ContainerImages | ContainerVolumes if c.snapshot.status == ContainerStatus::Ready => {
-                        let tab = if page == ContainerImages { Tab::Images } else { Tab::Volumes };
-                        if c.snapshot.tab != tab {
-                            c.model.set_tab(tab);
-                            false
-                        } else {
-                            c.rows().len() == 5 && c.selected().is_some()
-                        }
+        page.wait(cx, |_, cx| {
+            let shell = shell.read(cx);
+            let s = shell.store.read(cx);
+            let c = s.features.containers.read(cx);
+            match page {
+                ContainerStates => c.snapshot.status == ContainerStatus::PermissionDenied,
+                ContainerImages | ContainerVolumes if c.snapshot.status == ContainerStatus::Ready => {
+                    let tab = if page == ContainerImages { Tab::Images } else { Tab::Volumes };
+                    if c.snapshot.tab != tab {
+                        c.model.set_tab(tab);
+                        false
+                    } else {
+                        c.rows().len() == 5 && c.selected().is_some()
                     }
-                    ContainerRun if logs_ready(s, cx) => {
-                        if c.snapshot.sheet.is_none() {
-                            c.model.present(Some(ContainerSheet::Run), sample().image)
-                        }
-                        shell.sheet.is_some()
-                    }
-                    ShotPage::Containers | ContainerLogs => logs_ready(s, cx),
-                    _ => false,
                 }
-            }) else {
-                return;
-            };
-            if ready {
-                let _ = cx.update(|w, _| page.after_transition(motion, w));
-                return;
+                ContainerRun if logs_ready(s, cx) => {
+                    if c.snapshot.sheet.is_none() {
+                        c.model.present(Some(ContainerSheet::Run), sample().image)
+                    }
+                    shell.sheet.is_some()
+                }
+                ShotPage::Containers | ContainerLogs => logs_ready(s, cx),
+                _ => false,
             }
-            cx.background_executor().timer(std::time::Duration::from_millis(10)).await
-        }
-        eprintln!("SHOT {name}: timeout")
+        })
+        .await
     })
     .detach()
 }

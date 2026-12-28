@@ -2,11 +2,7 @@
 //! Anchor the chart once the process list is ready so its startup samples cannot displace the tapered tail.
 use super::*;
 use crate::{shell::Shell, shot::ShotPage};
-use rokan_app::{
-    app::AppPage,
-    backend::mock::{MockAgentMode, MockMonitorMode},
-};
-use std::time::Duration;
+use rokan_app::{app::AppPage, backend::mock::MockAgentMode};
 
 impl super::store::MonitorStore {
     pub(super) fn seed_axes(&mut self, model: &rokan_app::monitor::Monitor) {
@@ -79,7 +75,6 @@ pub fn prepare(page: ShotPage, shell: Entity<Shell>, window: &mut Window, cx: &m
     let name = page.name();
     let root = shell.read(cx).store.clone();
     let core = root.read(cx).core().clone();
-    let motion = root.read(cx).theme().motion;
     let local = page == MonitorLocal;
     let chart = matches!(page, MonitorLocal | Widgets | SudoPrompt);
     let uninstall = page == AgentUninstall;
@@ -108,8 +103,7 @@ pub fn prepare(page: ShotPage, shell: Entity<Shell>, window: &mut Window, cx: &m
     };
     window
         .spawn(cx, async move |cx| {
-            if page == SudoPrompt && !core.mock_agent(id.clone(), MockAgentMode::Password) || uninstall && !core.mock_monitor(id.clone(), MockMonitorMode::Demo)
-            {
+            if page == SudoPrompt && !core.mock_agent(id.clone(), MockAgentMode::Password) || uninstall && !core.mock_monitor(id.clone()) {
                 eprintln!("SHOT {name}: mock setup failed");
                 return;
             }
@@ -130,111 +124,104 @@ pub fn prepare(page: ShotPage, shell: Entity<Shell>, window: &mut Window, cx: &m
             let mut fed = false;
             let mut prepared = false;
             let mut requested = false;
-            for _ in 0..1500 {
-                let Ok(ready) = cx.update(|w, cx| {
-                    let s = root.read(cx);
-                    let monitor = s.features.monitor.read(cx);
-                    if !prepared {
-                        if monitor.points.len() < 2
-                            || !monitor.host.as_ref().is_some_and(|h| {
-                                h.usage.connection == id
-                                    && (page == Widgets
-                                        || h.gpus.len()
-                                            == if local {
-                                                1
-                                            } else if uninstall {
-                                                0
-                                            } else {
-                                                2
-                                            })
-                            })
+            let mut shown = |w: &mut Window, cx: &mut App| {
+                let s = root.read(cx);
+                let monitor = s.features.monitor.read(cx);
+                if !prepared {
+                    if monitor.points.len() < 2
+                        || !monitor.host.as_ref().is_some_and(|h| {
+                            h.usage.connection == id
+                                && (page == Widgets
+                                    || h.gpus.len()
+                                        == if local {
+                                            1
+                                        } else if uninstall {
+                                            0
+                                        } else {
+                                            2
+                                        })
+                        })
+                    {
+                        return false;
+                    }
+                    if page != Widgets {
+                        let Some(view) = shell.read(cx).terminal_page.read(cx).views.get(&session).map(|v| v.read(cx)) else {
+                            return false;
+                        };
+                        if !fed {
+                            fed = view.drawn_generation() > 0
+                                && core.mock_feed(session.clone(), format!("\x1b[2J\x1b[H{prompt}{output}\r\n{prompt}").into_bytes());
+                            return false;
+                        }
+                        if !view.has_line(output.rsplit("\r\n").next().unwrap()) {
+                            return false;
+                        }
+                    }
+                    if page == SudoPrompt && !crate::processes::shot::ready(s, &id, cx) {
+                        return false;
+                    }
+                    let Some(dock) = shell.read(cx).dock().cloned() else { return false };
+                    match page {
+                        MonitorLocal => dock.update(cx, |d, cx| d.toggle(Dock::Bottom, w, cx)),
+                        Widgets => root.read(cx).features.monitor.clone().update(cx, |s, cx| {
+                            s.editing = true;
+                            cx.notify()
+                        }),
+                        SystemConfig | BenchConfirm | BenchResult | BenchCompare | AgentStates | AgentUninstall => {
+                            dock.update(cx, |d, cx| d.activate("system", cx))
+                        }
+                        SudoPrompt => agent::install_agent(&crate::shortcuts::InstallAgent { connection: id.clone() }, w, cx),
+                        _ => return false,
+                    }
+                    prepared = true;
+                    return false;
+                }
+                if chart && !can_seed(monitor) {
+                    return false;
+                }
+                match page {
+                    MonitorLocal => crate::processes::shot::ready(s, &id, cx) && monitor.points.last().is_some_and(|p| p.rx > Some(0) && p.tx > Some(0)),
+                    Widgets => monitor.editing,
+                    SystemConfig => monitor.summary.dock.is_none() && core.monitor().info(id.clone()).iter().any(|l| l.group == InfoGroup::Gpu),
+                    BenchConfirm | BenchResult | BenchCompare => {
+                        if !requested && monitor.summary.dock.is_none() {
+                            requested = crate::bench::shot::present(page, &root, w, cx);
+                        }
+                        requested && shell.read(cx).sheet.is_some()
+                    }
+                    SudoPrompt => s
+                        .prompts()
+                        .pending
+                        .iter()
+                        .any(|p| matches!(p.kind, rokan_app::prompts::PromptKind::Sudo { .. })),
+                    AgentUninstall if requested => shell.read(cx).sheet.is_some(),
+                    AgentUninstall | AgentStates => {
+                        if monitor.summary.dock.is_some()
+                            || !core
+                                .monitor()
+                                .agent(id.clone())
+                                .is_some_and(|a| a.state == MonitorAgentState::Running && !a.failed)
                         {
                             return false;
                         }
-                        if page != Widgets {
-                            let Some(view) = shell.read(cx).terminal_page.read(cx).views.get(&session).map(|v| v.read(cx)) else {
-                                return false;
-                            };
-                            if !fed {
-                                fed = view.drawn_generation() > 0
-                                    && core.mock_feed(session.clone(), format!("\x1b[2J\x1b[H{prompt}{output}\r\n{prompt}").into_bytes());
-                                return false;
-                            }
-                            if !view.has_line(output.rsplit("\r\n").next().unwrap()) {
-                                return false;
-                            }
-                        }
-                        if page == SudoPrompt && !crate::processes::shot::ready(s, &id, cx) {
+                        if uninstall {
+                            agent::confirm(id.clone(), w, cx);
+                            requested = true;
                             return false;
                         }
-                        let Some(dock) = shell.read(cx).dock().cloned() else { return false };
-                        match page {
-                            MonitorLocal => dock.update(cx, |d, cx| d.toggle(Dock::Bottom, w, cx)),
-                            Widgets => root.read(cx).features.monitor.clone().update(cx, |s, cx| {
-                                s.editing = true;
-                                cx.notify()
-                            }),
-                            SystemConfig | BenchConfirm | BenchResult | BenchCompare | AgentStates | AgentUninstall => {
-                                dock.update(cx, |d, cx| d.activate("system", cx))
-                            }
-                            SudoPrompt => agent::install_agent(&crate::shortcuts::InstallAgent { connection: id.clone() }, w, cx),
-                            _ => return false,
-                        }
-                        prepared = true;
-                        return false;
+                        true
                     }
-                    if chart && !can_seed(monitor) {
-                        return false;
-                    }
-                    match page {
-                        MonitorLocal => crate::processes::shot::ready(s, &id, cx) && monitor.points.last().is_some_and(|p| p.rx > Some(0) && p.tx > Some(0)),
-                        Widgets => monitor.editing,
-                        SystemConfig => monitor.summary.dock.is_none() && core.monitor().info(id.clone()).iter().any(|l| l.group == InfoGroup::Gpu),
-                        BenchConfirm | BenchResult | BenchCompare => {
-                            if !requested && monitor.summary.dock.is_none() {
-                                requested = crate::bench::shot::present(page, &root, w, cx);
-                            }
-                            requested && shell.read(cx).sheet.is_some()
-                        }
-                        SudoPrompt => s
-                            .prompts()
-                            .pending
-                            .iter()
-                            .any(|p| matches!(p.kind, rokan_app::prompts::PromptKind::Sudo { .. })),
-                        AgentUninstall if requested => shell.read(cx).sheet.is_some(),
-                        AgentUninstall | AgentStates => {
-                            if monitor.summary.dock.is_some()
-                                || !core
-                                    .monitor()
-                                    .agent(id.clone())
-                                    .is_some_and(|a| a.state == MonitorAgentState::Running && !a.failed)
-                            {
-                                return false;
-                            }
-                            if uninstall {
-                                agent::confirm(id.clone(), w, cx);
-                                requested = true;
-                                return false;
-                            }
-                            true
-                        }
-                        _ => false,
-                    }
-                }) else {
-                    return;
-                };
-                if ready {
-                    let _ = cx.update(|w, cx| {
-                        if chart {
-                            seed(&root, cx);
-                        }
-                        page.after_transition(motion, w)
-                    });
-                    return;
+                    _ => false,
                 }
-                cx.background_executor().timer(Duration::from_millis(10)).await;
-            }
-            eprintln!("SHOT {name}: timed out waiting for monitor");
+            };
+            page.wait(cx, |w, cx| {
+                let shown = shown(w, cx);
+                if shown && chart {
+                    seed(&root, cx);
+                }
+                shown
+            })
+            .await
         })
         .detach()
 }
@@ -264,7 +251,7 @@ fn monitor_shots_and_agent_close_on_lock(cx: &mut gpui_kit::TestAppContext) {
         }
         cx.update(|w, cx| crate::shot::prepare(page, shell.clone(), w, cx));
         wait_until(cx, |cx| {
-            cx.executor().advance_clock(Duration::from_millis(10));
+            cx.executor().advance_clock(std::time::Duration::from_millis(10));
             root.read_with(cx, |s, cx| {
                 let m = s.features.monitor.read(cx);
                 match page {

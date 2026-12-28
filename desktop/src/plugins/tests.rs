@@ -354,12 +354,12 @@ fn the_reader_shows_whole_files_and_gives_the_focus_back(cx: &mut TestAppContext
     click(cx, "plugins-files");
     let reader = s.reader(cx);
     let confirm = s.install().confirm;
-    let bytes = |index: usize| s.plugins.file(confirm.ticket, confirm.files.files[index].index, 0, files::BLOCK).bytes;
-    assert_eq!(copied(cx).as_bytes(), bytes(0));
+    let text = |index: usize| s.plugins.file(confirm.ticket, confirm.files.files[index].index);
+    assert_eq!(copied(cx), text(0));
     click(cx, ("plugins-file", 0usize));
     press("down", cx);
     assert_eq!(s.reader(cx), reader);
-    assert_eq!(copied(cx).as_bytes(), bytes(1));
+    assert_eq!(copied(cx), text(1));
     press("escape", cx);
     settles(cx, |cx| {
         cx.update(|w, _| w.try_find("plugins-copy").is_none() && w.find("plugins-files").focused() == Some(true))

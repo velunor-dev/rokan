@@ -805,8 +805,7 @@ pub(super) fn inspector(store: &Entity<ManageStore>, w: &mut Window, cx: &mut Ap
                 .child(base::SelectableText::new("domain", name.clone()))
         }));
     let mut body = ui::scroll("cert-inspector", div().size_full(), ui::ScrollAxis::Vertical)
-        .edge_fade(Panel, theme)
-        .bg(theme.color(Panel))
+        .panel_fade(theme)
         .text_size(px(d.body))
         .text_color(theme.color(Text))
         .child(controls(store, c, theme, cx))

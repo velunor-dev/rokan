@@ -38,8 +38,6 @@ private extension StoreScene {
     }
     var install: PluginInstall? { if case .install(let install) = store.dialog { install } else { nil } }
 
-    func shown(_ id: String) -> NSObject? { AX.find(id, in: frame.attachedSheet) }
-
     func host(_ name: String) throws -> String {
         try #require(stores.hosts.commandTargets().first { $0.name == name }?.id)
     }
@@ -49,11 +47,6 @@ private extension StoreScene {
         try await until { shown("plugin-cancel") != nil }
         try await until { install?.targets.contains { !$0.blocked } == true }
         return try #require(install)
-    }
-
-    func pressSheet(_ id: String) async throws {
-        try await until { shown(id).map(AX.enabled) == true }
-        AX.press(try #require(shown(id)))
     }
 }
 

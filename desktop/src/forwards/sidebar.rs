@@ -11,36 +11,15 @@ impl Render for Filter {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let feature = self.store.read(cx).features.forwards.clone();
         let input = self.input.get_or_insert_with(|| {
-            let field = ui::input_state(t("ui-forwards-filter"), t("ui-forwards-filter"), false, w, cx);
-            let model = feature.read(cx).model.clone();
-            let mut last = feature.read(cx).snapshot.filter.query.clone();
-            if !last.is_empty() {
-                ui::fill_input(&field, last.clone(), w, cx)
-            }
-            cx.observe(&field, move |_, field, cx| {
-                if !field.read(cx).is_composing() && ui::input_value(&field, cx).as_ref() != last {
-                    last = ui::input_value(&field, cx).to_string();
-                    let mut filter = model.state().filter;
-                    if filter.query != last {
-                        filter.query = last.clone();
-                        model.set_filter(filter)
-                    }
+            let write = |f: &Entity<ForwardsStore>, query, cx: &mut App| {
+                let model = &f.read(cx).model;
+                let mut filter = model.state().filter;
+                if filter.query != query {
+                    filter.query = query;
+                    model.set_filter(filter)
                 }
-            })
-            .detach();
-            cx.observe_in(&feature, w, |s, feature, w, cx| {
-                let query = &feature.read(cx).snapshot.filter.query;
-                if let Some(input) = &s.input
-                    && !input.read(cx).is_composing()
-                    && ui::input_value(input, cx).as_ref() != query
-                {
-                    let query = query.clone();
-                    ui::fill_input(input, query, w, cx)
-                }
-                cx.notify()
-            })
-            .detach();
-            field
+            };
+            ui::query_input(t("ui-forwards-filter"), &feature, |f| &f.snapshot.filter.query, write, w, cx)
         });
         let snap = &feature.read(cx).snapshot;
         let kind = snap.filter.kind.map(|k| k as usize + 1).unwrap_or(0);

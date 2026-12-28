@@ -28,7 +28,7 @@ import Testing
             window.orderFrontRegardless()
             let scene = Scene(fixture: fixture, stores: stores, delegate: delegate, controller: controller, window: window)
             try await scene.until { stores.hosts.snapshot.total == Fixture.Showcase.total }
-            #expect(fixture.app.mockMonitor(connection: Fixture.Showcase.hosts[0], mode: .demo))
+            #expect(fixture.app.mockMonitor(connection: Fixture.Showcase.hosts[0]))
             if let agent {
                 #expect(fixture.app.mockAgent(connection: Fixture.Showcase.hosts[0], mode: agent))
             }

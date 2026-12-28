@@ -2069,10 +2069,6 @@ impl Backend for RealBackend {
         })
     }
 
-    fn unlock_recovery(&self, words: Zeroizing<String>) -> BoxFuture<'_, BResult<RootKey>> {
-        self.keychain(move |chain| Ok(chain.unlock(Unlock::Recovery(&words))?.root().clone()))
-    }
-
     fn trusted_host_keys(&self, endpoint: Endpoint) -> BoxFuture<'_, BResult<Vec<PublicKey>>> {
         self.connection_op(move |vault| vault.trusted_host_keys(&endpoint))
     }
@@ -3027,12 +3023,11 @@ mod tests {
             let app = crate::app::App::with_backend(config.clone(), rec.clone(), Handle::current());
             app.start(crate::testing::system("en-US"));
             rec.until(|_| app.state().boot != crate::app::BootState::Starting).await;
-            assert_eq!(app.paused_key_count().await.unwrap(), 1);
             assert!(app.ai().keys().await.unwrap()[0].paused);
             let err = config.tools.list(&secret).await.err().unwrap();
             assert_eq!(err.message, crate::i18n::t("error-access-paused"));
-            app.resume_keys(vec![key.id.to_string()]).await.unwrap();
-            assert_eq!(app.paused_key_count().await.unwrap(), 0);
+            app.ai().resume_keys(Some(vec![key.id.to_string()])).await.unwrap();
+            assert!(!app.ai().keys().await.unwrap()[0].paused);
             assert!(config.tools.list(&secret).await.is_ok());
         }
     }

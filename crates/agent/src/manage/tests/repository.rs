@@ -1,7 +1,7 @@
 use super::*;
 use crate::manage::{
     job::Output,
-    repository::{existing, publish},
+    repository::{RepoTarget, existing, publish, target},
 };
 
 #[test]
@@ -31,4 +31,25 @@ fn a_withdrawal_leaves_what_was_there_before() {
     published.withdraw(&output);
     assert!(key.exists() && pin.exists() && !list.exists());
     assert_eq!(output.since(0), "");
+}
+
+#[test]
+fn targets() {
+    assert_eq!(
+        target("ID=ubuntu\nVERSION_CODENAME=noble", "x86_64"),
+        Some(RepoTarget::Apt {
+            distro: "ubuntu",
+            codename: "noble".into()
+        })
+    );
+    for id in ["rhel", "rocky", "almalinux", "centos", "ol"] {
+        assert_eq!(
+            target(&format!("ID={id}\nVERSION_ID=9.1"), "aarch64"),
+            Some(RepoTarget::Dnf {
+                major: "9".into(),
+                arch: "aarch64".into()
+            })
+        );
+    }
+    assert_eq!(target("ID=debian\nVERSION_CODENAME=../../bad", "x86_64"), None);
 }

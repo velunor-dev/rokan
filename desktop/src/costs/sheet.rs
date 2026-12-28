@@ -149,12 +149,7 @@ impl Dialog {
             _ => {}
         })
         .detach();
-        let label = if shown.kind == CostFormKind::Renew {
-            "ui-costs-new-due"
-        } else {
-            "ui-costs-due"
-        };
-        let due = DateField::new(store.clone(), t(label), false, w, cx);
+        let due = DateField::new(store.clone(), t(due_label(&shown)), false, w, cx);
         cx.subscribe(&due, |s: &mut Self, _, event: &DateEvent, _| match event {
             DateEvent::Change(text) => s.edit(CostFormChange::Due { text: text.clone() }),
             DateEvent::Left => s.edit(CostFormChange::Left { field: CostField::Due }),
@@ -394,11 +389,6 @@ impl Dialog {
 
     fn date(&self, theme: &Theme, cx: &Context<Self>) -> Div {
         let m = &theme.metrics;
-        let label = if self.shown.kind == CostFormKind::Renew {
-            "ui-costs-new-due"
-        } else {
-            "ui-costs-due"
-        };
         let source = self.shown.source.map(|source| {
             ui::seg_control(
                 "cost-source",
@@ -415,7 +405,7 @@ impl Dialog {
             Some(CostDueSource::Manual) => div().w(px(DATE * m.scale)).child(self.due.clone()),
             None => div().flex_1().min_w_0().child(self.due.clone()),
         });
-        labeled(t(label), theme)
+        labeled(t(due_label(&self.shown)), theme)
             .flex_1()
             .child(div().flex().items_start().gap(px(m.spacing[1])).children(source).children(field))
     }
@@ -530,7 +520,7 @@ impl Dialog {
             CostFormKind::Domains => {
                 let problem = self.problem(CostField::Domains);
                 let area = labeled(t("ui-cert-domains"), theme)
-                    .child(ui::text_area(&self.domains, DOMAIN_ROWS, true, problem.is_some(), theme))
+                    .child(ui::text_area(&self.domains, DOMAIN_ROWS, problem.is_some(), theme))
                     .children(problem.map(|text| ui::error_text_small("cost-domains", text.to_owned(), theme)))
                     .child(hint(t("ui-costs-domains-hint"), theme));
                 fields
@@ -552,6 +542,13 @@ impl Dialog {
                 fields.child(div().flex().flex_col().gap(px(m.spacing[0])).child(row).children(note))
             }
         }
+    }
+}
+
+fn due_label(form: &CostForm) -> &'static str {
+    match form.kind {
+        CostFormKind::Renew => "ui-costs-new-due",
+        _ => "ui-costs-due",
     }
 }
 

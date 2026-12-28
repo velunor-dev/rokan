@@ -6,7 +6,6 @@ use rokan_app::{
     app::AppPage,
     backend::mock::{MockAgentMode, MockRouteScene},
 };
-use std::time::Duration;
 
 fn enter(page: ShotPage, route: &RouteTest, id: impl Fn(&str) -> String) {
     use ShotPage::*;
@@ -45,7 +44,7 @@ pub(crate) fn prepare(page: ShotPage, shell: Entity<Shell>, w: &mut Window, cx: 
     }
     let store = shell.read(cx).store.clone();
     let core = store.read(cx).core().clone();
-    let (route, motion) = (core.route(), store.read(cx).theme().motion);
+    let route = core.route();
     core.mock_routes(match page {
         ShotPage::RouteServers => MockRouteScene::Servers,
         ShotPage::RouteProxy => MockRouteScene::Proxy,
@@ -65,29 +64,18 @@ pub(crate) fn prepare(page: ShotPage, shell: Entity<Shell>, w: &mut Window, cx: 
         core.sessions().connect(id(name));
     }
     w.spawn(cx, async move |cx| {
-        for _ in 0..1200 {
-            let Ok(done) = cx.update(|w, cx| {
-                if shell.read(cx).sheet.is_none() {
-                    if hosts.iter().all(|(name, _)| core.monitor().agent(id(name)).is_some()) {
-                        shell.update(cx, |s, cx| s.show(Some(AppPage::Overview), w, cx));
-                        enter(page, &route, &id);
-                        present(store.clone(), route.clone(), w, cx)
-                    }
-                    return false;
+        page.wait(cx, |w, cx| {
+            if shell.read(cx).sheet.is_none() {
+                if hosts.iter().all(|(name, _)| core.monitor().agent(id(name)).is_some()) {
+                    shell.update(cx, |s, cx| s.show(Some(AppPage::Overview), w, cx));
+                    enter(page, &route, &id);
+                    present(store.clone(), route.clone(), w, cx)
                 }
-                let done = route.snapshot().is_some_and(|shown| complete(page, &shown));
-                if done {
-                    page.after_transition(motion, w)
-                }
-                done
-            }) else {
-                return;
-            };
-            if done {
-                return;
+                return false;
             }
-            cx.background_executor().timer(Duration::from_millis(10)).await
-        }
+            route.snapshot().is_some_and(|shown| complete(page, &shown))
+        })
+        .await
     })
     .detach()
 }

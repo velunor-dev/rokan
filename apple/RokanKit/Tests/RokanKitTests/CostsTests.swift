@@ -40,8 +40,6 @@ private extension StoreScene {
         for change in changes { store.update { $0.editForm(change: change) } }
     }
 
-    func shown(_ id: String) -> NSObject? { AX.find(id, in: frame.attachedSheet) }
-
     func open(_ start: CostFormStart, showing ids: [String]) async throws {
         store.update { $0.openForm(start: start) }
         try await until { ids.allSatisfy { shown($0) != nil } }
@@ -148,9 +146,6 @@ private final class CountedCosts: Costs, @unchecked Sendable {
         table.scrollRowToVisible(0)
         let header = try #require(table.view(atColumn: 0, row: 0, makeIfNecessary: false) as? SectionCell)
         let below = try #require(table.view(atColumn: 0, row: count + 1, makeIfNecessary: false))
-        func animates(_ key: String, _ view: NSView?) -> Bool {
-            ([view] + (view?.testDescendants ?? [])).contains { $0?.layer?.animation(forKey: key) != nil }
-        }
         for open in [false, true, false, true] {
             let rows = total - (open ? 0 : count)
             header.onToggle?()
@@ -290,7 +285,7 @@ private final class CountedCosts: Costs, @unchecked Sendable {
         try await s.dismiss()
 
         try await s.open(.edit(id: StoreScene.cost(7)), showing: ["cost-source-registry", "cost-published"])
-        AX.press(try #require(s.shown("cost-source-manual")))
+        try await s.pressSheet("cost-source-manual")
         try await s.until { s.shown("cost-due") != nil && s.shown("cost-published") == nil }
         #expect(s.store.form?.source == .manual)
         try await s.dismiss()
@@ -298,7 +293,7 @@ private final class CountedCosts: Costs, @unchecked Sendable {
         try await s.open(.renew(id: StoreScene.cost(1)), showing: ["cost-due", "cost-amount", "cost-form-save"])
         #expect(s.shown("cost-vendor") == nil && s.shown("cost-amount").map(AX.name) == s.store.form?.amountLabel)
         let due = s.store.snapshot.sections.flatMap(\.rows).first { $0.id == StoreScene.cost(1) }?.due
-        AX.press(try #require(s.shown("cost-form-save")))
+        try await s.pressSheet("cost-form-save")
         try await s.until { s.store.form == nil && s.frame.attachedSheet == nil }
         #expect(s.store.snapshot.sections.flatMap(\.rows).first { $0.id == StoreScene.cost(1) }?.due != due)
     }
@@ -311,7 +306,7 @@ private final class CountedCosts: Costs, @unchecked Sendable {
         let sheet = try #require(s.frame.attachedSheet)
         s.edit(.due(text: "2028-2-3"))
         try await s.until { s.shown("cost-due").map(AX.value) == "2028-2-3" }
-        AX.press(try #require(s.shown("cost-due-calendar")))
+        try await s.pressSheet("cost-due-calendar")
         let days = calendarMonth(year: 2028, month: 2).days.map(\.date)
         let main = s.frame.contentRect(forFrameRect: s.frame.frame)
         try await s.until { days.allSatisfy { AX.frame("cost-due-\($0)", in: sheet).map { !$0.isEmpty && main.contains($0) } == true } }
@@ -334,7 +329,7 @@ private final class CountedCosts: Costs, @unchecked Sendable {
         try click("cost-due-2028-04-08")
         try await s.until { s.store.form?.due == "2028-04-08" && sheet.childWindows?.isEmpty != false }
 
-        AX.press(try #require(s.shown("cost-due-calendar")))
+        try await s.pressSheet("cost-due-calendar")
         try await s.until { s.shown("cost-due-month") != nil }
         try s.key(27, kVK_Escape, in: try #require(sheet.childWindows?.first))
         try await s.until { sheet.childWindows?.isEmpty != false }
@@ -349,7 +344,7 @@ private final class CountedCosts: Costs, @unchecked Sendable {
         s.edit(.name(text: "new"), .amount(text: "5"), .due(text: "2099-05-04"), .cycle(cycle: .custom), .every(text: "2"), .unit(unit: .month))
         try await s.until { s.store.form?.canSave == true && s.shown("cost-form-save").map(AX.enabled) == true && s.shown("cost-unit") != nil }
         let sheet = try #require(s.frame.attachedSheet)
-        AX.press(try #require(s.shown("cost-unit")))
+        try await s.pressSheet("cost-unit")
         try await s.until { s.shown("ui-costs-unit-year") != nil && sheet.firstResponder === sheet.contentView }
         #expect(sheet.childWindows?.isEmpty != false)
         try s.key(NSDownArrowFunctionKey, kVK_DownArrow, in: sheet)

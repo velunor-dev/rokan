@@ -71,6 +71,42 @@ pub fn input_state(label: impl Into<SharedString>, placeholder: impl Into<Shared
 
 const COMMAND_ROWS: usize = 4;
 
+/// A filter field on `source`: `write` gets what is typed, and `read` fills it, neither during an IME composition.
+pub fn query_input<V: 'static, S: 'static>(
+    label: String,
+    source: &Entity<S>,
+    read: fn(&S) -> &str,
+    write: fn(&Entity<S>, String, &mut App),
+    w: &mut Window,
+    cx: &mut Context<V>,
+) -> Entity<InputState> {
+    let input = input_state(label.clone(), label, false, w, cx);
+    fill_input(&input, read(source.read(cx)).to_owned(), w, cx);
+    let (owner, mut last) = (source.clone(), input_value(&input, cx));
+    cx.observe(&input, move |_, input, cx| {
+        let typed = input_value(&input, cx);
+        if !input.read(cx).is_composing() && typed != last {
+            write(&owner, typed.to_string(), cx);
+            last = typed
+        }
+    })
+    .detach();
+    let field = input.downgrade();
+    cx.observe_in(source, w, move |_, source, w, cx| {
+        let query = read(source.read(cx));
+        if let Some(input) = field.upgrade()
+            && !input.read(cx).is_composing()
+            && input_value(&input, cx).as_ref() != query
+        {
+            let query = query.to_owned();
+            fill_input(&input, query, w, cx)
+        }
+        cx.notify()
+    })
+    .detach();
+    input
+}
+
 pub fn command_input(label: impl Into<SharedString>, w: &mut Window, cx: &mut App) -> Entity<TextareaState> {
     let label = label.into();
     cx.new(|cx| {
@@ -596,6 +632,38 @@ mod tests {
         key(cx, "enter");
         key(cx, "escape");
         view.read_with(cx, |s, _| assert_eq!(s.events, [1, 0]));
+    }
+
+    #[gpui_kit::test]
+    fn a_filter_and_its_source_wait_for_the_end_of_a_composition(cx: &mut TestAppContext) {
+        let (view, cx) = fixture(cx, 100, |s, _| div().children(s.next.as_ref().map(|input| text_input(input, &s.theme).build())));
+        let source = cx.update(|_, cx| cx.new(|_| vec!["old".to_owned()]));
+        let input = view.update_in(cx, |s, w, cx| {
+            let write = |source: &Entity<Vec<String>>, text, cx: &mut App| source.update(cx, |s, _| s.push(text));
+            let input = query_input("Name".into(), &source, |s| s.last().unwrap(), write, w, cx);
+            s.next = Some(input.clone());
+            cx.notify();
+            input
+        });
+        let change = |text: &str, cx: &mut VisualTestContext| {
+            source.update(cx, |s, cx| {
+                s.push(text.into());
+                cx.notify()
+            });
+            draw(cx)
+        };
+        draw(cx);
+        view.read_with(cx, |_, cx| assert_eq!(input_value(&input, cx), "old"));
+        key(cx, "tab");
+        compose(cx, &input, "zhong");
+        change("new", cx);
+        source.read_with(cx, |s, _| assert_eq!(*s, ["old", "new"]));
+        key(cx, "enter");
+        let typed = view.read_with(cx, |_, cx| input_value(&input, cx));
+        assert!(typed.contains("zhong"), "{typed}");
+        source.read_with(cx, |s, _| assert_eq!(s.last().unwrap(), typed.as_ref()));
+        change("cleared", cx);
+        view.read_with(cx, |_, cx| assert_eq!(input_value(&input, cx), "cleared"));
     }
 
     #[gpui_kit::test]

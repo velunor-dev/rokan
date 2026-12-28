@@ -7,8 +7,8 @@
 
 use super::*;
 use crate::i18n::{current, list, t};
-use crate::plugins::confirm::{self, PluginFiles};
-use crate::plugins::list::{PluginCommand, stored};
+use crate::plugins::confirm::{self, PluginFiles, file_text};
+use crate::plugins::list::{PluginCommand, label, newest, release, stored, working};
 use crate::plugins::official::Bundle;
 use crate::plugins::say;
 use crate::plugins::text::{line, paragraph};
@@ -66,7 +66,6 @@ pub(super) struct Dialog {
     pub(super) view: PluginDialog,
     pub(super) action: Option<(Arc<rokan_plugin_core::manifest::Manifest>, String)>,
     subject: Option<Subject>,
-    reader: Arc<Mutex<confirm::FileReader>>,
 }
 
 struct Subject {
@@ -106,18 +105,12 @@ impl Dialog {
 
 impl Page {
     fn show_plugin(&mut self, view: PluginDialog, subject: Option<Subject>) {
-        self.plugin_dialog = Some(Dialog {
-            reader: Default::default(),
-            view,
-            subject,
-            action: None,
-        });
+        self.plugin_dialog = Some(Dialog { view, subject, action: None });
         self.plugin_dialog_version += 1;
     }
 
     pub(super) fn show_action(&mut self, action: (Arc<rokan_plugin_core::manifest::Manifest>, String), form: crate::plugins::form::PluginForm) {
         self.plugin_dialog = Some(Dialog {
-            reader: Default::default(),
             view: PluginDialog::Action { form },
             subject: None,
             action: Some(action),
@@ -183,12 +176,12 @@ impl ManageModel {
         });
     }
 
-    pub fn plugin_file(&self, ticket: u64, index: u32, offset: u64, limit: u32) -> OutputBlock {
-        self.visible(|s| {
-            let d = s.page.plugin_dialog.as_ref().filter(|d| d.ticket() == ticket)?;
-            Some((d.subject.as_ref()?.bundle.clone()?, d.reader.clone()))
-        })
-        .map_or_else(OutputBlock::default, |(b, reader)| reader.lock().unwrap().block(&b, index, offset, limit))
+    pub fn plugin_file(&self, ticket: u64, index: u32) -> String {
+        let package = self.visible(|s| {
+            let dialog = s.page.plugin_dialog.as_ref().filter(|d| d.ticket() == ticket)?;
+            dialog.subject.as_ref()?.bundle.clone()
+        });
+        package.map_or_else(String::new, |b| file_text(&b, index))
     }
 
     pub fn run_plugin_command(&self, id: String, command: PluginCommand) -> Arc<ManageWork> {
@@ -296,14 +289,10 @@ impl ManageModel {
                     _ => return false,
                 },
                 PluginCommand::ForceRemove if matches!(p.state, PluginState::UninstallFailed | PluginState::Damaged) => PluginTask::Uninstall,
-                PluginCommand::Uninstall if !plugins::working(p) && p.state != PluginState::Damaged => PluginTask::Uninstall,
+                PluginCommand::Uninstall if !working(p) && p.state != PluginState::Damaged => PluginTask::Uninstall,
                 _ => return false,
             };
-            let release = if task == PluginTask::Uninstall {
-                p.current.as_ref().or(p.target.as_ref())
-            } else {
-                p.target.as_ref()
-            };
+            let release = if task == PluginTask::Uninstall { release(p) } else { p.target.as_ref() };
             let version = release.map(|r| r.version.clone()).unwrap_or_default();
             let subject = Subject {
                 id: id.clone(),
@@ -339,7 +328,7 @@ fn removal(p: &InstalledPlugin, name: &str, host: &str, services: Vec<String>, f
     } else {
         say("plugin-uninstall-message", &[("host", host)], lang)
     };
-    if p.current.as_ref().or(p.target.as_ref()).is_some_and(|r| r.source == PluginSource::File) {
+    if release(p).is_some_and(|r| r.source == PluginSource::File) {
         message.push_str(&format!("\n{} · {}", say("plugin-confirm-local", &[], lang), line(&p.id)));
     }
     let packages: Vec<_> = p.added.iter().map(|name| line(name)).collect();
@@ -452,7 +441,7 @@ impl ManageModel {
                 self.load_plugins(true).await;
                 self.change(|s| {
                     if subject.matches(s) {
-                        s.page.issue = Some(manage_issue(ManageFailure::transport(fault), t(plugins::label(&subject.task))));
+                        s.page.issue = Some(manage_issue(ManageFailure::transport(fault), t(label(&subject.task))));
                     } else if let Some(h) = s.plugins.get_mut(&access.host)
                         && h.entry(&subject.id).is_some()
                     {
@@ -482,7 +471,7 @@ impl ManageModel {
                     } else {
                         subject.error_title()
                     };
-                    let stored = subject.entry.as_ref().and_then(plugins::newest).and_then(stored);
+                    let stored = subject.entry.as_ref().and_then(newest).and_then(stored);
                     s.page.plugin_error(title, ManageFailure::plugin(&fault, &subject.id, stored.as_ref()));
                 }
                 ManageError::Failed { message } => s

@@ -1129,23 +1129,6 @@ impl App {
         self.unlock_at(self.lock_epoch(), Zeroizing::new(password)).await;
     }
 
-    pub async fn unlock_recovery(&self, words: String) -> Result<(), AppError> {
-        let epoch = self.lock_epoch();
-        let words = Zeroizing::new(words);
-        self.exec(|core| async move {
-            let _ops = core.ops.lock().await;
-            let generation = core.attempt(epoch, false).ok_or_else(locked)?;
-            let result = match core.backend.unlock_recovery(words).await {
-                Ok(root) => core.install(generation, root).await,
-                Err(e) => Err(e),
-            };
-            let answer = result.as_ref().map(|_| ()).map_err(failed);
-            core.attempted(result, false);
-            answer
-        })
-        .await
-    }
-
     pub async fn reset_password(&self, words: String, new_password: String) {
         self.reset_password_at(self.lock_epoch(), Zeroizing::new(words), Zeroizing::new(new_password))
             .await;
@@ -1187,24 +1170,6 @@ impl App {
     pub fn dismiss_restore_record(&self) -> Result<(), AppError> {
         self.core.admit_unlocked()?;
         self.core.dismiss_restore_record()
-    }
-
-    pub async fn undo_restore(&self) -> Result<Inspected, AppError> {
-        let path = self
-            .restore_record()
-            .and_then(|r| r.undo)
-            .ok_or_else(|| app_error(&Text::new("error-restore-stale")))?;
-        self.inspect_backup(path, None, None).await
-    }
-
-    pub async fn paused_key_count(&self) -> Result<u32, AppError> {
-        Ok(self.ai.keys().await?.iter().filter(|k| k.paused && k.revoked_at.is_none()).count() as u32)
-    }
-    pub async fn resume_keys(&self, ids: Vec<String>) -> Result<(), AppError> {
-        self.ai.resume_keys(Some(ids)).await
-    }
-    pub async fn resume_all_keys(&self) -> Result<(), AppError> {
-        self.ai.resume_keys(None).await
     }
 
     pub async fn restore_backup(&self, token: u64) -> Result<(), AppError> {

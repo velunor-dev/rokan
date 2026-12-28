@@ -347,8 +347,7 @@ impl Render for Inspector {
                     div().debug_selector(|| "container-details".into()).flex_1().min_h_0(),
                     ui::ScrollAxis::Vertical,
                 )
-                .edge_fade(Panel, theme)
-                .bg(theme.color(Panel))
+                .panel_fade(theme)
                 .child(body),
             )
     }

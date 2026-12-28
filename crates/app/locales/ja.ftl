@@ -1875,7 +1875,6 @@ tray-pinned-count =
     { $n ->
        *[other] 固定ホスト { $n } 台
     }
-tray-counts-list = { $left }、{ $right }
 tray-quit-message = 実行中の項目は { $summary } です。Rokan を終了するとすべて終了します。
 tray-quit-message-transfers = { tray-quit-message } 未完了の転送はキャンセルされます。
 tray-quit-unsaved = 未保存のファイル：{ $names }。終了すると変更は失われます。
@@ -4589,10 +4588,7 @@ plugin-list-uninstalling = アンインストール中
 plugin-list-install-failed = インストール失敗
 plugin-list-update-failed = 更新失敗
 plugin-list-uninstall-failed = アンインストール失敗
-plugin-list-still-using = { $version } を引き続き使用中
 plugin-list-damaged = 破損
-plugin-list-damaged-note = インストール記録を読み取れません
-plugin-list-newer-rokan = 新しいバージョンの Rokan が必要
 plugin-list-version = プラグインのバージョン { $version }
 plugin-list-version-unknown = プラグインのバージョン不明
 plugin-list-files = プラグインのファイルを表示

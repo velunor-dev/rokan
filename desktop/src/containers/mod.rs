@@ -103,7 +103,7 @@ fn more(items: Vec<ui::MenuItem>, theme: &Theme) -> AnyElement {
             ui::icon_button(t("ui-more"), Glyph::DotsThree, ui::IconButtonSize::Inline)
                 .id("more")
                 .look(ui::IconLook::Bare)
-                .boxed(false)
+                .unboxed()
                 .trigger(theme),
             theme,
         )

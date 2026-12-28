@@ -243,7 +243,7 @@ import RokanCore
     }
 
     public func setCostCurrency(_ code: String?) async throws {
-        try await apply { try await model.setCostCurrency(currency: code.map { .code(code: $0) } ?? CostCurrency.none) }
+        try await apply { try await model.setCostCurrency(code: code) }
     }
 
     public func currencyChoices() -> [CurrencyChoice] {

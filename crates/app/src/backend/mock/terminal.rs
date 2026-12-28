@@ -100,10 +100,6 @@ impl Drop for LinkHandle {
 }
 
 impl MockBackend {
-    pub fn set_terminal_script(&self, script: Vec<u8>) {
-        self.lock().script = script;
-    }
-
     pub fn emit_session(&self, open: u32, event: SessionEvent) {
         let events = usize::try_from(open)
             .ok()
@@ -205,7 +201,7 @@ impl MockBackend {
         redial: Option<Redial>,
         startup_once: Option<String>,
     ) -> (Box<dyn TerminalLink>, Option<Line>) {
-        let (script, close_delay, shell, sent) = {
+        let (close_delay, shell, sent) = {
             let state = self.lock();
             let revision = |connection| state.remotes.get(&connection).map_or(0, |remote| remote.lock().revision);
             let route = ssh.map(|(_, connection)| Route(vec![(connection, revision(connection))]));
@@ -228,11 +224,8 @@ impl MockBackend {
                     }
                 }
             }
-            (state.script.clone(), state.close_delay, shell, sent)
+            (state.close_delay, shell, sent)
         };
-        if !script.is_empty() {
-            terminal.feed(&script);
-        }
         let link = Arc::new(MockTerminalLink {
             close_delay,
             session: ssh.map(|(session, _)| session),

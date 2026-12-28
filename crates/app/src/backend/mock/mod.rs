@@ -240,28 +240,14 @@ pub enum MockEntry {
 #[cfg(feature = "mock")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
-pub enum MockMonitorMode {
-    Demo,
-    Slow,
-    Paused,
-    Unsupported,
-}
-
-#[cfg(feature = "mock")]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum MockAgentMode {
     Unavailable,
     Absent,
     Stale,
     Stopped,
     Running,
-    Unsupported,
     Installing,
-    Upgrading,
     Denied,
-    AppOutdated,
-    Removing,
     Password,
     AbsentFails,
 }
@@ -271,10 +257,7 @@ pub enum MockAgentMode {
 #[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum MockProcessesMode {
     Demo,
-    Paused,
-    Unsupported,
     TooMany,
-    Failed,
 }
 
 #[cfg(feature = "mock")]
@@ -284,11 +267,6 @@ pub enum MockSignalAnswer {
     Sent,
     Gone,
     Denied,
-    Changed,
-    Foreign,
-    Unknown,
-    Paused,
-    Failed,
 }
 
 #[cfg(feature = "mock")]
@@ -305,9 +283,6 @@ pub struct MockKeptOpen {
 pub enum MockKeeping {
     On,
     NoAgent,
-    Version,
-    Failed,
-    Encoding,
 }
 
 #[cfg(feature = "mock")]
@@ -315,9 +290,6 @@ pub enum MockKeeping {
 pub enum MockTransferStep {
     Started { total: u64, offset: u64 },
     Progress { moved: u64, total: u64 },
-    Verifying,
-    Lost,
-    Reconnected,
     Done,
     Failed,
     Exists,
@@ -477,7 +449,6 @@ struct State {
     dropped: HashMap<&'static str, u32>,
     expected: HashMap<&'static str, Zeroizing<String>>,
     matched: HashMap<&'static str, bool>,
-    script: Vec<u8>,
     sessions: Vec<(Uuid, Events)>,
     open_hook: Option<Arc<dyn Fn(Uuid) + Send + Sync>>,
     prompt: Option<PromptStep>,

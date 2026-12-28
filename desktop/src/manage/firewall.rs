@@ -316,7 +316,7 @@ impl State {
                         ui::icon_button(t("ui-more"), Glyph::DotsThree, ui::IconButtonSize::Toolbar)
                             .id("fw-more")
                             .look(ui::IconLook::Bare)
-                            .boxed(false)
+                            .unboxed()
                             .trigger(theme),
                         theme,
                     ),
@@ -657,49 +657,36 @@ pub(super) fn inspector(store: &Entity<ManageStore>, w: &mut Window, cx: &mut Ap
 
 pub(super) fn prepare(page: ShotPage, shell: Entity<Shell>, w: &mut Window, cx: &mut App, sample: fn(ShotPage, &mut ManageStore, &mut Context<ManageStore>)) {
     shot::setup(page, &shell, w, cx);
-    let root = shell.read(cx).store.read(cx);
-    let motion = root.theme().motion;
-    let store = root.features.manage.clone();
+    let store = shell.read(cx).store.read(cx).features.manage.clone();
     w.spawn(cx, async move |cx| {
         let mut settled = 0;
         let mut prepared = false;
-        for _ in 0..1200 {
-            let Ok(done) = cx.update(|w, cx| {
-                let m = store.read(cx);
-                if prepared {
-                    let sheet = m.firewall.editor.is_some() || m.firewall.guard.question.is_some() || m.firewall.guard.sheet.is_some();
-                    if sheet && shell.read(cx).sheet.is_none() {
-                        return false;
-                    }
-                    page.after_transition(motion, w);
-                    return true;
-                }
-                if m.firewall.view.is_none()
-                    || m.section() == ManageSection::Security && m.security.pane.state.is_none()
-                    || page != ShotPage::ManageSecurityInstalling && !m.model.settled()
-                {
-                    settled = 0;
-                    return false;
-                }
-                if page == ShotPage::ManageSecurityInstalling && settled < 30 {
-                    settled += 1;
-                    return false;
-                }
-                store.update(cx, |m, cx| {
-                    sample(page, m, cx);
-                    m.sync(m.model.state(), cx);
-                    cx.notify()
-                });
-                prepared = true;
-                false
-            }) else {
-                return;
-            };
-            if done {
-                return;
+        page.wait(cx, |_, cx| {
+            let m = store.read(cx);
+            if prepared {
+                let sheet = m.firewall.editor.is_some() || m.firewall.guard.question.is_some() || m.firewall.guard.sheet.is_some();
+                return !sheet || shell.read(cx).sheet.is_some();
             }
-            cx.background_executor().timer(Duration::from_millis(10)).await
-        }
+            if m.firewall.view.is_none()
+                || m.section() == ManageSection::Security && m.security.pane.state.is_none()
+                || page != ShotPage::ManageSecurityInstalling && !m.model.settled()
+            {
+                settled = 0;
+                return false;
+            }
+            if page == ShotPage::ManageSecurityInstalling && settled < 30 {
+                settled += 1;
+                return false;
+            }
+            store.update(cx, |m, cx| {
+                sample(page, m, cx);
+                m.sync(m.model.state(), cx);
+                cx.notify()
+            });
+            prepared = true;
+            false
+        })
+        .await
     })
     .detach()
 }

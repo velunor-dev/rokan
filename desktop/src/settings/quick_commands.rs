@@ -244,7 +244,7 @@ impl SettingsView {
                             .child(group),
                     )
                     .child(t("ui-quick-command"))
-                    .child(ui::text_area(&e.command, COMMAND_ROWS, true, invalid, theme))
+                    .child(ui::text_area(&e.command, COMMAND_ROWS, invalid, theme))
                     .when(invalid, |d| {
                         d.child(ui::error_text("quick-command-required", t("ui-quick-command-required"), theme))
                     })

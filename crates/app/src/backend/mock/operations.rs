@@ -966,13 +966,6 @@ impl Backend for MockBackend {
         })
     }
 
-    fn unlock_recovery(&self, words: Zeroizing<String>) -> BoxFuture<'_, BResult<RootKey>> {
-        self.run(method::UNLOCK_RECOVERY, move |s| {
-            s.ready()?;
-            s.parse(&words)
-        })
-    }
-
     fn change_root(&self, access: RootAccess, new_root: RootKey, password: Option<Zeroizing<String>>) -> BoxFuture<'_, BResult<RootChangeOutcome>> {
         let mock = self.me.upgrade().unwrap();
         Box::pin(async move {

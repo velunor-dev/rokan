@@ -2,12 +2,11 @@
 //! Probe stable metadata before fetching keys. Only a missing target or failed
 //! metadata probe permits fallback. Publish the source last and never replace it.
 use super::{Manager, Program, exec, pgp};
-pub(crate) use crate::manage::repository::{RepoTarget, target};
 use crate::manage::{
     file_error,
     job::Output,
     packages,
-    repository::{existing, publish},
+    repository::{RepoTarget, existing, publish, target},
 };
 use rokan_collect::{
     manage::ManageError,

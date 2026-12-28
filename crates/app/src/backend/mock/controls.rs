@@ -330,9 +330,6 @@ impl App {
                 transfer.set_progress(moved, total);
                 return true;
             }
-            MockTransferStep::Verifying => TransferEvent::Verifying,
-            MockTransferStep::Lost => TransferEvent::Session(SessionEvent::Disconnected(rokan_core::ssh::Disconnect::Io("reset".into()))),
-            MockTransferStep::Reconnected => TransferEvent::Session(SessionEvent::Reconnected),
             MockTransferStep::Done => TransferEvent::Finished(Ok(())),
             MockTransferStep::Failed => TransferEvent::Finished(Err(FileError::Remote(SftpError::PermissionDenied))),
             MockTransferStep::Exists => TransferEvent::Finished(Err(FileError::Exists)),
@@ -397,17 +394,11 @@ impl App {
         self.mock_connection(&connection).is_some_and(|(mock, id)| mock.release_plugin_run(id))
     }
 
-    pub fn mock_monitor(&self, connection: String, mode: MockMonitorMode) -> bool {
+    pub fn mock_monitor(&self, connection: String) -> bool {
         let (Some(mock), Ok(connection)) = (self.mock.get(), Uuid::parse_str(&connection)) else {
             return false;
         };
-        let script = match mode {
-            MockMonitorMode::Demo => MockMonitor::Demo,
-            MockMonitorMode::Slow => MockMonitor::SlowDemo,
-            MockMonitorMode::Paused => MockMonitor::Paused,
-            MockMonitorMode::Unsupported => MockMonitor::Unsupported,
-        };
-        mock.set_monitor(connection, script);
+        mock.set_monitor(connection, MockMonitor::Demo);
         true
     }
 
@@ -421,14 +412,10 @@ impl App {
             M::Stale => Installed::Outdated,
             M::Stopped => Installed::Stopped,
             M::Denied => Installed::Denied,
-            M::AppOutdated => Installed::AppOutdated,
             M::Installing => Installed::Installing,
-            M::Upgrading => Installed::Upgrading,
-            M::Removing => Installed::Removing,
-            M::Unavailable | M::Absent | M::Unsupported | M::AbsentFails | M::Password => Installed::Absent,
+            M::Unavailable | M::Absent | M::AbsentFails | M::Password => Installed::Absent,
         };
         let mut info = AgentInfo::linux(installed);
-        info.init = mode != M::Unsupported;
         if mode == M::Password {
             info.root = rokan_core::ssh::RootAccess::Password;
         }
@@ -456,10 +443,7 @@ impl App {
         };
         let script = match mode {
             MockProcessesMode::Demo => Vec::new(),
-            MockProcessesMode::Paused => vec![MockListing::Paused],
-            MockProcessesMode::Unsupported => vec![MockListing::Unsupported],
             MockProcessesMode::TooMany => vec![MockListing::TooMany],
-            MockProcessesMode::Failed => vec![MockListing::Failed],
         };
         mock.set_processes(connection, script);
         true
@@ -470,16 +454,11 @@ impl App {
             return false;
         };
         let answer = match answer {
-            MockSignalAnswer::Sent => MockSignalled::Answer(Signalled::Sent),
-            MockSignalAnswer::Gone => MockSignalled::Answer(Signalled::Gone),
-            MockSignalAnswer::Denied => MockSignalled::Answer(Signalled::Denied),
-            MockSignalAnswer::Changed => MockSignalled::Answer(Signalled::Changed),
-            MockSignalAnswer::Foreign => MockSignalled::Answer(Signalled::Foreign),
-            MockSignalAnswer::Unknown => MockSignalled::Answer(Signalled::Unknown),
-            MockSignalAnswer::Paused => MockSignalled::Paused,
-            MockSignalAnswer::Failed => MockSignalled::Failed,
+            MockSignalAnswer::Sent => Signalled::Sent,
+            MockSignalAnswer::Gone => Signalled::Gone,
+            MockSignalAnswer::Denied => Signalled::Denied,
         };
-        mock.set_signalled(connection, answer);
+        mock.set_signalled(connection, MockSignalled::Answer(answer));
         true
     }
 
@@ -490,9 +469,6 @@ impl App {
         let keeping = match mode {
             MockKeeping::On => Keeping::On,
             MockKeeping::NoAgent => Keeping::NoAgent,
-            MockKeeping::Version => Keeping::Version,
-            MockKeeping::Failed => Keeping::Failed,
-            MockKeeping::Encoding => Keeping::Encoding,
         };
         mock.set_keeping(connection, keeping);
         true

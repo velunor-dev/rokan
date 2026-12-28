@@ -14,10 +14,7 @@ pub(crate) enum Installation {
 }
 
 pub(crate) fn data_home() -> PathBuf {
-    std::env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .unwrap_or_else(|| super::home().join(".local/share"))
+    super::xdg("XDG_DATA_HOME").unwrap_or_else(|| super::home().join(".local/share"))
 }
 
 pub(crate) fn installation() -> Installation {

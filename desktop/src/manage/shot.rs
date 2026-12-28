@@ -162,26 +162,13 @@ pub(super) fn section(
     mut prepare: impl FnMut(&mut ManageStore, bool, &mut Context<ManageStore>) -> bool + 'static,
 ) {
     setup(page, &shell, w, cx);
-    let root = shell.read(cx).store.read(cx);
-    let motion = root.theme().motion;
-    let store = root.features.manage.clone();
+    let store = shell.read(cx).store.read(cx).features.manage.clone();
     w.spawn(cx, async move |cx| {
-        for _ in 0..1200 {
-            let Ok(done) = cx.update(|w, cx| {
-                let attached = shell.read(cx).sheet.is_some();
-                let done = store.update(cx, |m, cx| ready(m) && prepare(m, attached, cx));
-                if done {
-                    page.after_transition(motion, w)
-                }
-                done
-            }) else {
-                return;
-            };
-            if done {
-                return;
-            }
-            cx.background_executor().timer(Duration::from_millis(10)).await;
-        }
+        page.wait(cx, |_, cx| {
+            let attached = shell.read(cx).sheet.is_some();
+            store.update(cx, |m, cx| ready(m) && prepare(m, attached, cx))
+        })
+        .await
     })
     .detach()
 }

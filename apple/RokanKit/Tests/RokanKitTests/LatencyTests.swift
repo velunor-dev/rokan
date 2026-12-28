@@ -261,15 +261,14 @@ private extension StoreScene {
             $0.editForm(change: .type)
             $0.editForm(change: .address(text: "192.0.2.77"))
         }
-        let shown = { (id: String) in AX.find(id, in: s.frame.attachedSheet) }
-        try await s.until { shown("latency-form-save").map(AX.enabled) == true }
+        try await s.until { s.shown("latency-form-save").map(AX.enabled) == true }
         let sheet = try #require(s.frame.attachedSheet)
         #expect(s.fixture.app.mockHold(call: MockCall.latency))
         try s.key(NSCarriageReturnCharacter, kVK_Return, in: sheet)
-        try await s.until { s.store.form?.saving == true && shown("latency-name").map(AX.enabled) == false }
+        try await s.until { s.store.form?.saving == true && s.shown("latency-name").map(AX.enabled) == false }
         let form = s.store.form
-        #expect(["latency-form-cancel", "latency-form-save", "latency-address"].allSatisfy { shown($0).map(AX.enabled) == false })
-        AX.press(try #require(shown("latency-form-cancel")))
+        #expect(["latency-form-cancel", "latency-form-save", "latency-address"].allSatisfy { s.shown($0).map(AX.enabled) == false })
+        AX.press(try #require(s.shown("latency-form-cancel")))
         try s.key(NSCarriageReturnCharacter, kVK_Return, in: sheet)
         try s.key(0x1b, kVK_Escape, in: sheet)
         try s.key(Int(UnicodeScalar("7").value), kVK_ANSI_7, in: sheet)

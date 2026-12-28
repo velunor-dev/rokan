@@ -56,35 +56,6 @@ import Testing
         #expect(entry.text == "2027-02-21" && entry.commits > 0)
     }
 
-    @Test(arguments: [("2027-01-01", -1, "2026-12-31"), ("2026-12-31", 1, "2027-01-01"), ("2027-02-01", -7, "2027-01-25"), ("2027-05-31", 7, "2027-06-07")])
-    func aStepLeavesTheMonth(from: String, by: Int, to: String) {
-        var page = CalendarPage(date: from)
-        page.step(by)
-        #expect(page.day == to && page.month.days.contains { $0.date == to && $0.inside })
-        page.step(-by)
-        #expect(page.day == from)
-    }
-
-    @Test func aShorterMonthKeepsItsLastDayAndAnyOtherTextOpensToday() {
-        var page = CalendarPage(date: "2027-01-31")
-        page.turn(1)
-        #expect(page.day == "2027-02-28")
-        for text in ["", "2027-02-30", "soon"] {
-            let page = CalendarPage(date: text)
-            #expect(page.month.days.first { $0.date == page.day }?.today == true)
-        }
-    }
-
-    @Test(arguments: ["2028-2-3", "2028/2/3", " 2028.02.03 "]) func aDateOpensItsMonthHoweverItIsWritten(text: String) {
-        var page = CalendarPage(date: text)
-        #expect(page.day == "2028-02-03" && page.month.title == calendarMonth(year: 2028, month: 2).title)
-        page.turn(-1)
-        page.turn(-1)
-        #expect(page.day == "2027-12-03" && page.month.title == calendarMonth(year: 2027, month: 12).title)
-        page.turn(1)
-        #expect(page.day == "2028-01-03")
-    }
-
     @Test func escapeClosesTheCalendarAndNotTheDialogAround() async throws {
         let entry = Entry("2027-02-14")
         let s = try await open(entry)

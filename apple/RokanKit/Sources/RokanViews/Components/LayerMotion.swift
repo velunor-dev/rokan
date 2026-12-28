@@ -3,6 +3,8 @@
 // Mock shots wait for explicit layer effects and SwiftUI transition completions. System
 // carets, live plots and other periodic updates need not stop for a transition to finish.
 // A cell added to a table has no layer until the next display, so request one before animating its entrance.
+// foldRows(from:to:) moves only the rows of the sections that were folded or opened and turns their headers. When other
+// rows came, went or moved it returns false, and the table has to be reloaded.
 import QuartzCore
 import RokanCore
 import RokanKit
@@ -73,6 +75,10 @@ extension Motion {
     }
 }
 
+protocol FoldingRow: Identifiable, Equatable {
+    var collapsed: Bool? { get }
+}
+
 extension NSTableView {
     func changeRows(removing removed: IndexSet, inserting inserted: IndexSet, motion: Motion, slide: Bool, retire: (NSTableRowView) -> Void) {
         NSAnimationContext.runAnimationGroup { context in
@@ -107,6 +113,40 @@ extension NSTableView {
         changeRows(removing: removed, inserting: inserted, motion: motion, slide: slide) { ($0 as? HostRowView)?.retired = true }
         update()
         if motion.enabled && !inserted.isEmpty { revealRows(inserted, motion: motion, fadeOnly: !slide) }
+    }
+
+    func foldRows<Row: FoldingRow>(
+        from old: [Row], to rows: [Row], motion: @autoclosure () -> Motion, reload: (IndexSet) -> Void,
+        turn: (Row, SectionCell, Motion) -> Void
+    ) -> Bool {
+        func collapsed(_ rows: [Row]) -> Set<Row.ID> { Set(rows.filter { $0.collapsed == true }.map(\.id)) }
+        let toggled = collapsed(rows).symmetricDifference(collapsed(old))
+        func members(_ rows: [Row]) -> IndexSet {
+            var inside = false
+            return IndexSet(rows.indices.filter { row in
+                guard rows[row].collapsed != nil else { return inside }
+                inside = toggled.contains(rows[row].id)
+                return false
+            })
+        }
+        let (removed, inserted) = (members(old), members(rows))
+        let before = old.indices.filter { !removed.contains($0) }.map { old[$0] }
+        let kept = rows.indices.filter { !inserted.contains($0) }
+        guard before.map(\.id) == kept.map({ rows[$0].id }) else { return false }
+        let changed = IndexSet(zip(kept, before).filter { rows[$0] != $1 }.map(\.0))
+        guard !removed.isEmpty || !inserted.isEmpty else {
+            reload(changed)
+            return true
+        }
+        let headers = changed.filteredIndexSet { toggled.contains(rows[$0].id) }
+        let motion = motion()
+        foldRows(removing: removed, inserting: inserted, motion: motion) {
+            reload(changed.subtracting(headers))
+            for row in headers {
+                if let cell = view(atColumn: 0, row: row, makeIfNecessary: false) as? SectionCell { turn(rows[row], cell, motion) }
+            }
+        }
+        return true
     }
 
     func revealRows(_ rows: IndexSet, motion: Motion, fadeOnly: Bool) {

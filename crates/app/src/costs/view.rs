@@ -21,13 +21,14 @@
 //! In `HostCosts` an entry has a name only when there are several; otherwise the heading has what is needed.
 
 use super::due::{self, Standing};
+use super::form::published;
 use super::local::{FaultKind, Looked};
 use super::money::{self, Counted, Fine, SOON_DAYS, Totals, currency, show};
 use super::settings::{CurrencyChoice, currency_choices};
 use super::{Currency, State, day_of, now};
 use crate::format::{DateStyle, display_date_in, relative_time_in};
 use crate::hosts::{ColumnDef, natural};
-use crate::i18n::{Arg, Text};
+use crate::i18n::{self, Arg, Text};
 use crate::settings::SortState;
 use crate::sort::Columns;
 use crate::text::TextQuery;
@@ -415,9 +416,7 @@ impl<'a> Line<'a> {
     fn banner(&self, state: &State, lang: &str) -> Option<CostBanner> {
         let registry = self.entry.registry.as_ref();
         let looked = state.local.looked.get(&self.cost.id);
-        let date = registry
-            .and_then(|registry| registry.expires)
-            .map(|expires| due::day(expires, &state.context.zone));
+        let date = published(self.entry, state);
         let dated = |id| {
             Text::new(id)
                 .arg("date", Arg::Str(date.map_or_else(String::new, |date| date.to_string())))
@@ -797,17 +796,7 @@ fn skipped(totals: &Totals, lang: &str) -> Option<String> {
             items.push(counted(id, count.into(), lang));
         }
     }
-    let list = joined(items, lang)?;
-    Some(Text::new("costs-skipped").arg("items", Arg::Str(list)).render(lang))
-}
-
-pub(super) fn joined(items: impl IntoIterator<Item = String>, lang: &str) -> Option<String> {
-    items.into_iter().reduce(|left, right| {
-        Text::new("tray-counts-list")
-            .arg("left", Arg::Str(left))
-            .arg("right", Arg::Str(right))
-            .render(lang)
-    })
+    (!items.is_empty()).then(|| Text::new("costs-skipped").arg("items", Arg::Str(i18n::list(&items, lang))).render(lang))
 }
 
 fn converted<'a>(state: &'a State, price: &Price, sum: Fine) -> Option<(&'a str, Fine)> {

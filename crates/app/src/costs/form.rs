@@ -652,7 +652,7 @@ fn bad_date(row: &Row) -> bool {
     filled(&row.date).is_some_and(|date| parse_date(date).is_none())
 }
 
-fn published(entry: &CostEntry, state: &State) -> Option<Date> {
+pub(super) fn published(entry: &CostEntry, state: &State) -> Option<Date> {
     Some(due::day(entry.registry.as_ref()?.expires?, &state.context.zone))
 }
 

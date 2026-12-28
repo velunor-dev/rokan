@@ -298,7 +298,7 @@ fn job_actions(store: &Entity<ManageStore>, job: &ScheduleJob, m: &ManageStore, 
     let trigger = ui::icon_button(format!("{} {}", t("ui-more"), job_title(job)), Glyph::DotsThree, ui::IconButtonSize::Inline)
         .id(if placement == Placement::Header { "manage-job-more" } else { "job-more" })
         .look(ui::IconLook::Bare)
-        .boxed(false)
+        .unboxed()
         .disabled(busy)
         .trigger(theme);
     bar.child(ui::menu(items).separators(vec![3]).build("job-menu", trigger, theme))
@@ -487,8 +487,7 @@ pub(super) fn inspector(store: &Entity<ManageStore>, w: &mut Window, cx: &mut Ap
     let m = store.read(cx);
     let job = m.cron.pane.job.as_ref()?;
     let mut body = ui::scroll("cron-inspector", div().size_full(), ui::ScrollAxis::Vertical)
-        .edge_fade(Panel, theme)
-        .bg(theme.color(Panel))
+        .panel_fade(theme)
         .text_size(px(dim.body))
         .text_color(theme.color(Text));
     let line = |key, value: String| ui::key_value_line(key, t(key), if value.is_empty() { "—".into() } else { value }, false, theme);

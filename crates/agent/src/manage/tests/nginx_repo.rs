@@ -4,7 +4,7 @@ use crate::manage::{
     job::Output,
     nginx::{
         pgp,
-        repo::{self, Prepared, RepoTarget},
+        repo::{self, Prepared},
     },
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -271,27 +271,6 @@ echo ' *** 1.28 900
         r#"test "$*" = "-q repoquery --installed --qf %{from_repo} nginx" && echo nginx-stable"#,
     );
     assert_eq!(repo::source(m, &m.limits), PackageSource::Official);
-}
-
-#[test]
-fn targets() {
-    assert_eq!(
-        repo::target("ID=ubuntu\nVERSION_CODENAME=noble", "x86_64"),
-        Some(RepoTarget::Apt {
-            distro: "ubuntu",
-            codename: "noble".into()
-        })
-    );
-    for id in ["rhel", "rocky", "almalinux", "centos", "ol"] {
-        assert_eq!(
-            repo::target(&format!("ID={id}\nVERSION_ID=9.1"), "aarch64"),
-            Some(RepoTarget::Dnf {
-                major: "9".into(),
-                arch: "aarch64".into()
-            })
-        );
-    }
-    assert_eq!(repo::target("ID=debian\nVERSION_CODENAME=../../bad", "x86_64"), None);
 }
 
 #[test]

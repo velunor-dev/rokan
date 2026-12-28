@@ -11,35 +11,31 @@ pub const SECTION: Section = Section {
 const REMINDER: &str = "ui-costs-reminder";
 const LOOKUP: &str = "ui-costs-lookup";
 const CURRENCY: &str = "ui-costs-currency";
-const DAYS: [Option<u16>; 5] = [Some(30), Some(14), Some(7), Some(3), None];
 
 fn section(view: &mut SettingsView, w: &mut Window, cx: &mut Context<SettingsView>) -> Div {
     let s = view.store.read(cx);
     let (saved, theme) = (s.settings(), s.theme());
     let reminder = *view.pending(REMINDER).unwrap_or(&saved.cost_reminder);
     let hint = rokan_app::i18n::label_count("ui-costs-reminder-hint".into(), reminder.unwrap_or_default().into());
-    let days = DAYS.map(|days| {
-        ui::Choice::new(match days {
+    let days: Rc<[_]> = cost_reminders().into_iter().map(Some).chain([None]).collect();
+    let titles = days.iter().map(|days| {
+        ui::Choice::new(match *days {
             Some(days) => rokan_app::i18n::label_count("ui-costs-reminder-days".into(), days.into()),
             None => t("ui-costs-off"),
         })
     });
     let reminder = ui::dropdown(
         t(REMINDER),
-        days.into(),
-        DAYS.iter().position(|days| *days == reminder).unwrap_or_default(),
+        titles.collect(),
+        days.iter().position(|days| *days == reminder).unwrap_or_default(),
         theme,
-        cx.listener(|s, i: &usize, _, cx| s.pick(REMINDER, DAYS[*i], cx, async |m, v| m.set_cost_reminder(v).await)),
+        cx.listener(move |s, i: &usize, _, cx| s.pick(REMINDER, days[*i], cx, async |m, v| m.set_cost_reminder(v).await)),
     );
     let lookup = view.toggle(LOOKUP, saved.cost_lookup, cx, |s, on, cx| {
         s.pick(LOOKUP, on, cx, async |m, v| m.set_cost_lookup(v).await)
     });
     let choices: Rc<[CurrencyChoice]> = s.core().settings().currency_choices().into();
-    let picked = |choice: &CurrencyChoice| match view.pending::<CostCurrency>(CURRENCY) {
-        Some(CostCurrency::Code { code }) => choice.code.as_ref() == Some(code),
-        Some(CostCurrency::None) => choice.code.is_none(),
-        Some(CostCurrency::Region) | None => choice.chosen,
-    };
+    let picked = |choice: &CurrencyChoice| view.pending(CURRENCY).map_or(choice.chosen, |code| choice.code == *code);
     let currency = ui::dropdown(
         t(CURRENCY),
         choices.iter().map(|choice| ui::Choice::new(choice.title.clone())).collect(),
@@ -47,13 +43,7 @@ fn section(view: &mut SettingsView, w: &mut Window, cx: &mut Context<SettingsVie
         theme,
         cx.listener({
             let choices = choices.clone();
-            move |s, i: &usize, _, cx| {
-                let currency = match choices[*i].code.clone() {
-                    Some(code) => CostCurrency::Code { code },
-                    None => CostCurrency::None,
-                };
-                s.pick(CURRENCY, currency, cx, async |m, v| m.set_cost_currency(v).await)
-            }
+            move |s, i: &usize, _, cx| s.pick(CURRENCY, choices[*i].code.clone(), cx, async |m, v| m.set_cost_currency(v).await)
         }),
     );
     view.groups(cx)

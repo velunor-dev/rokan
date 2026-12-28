@@ -4,6 +4,7 @@ mod packet;
 mod pinger;
 mod trace;
 mod verdict;
+use pinger::Wire;
 pub use pinger::{Endpoint, Outcome, Pinger, ping};
 use rokan_collect::route::*;
 use std::{
@@ -64,13 +65,13 @@ fn usable(addresses: Vec<IpAddr>, family: Option<IpFamily>) -> Result<IpAddr, Ro
 #[cfg(unix)]
 mod unix;
 #[cfg(unix)]
-use unix::{Sockets, Transport};
+use unix::Sockets;
 #[cfg(windows)]
 mod windows;
 use std::time::{Duration, Instant};
 use trace::{Answer, Shot, Trace};
 #[cfg(windows)]
-use windows::{Sockets, Transport};
+use windows::Sockets;
 
 type Reply = (u16, IpAddr, Answer, Instant);
 
@@ -81,6 +82,32 @@ trait Link {
     fn send(&mut self, shot: Shot) -> Result<bool, RouteFault>;
     fn wait(&mut self, wait: Duration) -> Result<Vec<Reply>, RouteFault>;
     fn retain(&mut self, trace: &Trace);
+}
+
+struct Transport {
+    ip: IpAddr,
+    method: RouteMethod,
+    sockets: Sockets,
+}
+
+impl Transport {
+    fn new(ip: IpAddr, method: RouteMethod) -> Result<Self, RouteFault> {
+        let mut sockets = Sockets::new();
+        sockets.open(ip, method)?;
+        Ok(Self { ip, method, sockets })
+    }
+}
+
+impl Link for Transport {
+    fn send(&mut self, shot: Shot) -> Result<bool, RouteFault> {
+        self.sockets.shoot(self.ip, self.method, shot)
+    }
+    fn wait(&mut self, wait: Duration) -> Result<Vec<Reply>, RouteFault> {
+        self.sockets.wait(wait)
+    }
+    fn retain(&mut self, trace: &Trace) {
+        self.sockets.retain(|seq| trace.pending(seq));
+    }
 }
 
 /// Blocks until the run ends. Return false from the callback to stop.

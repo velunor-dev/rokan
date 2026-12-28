@@ -140,7 +140,7 @@ impl Render for Detail {
             let store = self.store.clone();
             let key = row.id.clone();
             let address = address.clone();
-            toolbar::tool(id, actions::label(action).0, glyph, m.h24, theme)
+            ui::tool_button(id, actions::label(action).0, glyph, m.h24, theme)
                 .disabled(!enabled)
                 .on_click(move |_, w, cx| {
                     if action == Action::CopyAddress {
@@ -173,7 +173,7 @@ impl Render for Detail {
             .child(button("detail-edit", Action::Edit, Glyph::PencilSimple))
             .child(actions::menu(&self.store, Listing::Page, &row.id, &delete).build(
                 "detail-actions",
-                toolbar::tool("detail-more", "ui-more", Glyph::DotsThree, m.h24, theme).trigger(theme),
+                ui::tool_button("detail-more", "ui-more", Glyph::DotsThree, m.h24, theme).trigger(theme),
                 theme,
             ));
         let address_bar = div()
@@ -201,8 +201,7 @@ impl Render for Detail {
                 e.child(button("detail-open", Action::OpenInBrowser, Glyph::Globe))
             });
         let mut body = ui::scroll("forward-detail", div().flex_1().min_h_0(), ui::ScrollAxis::Vertical)
-            .edge_fade(Panel, theme)
-            .bg(theme.color(Panel))
+            .panel_fade(theme)
             .child(address_bar);
         if let Some(reason) = details.reason {
             body = body.child(ui::error_text("forward-status-error", reason, theme).px(px(m.spacing[2])).pb(px(m.spacing[2])))

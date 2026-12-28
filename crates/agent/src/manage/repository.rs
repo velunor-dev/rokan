@@ -109,17 +109,25 @@ pub(super) fn existing(etc: &Path, apt: bool, own: Option<&Path>, address: impl 
     Ok(None)
 }
 
+/// Whether the path is a regular file with this content, or `None` when nothing is there.
+pub(super) fn has(path: &Path, bytes: &[u8]) -> io::Result<Option<bool>> {
+    let meta = match path.symlink_metadata() {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        meta => meta?,
+    };
+    Ok(Some(meta.is_file() && meta.len() == bytes.len() as u64 && fs::read(path)? == bytes))
+}
+
 pub(super) fn publish<'a>(outputs: &'a [(PathBuf, Vec<u8>)], output: &Output) -> Result<Published<'a>, InstallFailure> {
     let mut published = Published(Vec::new());
     for (path, bytes) in outputs {
         let result = (|| {
             files::walk(path.parent().ok_or(io::ErrorKind::InvalidInput)?, Some(0o755))?;
             files::under_parent(path, |p| {
-                match p.symlink_metadata() {
-                    Ok(meta) if meta.is_file() && meta.len() == bytes.len() as u64 && fs::read(p)? == *bytes => return Ok(()),
-                    Ok(_) => return Err(io::ErrorKind::AlreadyExists.into()),
-                    Err(e) if e.kind() == io::ErrorKind::NotFound => (),
-                    Err(e) => return Err(e),
+                match has(p, bytes)? {
+                    Some(true) => return Ok(()),
+                    Some(false) => return Err(io::ErrorKind::AlreadyExists.into()),
+                    None => (),
                 }
                 let file = files::publish(p, bytes, 0o644, None, true)?;
                 published.0.push((path, bytes, file));

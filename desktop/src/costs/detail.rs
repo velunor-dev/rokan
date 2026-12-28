@@ -22,25 +22,9 @@ pub(super) fn view(store: Entity<Store>, cx: &mut App) -> AnyView {
 impl Detail {
     fn header(&self, detail: &CostDetail, cx: &Context<Self>) -> Div {
         let theme = self.store.read(cx).theme();
-        let m = &theme.metrics;
-        div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .h(px(m.h44))
-            .pl(px(m.spacing[2]))
-            .pr(px(m.h32))
-            .gap(px(m.spacing[1]))
-            .child(icon(kind_icon(detail.kind), px(m.icon), theme.color(Icon)).flex_none())
-            .child(
-                ui::clipped("cost-detail-name", detail.name.clone(), theme)
-                    .flex_1()
-                    .min_w_0()
-                    .text_size(px(m.title))
-                    .font_weight(ui::SEMIBOLD)
-                    .text_color(theme.color(TextEmphasis)),
-            )
-            .child(actions::more("cost-detail-more", &self.store, &detail.id, &detail.actions, cx))
+        let mark = icon(kind_icon(detail.kind), px(theme.metrics.icon), theme.color(Icon)).flex_none();
+        let more = actions::more("cost-detail-more", &self.store, &detail.id, &detail.actions, cx);
+        ui::detail_header(mark, "cost-detail-name", detail.name.clone(), Some(more), theme)
     }
 
     fn buttons(&self, detail: &CostDetail, cx: &Context<Self>) -> Div {
@@ -94,11 +78,11 @@ impl Detail {
                 )
         };
         let body = match detail.hosts.is_empty() {
-            true => note(t("ui-costs-no-hosts"), theme).text_color(theme.color(TextTertiary)),
+            true => ui::detail_note(t("ui-costs-no-hosts"), theme).text_color(theme.color(TextTertiary)),
             false => div().children(detail.hosts.iter().map(row)),
         };
         let (store, id) = (self.store.clone(), detail.id.clone());
-        let link = actions::icon_button("cost-detail-hosts", "ui-key-related", Glyph::Plus, theme)
+        let link = ui::tool_button("cost-detail-hosts", "ui-key-related", Glyph::Plus, m.h24, theme)
             .on_click(move |_, w, cx| actions::edit(&store, &id, w, cx))
             .build(theme);
         let count = Some(detail.hosts.len().to_string());
@@ -110,10 +94,6 @@ impl Detail {
         let lines = facts.iter().enumerate().map(|(i, line)| fact(format!("{id}-{i}"), line, theme));
         ui::detail_section(&self.store, id, t(title), None, div().children(lines))
     }
-}
-
-fn note(text: String, theme: &Theme) -> Div {
-    div().py(px(theme.metrics.spacing[0])).whitespace_normal().child(text)
 }
 
 fn banner<'a>(banner: &CostBanner, theme: &'a Theme) -> ui::PanelBanner<'a> {
@@ -141,13 +121,12 @@ impl Render for Detail {
         crate::dock::keep(&mut self.last, now);
         let Some(detail) = &self.last else { return div() };
         let notes = match detail.notes.is_empty() {
-            true => note(t("ui-costs-no-notes"), theme).text_color(theme.color(TextTertiary)),
-            false => note(detail.notes.clone(), theme).text_color(theme.color(TextSecondary)),
+            true => ui::detail_note(t("ui-costs-no-notes"), theme).text_color(theme.color(TextTertiary)),
+            false => ui::detail_note(detail.notes.clone(), theme).text_color(theme.color(TextSecondary)),
         };
         let body = ui::scroll("cost-detail", div().flex_1().min_h_0(), ui::ScrollAxis::Vertical)
             .handle(&self.scroll)
-            .edge_fade(Panel, theme)
-            .bg(theme.color(Panel))
+            .panel_fade(theme)
             .child(self.buttons(detail, cx))
             .children(detail.banner.as_ref().map(|shown| banner(shown, theme)))
             .child(self.facts("cost-renewal", "costs-column-renewal", &detail.renewal, cx))

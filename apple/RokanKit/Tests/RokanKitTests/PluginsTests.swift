@@ -67,16 +67,10 @@ private final class PluginRecorder: ManageModel, @unchecked Sendable {
     }
 
     let ticks = OSAllocatedUnfairLock<[Bool]?>(initialState: nil)
-    let offsets = OSAllocatedUnfairLock(initialState: [UInt64]())
 
     override func answerPluginUninstall(ticket: UInt64, accept: Bool, stopServices: Bool, removePackages: Bool, removeData: Bool) -> ManageWork {
         if accept { ticks.withLock { $0 = [stopServices, removePackages, removeData] } }
         return super.answerPluginUninstall(ticket: ticket, accept: accept, stopServices: stopServices, removePackages: removePackages, removeData: removeData)
-    }
-
-    override func pluginFile(ticket: UInt64, index: UInt32, offset: UInt64, limit: UInt32) -> OutputBlock {
-        offsets.withLock { $0.append(offset) }
-        return super.pluginFile(ticket: ticket, index: index, offset: offset, limit: min(limit, 511))
     }
 }
 

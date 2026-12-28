@@ -11,7 +11,7 @@ use rokan_app::{
     backend::mock::{MockAgentMode, MockDesktopScene, MockEntry},
     manage::{ManageSection, ManageSystem},
 };
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 const CHOSEN: &str = "office-pc";
 const AGENTS: [(&str, MonitorAgentState); 5] = [
@@ -220,21 +220,14 @@ pub fn prepare(page: ShotPage, shell: Entity<Shell>, w: &mut Window, cx: &mut Ap
         if cx.update(|w, cx| shot.show(&id, w, cx)).is_err() {
             return;
         }
-        for _ in 0..1500 {
-            let Ok(ready) = cx.update(|_, cx| shot.ready(&id, &session, cx)) else {
-                return;
-            };
-            if ready {
-                if let Err(error) = shot.finish(id, session, cx).await {
-                    eprintln!("SHOT {}: {error}", page.name());
-                    return;
-                }
-                let _ = cx.update(|w, _| page.after_transition(motion, w));
-                return;
-            }
-            cx.background_executor().timer(Duration::from_millis(10)).await
+        if !page.poll(cx, |_, cx| shot.ready(&id, &session, cx)).await {
+            return;
         }
-        eprintln!("SHOT {}: timed out", page.name())
+        if let Err(error) = shot.finish(id, session, cx).await {
+            eprintln!("SHOT {}: {error}", page.name());
+            return;
+        }
+        let _ = cx.update(|w, _| page.after_transition(motion, w));
     })
     .detach()
 }

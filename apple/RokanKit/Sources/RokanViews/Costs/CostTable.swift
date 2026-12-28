@@ -60,22 +60,23 @@ struct CostTable: NSViewRepresentable {
     }
 
     @MainActor final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate, ColumnHeaderOwner {
-        enum Item: Equatable {
-            case section(CostSection, title: String)
+        enum Item: FoldingRow {
+            case section(CostSection, title: String, collapsed: Bool)
             case cost(CostRow)
 
             var id: String {
                 switch self {
-                case .section(let section, _): "section-\(section)"
+                case .section(let section, _, _): "section-\(section)"
                 case .cost(let row): row.id
                 }
             }
+
+            var collapsed: Bool? { if case .section(_, _, let collapsed) = self { collapsed } else { nil } }
         }
 
         private var parent: CostTable
         private let table = CostTableView()
         private var items: [Item] = []
-        private var collapsed: Set<CostSection> = []
         private var theme: Theme?
         private var committing = false
         private var fitted: [LayoutColumn] = []
@@ -125,52 +126,26 @@ struct CostTable: NSViewRepresentable {
         }
 
         private func commit() {
-            let sections = costs.snapshot.sections
-            let items = sections.flatMap { group in
-                [Item.section(group.section, title: "\(group.title)  \(group.rows.count)")]
+            let old = items
+            items = costs.snapshot.sections.flatMap { group in
+                [Item.section(group.section, title: "\(group.title)  \(group.rows.count)", collapsed: group.collapsed)]
                     + (group.collapsed ? [] : group.rows.map(Item.cost))
             }
-            let collapsed = Set(sections.filter(\.collapsed).map(\.section))
-            let toggled = collapsed.symmetricDifference(self.collapsed)
-            let (removed, inserted) = (members(self.items, of: toggled), members(items, of: toggled))
-            let old = self.items.indices.filter { !removed.contains($0) }.map { self.items[$0] }
-            let kept = items.indices.filter { !inserted.contains($0) }
             committing = true
             defer { committing = false }
-            (self.items, self.collapsed) = (items, collapsed)
-            if theme != parent.theme || old.map(\.id) != kept.map({ items[$0].id }) {
+            if theme != parent.theme || !table.foldRows(
+                from: old, to: items, motion: Motion(tokens: parent.theme.motion, policy: parent.window.motion, reduceMotion: parent.reduceMotion),
+                reload: reload, turn: show
+            ) {
                 theme = parent.theme
                 table.reloadData()
-            } else {
-                let changed = IndexSet(zip(kept, old).filter { items[$0] != $1 }.map(\.0))
-                if removed.isEmpty && inserted.isEmpty {
-                    reload(changed)
-                } else {
-                    let motion = Motion(tokens: parent.theme.motion, policy: parent.window.motion, reduceMotion: parent.reduceMotion)
-                    table.foldRows(removing: removed, inserting: inserted, motion: motion) {
-                        reload(changed)
-                        for row in kept {
-                            guard case .section(let section, let title) = items[row], toggled.contains(section),
-                                  let cell = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? SectionCell else { continue }
-                            show(section, title: title, in: cell, motion: motion)
-                        }
-                    }
-                }
             }
             showSelection()
         }
 
-        private func members(_ items: [Item], of sections: Set<CostSection>) -> IndexSet {
-            var inside = false
-            return IndexSet(items.indices.filter { row in
-                guard case .section(let section, _) = items[row] else { return inside }
-                inside = sections.contains(section)
-                return false
-            })
-        }
-
-        private func show(_ section: CostSection, title: String, in cell: SectionCell, motion: Motion? = nil) {
-            cell.show(title, identifier: "costs-section-\(section)", collapsed: collapsed.contains(section), theme: parent.theme, motion: motion)
+        private func show(_ item: Item, in cell: SectionCell, motion: Motion? = nil) {
+            guard case .section(let section, let title, let collapsed) = item else { return }
+            cell.show(title, identifier: "costs-section-\(section)", collapsed: collapsed, theme: parent.theme, motion: motion)
             cell.onToggle = { [weak self] in self?.costs.update { $0.toggle(section: section) } }
         }
 
@@ -219,24 +194,24 @@ struct CostTable: NSViewRepresentable {
         func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
             let theme = parent.theme
             switch items[row] {
-            case .section(let section, let title):
-                let cell = reuse(TextCell.section) { SectionCell() }
-                show(section, title: title, in: cell)
+            case .section:
+                let cell = table.reuse(TextCell.section) { SectionCell() }
+                show(items[row], in: cell)
                 return cell
             case .cost(let cost):
                 switch tableColumn?.identifier.rawValue {
                 case nil: return nil
                 case "name":
-                    let cell = reuse(CostNameCell.reuse) { CostNameCell(identifier: CostNameCell.reuse) }
+                    let cell = table.reuse(CostNameCell.reuse) { CostNameCell(identifier: CostNameCell.reuse) }
                     cell.show(cost, theme: theme)
                     return cell
                 case "actions":
-                    let cell = reuse(CostActionsCell.reuse) { CostActionsCell() }
+                    let cell = table.reuse(CostActionsCell.reuse) { CostActionsCell() }
                     cell.show(cost, theme: theme)
                     cell.onAction = { [weak self] in self?.press($0, cost, from: $1) }
                     return cell
                 case let column?:
-                    let cell = reuse(TextCell.text) { TextCell(identifier: TextCell.text) }
+                    let cell = table.reuse(TextCell.text) { TextCell(identifier: TextCell.text) }
                     let text = Self.text(cost, column: column)
                     cell.show(text.text, font: theme.font(.numeric), color: theme.nsColor(text.tone.color), theme: theme)
                     cell.label.alignment = Self.alignment(column)
@@ -257,18 +232,8 @@ struct CostTable: NSViewRepresentable {
         }
 
         func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
-            let view = reuse(CostRowView.cost) { CostRowView() }
+            let view = table.reuse(CostRowView.cost) { CostRowView() }
             view.theme = parent.theme
-            return view
-        }
-
-        private func reuse<View: NSView>(_ identifier: NSUserInterfaceItemIdentifier, make: () -> View) -> View {
-            if let view = table.makeView(withIdentifier: identifier, owner: nil) as? View {
-                view.stopRowMotion()
-                return view
-            }
-            let view = make()
-            view.identifier = identifier
             return view
         }
 

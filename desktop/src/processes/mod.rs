@@ -8,7 +8,7 @@ pub mod store;
 mod table;
 use crate::{bridge::Store, dock::PanelDef, monitor, sheet, theme::ThemeColorName::*, ui};
 use gpui_kit::{App, Context, Entity, Window, base, div, prelude::*, px};
-use rokan_app::{i18n::t, icons::Icon as Glyph, layout::Dock, processes::*};
+use rokan_app::{i18n::t, layout::Dock, processes::*};
 pub fn panel(id: &'static str, root: Entity<Store>, cx: &mut App) -> PanelDef {
     PanelDef::new(id, Dock::Trailing, "ui-panel-processes", cx.new(|cx| panel::Panel::new(root, cx)).into())
 }

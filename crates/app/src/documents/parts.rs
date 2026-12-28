@@ -37,6 +37,7 @@
 //! shortcut: searching here reads 1 MB at a time, read ahead if that proves too slow.
 
 use super::encoding::Format;
+use super::goto::Target;
 use super::{Document, Inner, State};
 use crate::app::{AppError, app_error, locked};
 use crate::backend::{BackendError, FileReader};
@@ -116,10 +117,11 @@ impl Document {
         self.run(Some(|state| &mut state.counting), line).await.ok()??
     }
 
-    pub async fn locate(&self, target: String) -> Result<u64, AppError> {
+    /// Where a typed target leads: `From` the start of a line or `Around` a percentage.
+    pub async fn locate(&self, target: String) -> Result<PartAt, AppError> {
         let locate = |inner: Arc<Inner>| async move { inner.locate(&target).await };
-        let offset = self.run(Some(|state| &mut state.searching), locate).await?;
-        offset.ok_or_else(|| app_error(&error_text(&BackendError::Unavailable)))
+        let at = self.run(Some(|state| &mut state.searching), locate).await?;
+        at.ok_or_else(|| app_error(&error_text(&BackendError::Unavailable)))
     }
 
     pub async fn find(&self, query: String, from: u64, forward: bool) -> Result<Option<FoundText>, AppError> {
@@ -316,18 +318,18 @@ impl Inner {
         Ok(Some(line))
     }
 
-    async fn locate(&self, target: &str) -> Result<u64, Text> {
+    async fn locate(&self, target: &str) -> Result<PartAt, Text> {
         let large = self.large()?;
-        let invalid = || Text::new("document-goto-invalid");
-        let target = target.trim();
-        if let Some(percent) = target.strip_suffix(['%', '％']) {
-            let percent = percent.trim().parse::<f64>().ok().filter(|percent| (0.0..=100.0).contains(percent));
-            return Ok((large.size as f64 * percent.ok_or_else(invalid)? / 100.0) as u64);
-        }
-        let line = target.parse::<u64>().ok().filter(|line| *line > 0).ok_or_else(invalid)?;
+        let line = match Target::parse(target)? {
+            Target::Line(line) => line,
+            Target::Percent(percent) => {
+                let offset = (large.size as f64 * percent / 100.0) as u64;
+                return Ok(PartAt::Around { offset });
+            }
+        };
         let (from, at) = self.known(|(_, at)| at < line);
         if line == at {
-            return Ok(from);
+            return Ok(PartAt::From { offset: from });
         }
         let find = async {
             let values = format!("s={from}; k={}", line - at);
@@ -338,10 +340,10 @@ impl Inner {
             }
         };
         let Some(offset) = self.watched(large, find).await? else {
-            return Ok(large.size);
+            return Ok(PartAt::From { offset: large.size });
         };
         self.lock().known = Some((offset, line));
-        Ok(offset)
+        Ok(PartAt::From { offset })
     }
 
     async fn read_to_line(&self, large: Large, mut from: u64, mut lines: u64) -> Result<Option<u64>, Text> {
@@ -506,15 +508,16 @@ mod tests {
     #[tokio::test]
     async fn a_position_is_shown_with_whole_lines_around_it() {
         let (t, document) = log().await;
-        for (target, offset) in [
-            ("50%", LOG / 2),
-            ("0%", 0),
-            ("100 %", LOG),
-            ("12.5％", LOG / 8),
-            ("1", 0),
-            ("300000", 299_999 * 64),
+        let (around, from) = (|offset| PartAt::Around { offset }, |offset| PartAt::From { offset });
+        for (target, offset, at) in [
+            ("50%", LOG / 2, around as fn(u64) -> PartAt),
+            ("0%", 0, around),
+            ("100 %", LOG, around),
+            ("12.5％", LOG / 8, around),
+            ("1", 0, from),
+            ("300000", 299_999 * 64, from),
         ] {
-            assert_eq!(document.locate(target.into()).await, Ok(offset), "{target}");
+            assert_eq!(document.locate(target.into()).await, Ok(at(offset)), "{target}");
             let part = document.part(PartAt::Around { offset }).await.unwrap();
             assert!(part.start <= offset && offset <= part.end && part.start % 64 == 0, "{target}");
             assert!(part.end == LOG || part.end % 64 == 0, "{target}");
@@ -589,7 +592,7 @@ mod tests {
         assert_eq!(document.line_at(900).await, Some(1));
         assert_eq!(document.line_at(1100).await, Some(11));
         assert_eq!(document.line_at(300).await, Some(11));
-        assert_eq!(document.locate("20".into()).await, Ok(10));
+        assert_eq!(document.locate("20".into()).await, Ok(PartAt::From { offset: 10 }));
         assert_eq!(*seen.lock().unwrap(), ["s=0 e=1000", "s=900 e=1000", "s=900 e=1100", "s=0 e=300", "s=300 k=9"]);
     }
 
@@ -666,7 +669,7 @@ mod tests {
         t.remote.shell(|_| None);
         t.remote.put_file(CONF, LOG + 9 * PART, 8, 0o644);
         let reads = t.env.mock.count(method::FILES_READ);
-        assert_eq!(document.locate("1000".into()).await, Ok(LOG));
+        assert_eq!(document.locate("1000".into()).await, Ok(PartAt::From { offset: LOG }));
         assert_eq!(document.find("GET".into(), LOG - 32, true).await, Ok(None));
         assert_eq!(t.env.mock.count(method::FILES_READ), reads + 2);
     }

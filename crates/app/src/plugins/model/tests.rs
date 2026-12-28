@@ -2,7 +2,6 @@
 //! `test-api-01` have PostgreSQL and an older Redis, `nas-home` has no agent. Three more are saved and not connected.
 //! A line belongs to its host, so a host that stays keeps it when others come and go.
 
-use super::super::confirm::FILE_RENDERS;
 use super::super::list::PluginButton;
 use super::super::testing::{bundle, manifest};
 use super::*;
@@ -878,11 +877,8 @@ async fn a_file_is_shown_as_it_is_uploaded() {
     std::fs::write(&path, &other.bytes).unwrap();
     let ticket = view.confirm.ticket;
     let index = view.confirm.files.files.iter().find(|f| f.path == "server.js").unwrap().index;
-    let before = FILE_RENDERS.get();
-    assert_eq!(net.plugins.file(ticket, index, 0, 2).bytes, b"sh");
-    assert_eq!(net.plugins.file(ticket, index, 2, 64).bytes, b"own");
-    assert_eq!(FILE_RENDERS.get(), before + 1);
-    assert_eq!(net.plugins.file(ticket + 1, index, 0, 64).bytes, b"");
+    assert_eq!(net.plugins.file(ticket, index), "shown");
+    assert_eq!(net.plugins.file(ticket + 1, index), "");
     turn().await;
     net.plugins.set_target(ticket, net.id(WEB), true);
     seconds(3).await;

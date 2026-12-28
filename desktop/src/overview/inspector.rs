@@ -201,8 +201,7 @@ impl Render for Inspector {
         });
         let details = host_details(row.clone(), usage.cloned());
         let mut detail = ui::scroll("detail", div().size_full(), ui::ScrollAxis::Vertical)
-            .edge_fade(Panel, theme)
-            .bg(theme.color(Panel))
+            .panel_fade(theme)
             .child(header);
         for (section, progress) in sections.into_iter().zip(progress) {
             let open = !section.collapsed;

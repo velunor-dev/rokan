@@ -227,15 +227,15 @@ struct FileTable: NSViewRepresentable {
             let file = store.row(at: row)
             drawn[row] = displaysCurrent ? file : nil
             let cell: NSView = switch id {
-            case "name": reuse(FileNameCell.reuse) { FileNameCell() }
+            case "name": table.reuse(FileNameCell.reuse) { FileNameCell() }
             case "actions":
-                reuse(FileActionsCell.reuse) {
+                table.reuse(FileActionsCell.reuse) {
                     let cell = FileActionsCell()
                     cell.onAction = { [weak self] in self?.perform($0, id: $1, from: $2) }
                     return cell
                 }
             default:
-                reuse(TextCell.text) { TextCell(identifier: TextCell.text) }
+                table.reuse(TextCell.text) { TextCell(identifier: TextCell.text) }
             }
             show(cell, column: id, file: file)
             if let cell = cell as? FileActionsCell { reveal(cell, row: row) }
@@ -312,16 +312,9 @@ struct FileTable: NSViewRepresentable {
         }
 
         func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
-            let view = reuse(HostRowView.reuse) { HostRowView() }
+            let view = table.reuse(HostRowView.reuse) { HostRowView() }
             view.theme = parent.theme
             view.highlighted = row == table.hovered
-            return view
-        }
-
-        private func reuse<View: NSView>(_ identifier: NSUserInterfaceItemIdentifier, make: () -> View) -> View {
-            if let view = table.makeView(withIdentifier: identifier, owner: nil) as? View { return view }
-            let view = make()
-            view.identifier = identifier
             return view
         }
 

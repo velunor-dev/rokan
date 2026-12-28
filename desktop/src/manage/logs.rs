@@ -393,8 +393,7 @@ pub(super) fn inputs(store: &Entity<ManageStore>, w: &mut Window, cx: &mut App) 
         } else {
             (now - 3600, now)
         };
-        let dates = [("ui-manage-since", start), ("ui-manage-until", end)]
-            .map(|(key, time)| DateTimeField::new(t(key), time, 0, jiff::Timestamp::MAX.as_second(), w, cx));
+        let dates = [("ui-manage-since", start), ("ui-manage-until", end)].map(|(key, time)| DateTimeField::new(t(key), time, w, cx));
         store.update(cx, |m, cx| {
             for field in &dates {
                 cx.observe(field, |m, _, cx| {
@@ -909,13 +908,6 @@ pub(super) fn page(store: &Entity<ManageStore>, w: &mut Window, cx: &mut App) ->
         body = body.child(filters(&root, store, theme, cx)).child(console(&root, store, theme, cx))
     }
     body.into_any_element()
-}
-pub(super) fn inspector(_: &Entity<ManageStore>, _: &mut Window, _: &mut App) -> Option<AnyElement> {
-    None
-}
-pub(super) fn wanted(_: &ManageStore, _: &mut Vec<SheetKey>) {}
-pub(super) fn build(_: &SheetKey, _: &Entity<ManageStore>, _: &mut Window, _: &mut App) -> Option<AnyView> {
-    None
 }
 pub(super) fn shot(page: ShotPage, shell: Entity<Shell>, w: &mut Window, cx: &mut App) {
     shot::section(page, shell, w, cx, |m, _, _| !m.logs.journal.is_empty())

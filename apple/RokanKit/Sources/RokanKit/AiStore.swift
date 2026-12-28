@@ -401,7 +401,6 @@ public extension SecretPlatform {
     public static var preview: String { L("ui-ai-secret-preview") }
     public static var plainText: String { L("ui-ai-secret-plaintext") }
     public static var trash: String { L("ui-ai-secret-trash") }
-    public static func deleteTitle(_ name: String) -> String { secretDeleteTitle(name: name) }
 }
 
 @MainActor @Observable public final class AiSecretDraft {

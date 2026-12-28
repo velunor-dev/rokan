@@ -10,7 +10,6 @@ use rokan_app::{
     hosts::{HostRow, HostStatus, Scope},
     layout::{Dock, LayoutEdit},
 };
-use std::time::Duration;
 
 const SILENT: &str = "pc-loading";
 
@@ -141,8 +140,7 @@ fn arranged(page: ShotPage, table: &HostsView, cx: &App) -> bool {
 }
 
 pub(crate) fn prepare(page: ShotPage, shell: Entity<Shell>, w: &mut Window, cx: &mut App) {
-    let store = shell.read(cx).store.read(cx);
-    let (core, motion) = (store.core().clone(), store.theme().motion);
+    let core = shell.read(cx).store.read(cx).core().clone();
     if page == ShotPage::DesktopsNarrow {
         w.resize(gpui_kit::size(px(1024.), px(640.)))
     }
@@ -190,35 +188,23 @@ pub(crate) fn prepare(page: ShotPage, shell: Entity<Shell>, w: &mut Window, cx: 
             core.hosts().set_scope(Scope::Group { id: group })
         }
         let mut started = false;
-        for _ in 0..1500 {
-            let Ok(ready) = cx.update(|w, cx| {
-                if shell.read(cx).store.read(cx).boot().page != AppPage::Overview {
-                    core.navigate(AppPage::Overview);
-                    return false;
-                }
-                let table = shell.read(cx).hosts().clone();
-                if !started {
-                    let cards = table.read(cx).cards.as_ref().map(|cards| cards.read(cx));
-                    started = cards.is_some_and(|cards| cards.rows.len() == count(scene) && done(cards));
-                    if started {
-                        arrange(page, &table, w, cx)
-                    }
-                    return false;
-                }
-                let ready = arranged(page, table.read(cx), cx);
-                if ready {
-                    page.after_transition(motion, w)
-                }
-                ready
-            }) else {
-                return;
-            };
-            if ready {
-                return;
+        page.wait(cx, |w, cx| {
+            if shell.read(cx).store.read(cx).boot().page != AppPage::Overview {
+                core.navigate(AppPage::Overview);
+                return false;
             }
-            cx.background_executor().timer(Duration::from_millis(10)).await
-        }
-        eprintln!("SHOT {}: timed out", page.name())
+            let table = shell.read(cx).hosts().clone();
+            if !started {
+                let cards = table.read(cx).cards.as_ref().map(|cards| cards.read(cx));
+                started = cards.is_some_and(|cards| cards.rows.len() == count(scene) && done(cards));
+                if started {
+                    arrange(page, &table, w, cx)
+                }
+                return false;
+            }
+            arranged(page, table.read(cx), cx)
+        })
+        .await
     })
     .detach()
 }

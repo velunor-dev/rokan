@@ -33,7 +33,7 @@ import Testing
             window.orderFrontRegardless()
             let scene = Scene(fixture: fixture, stores: stores, delegate: delegate, controller: controller, window: window)
             try await scene.until { stores.hosts.snapshot.total == Fixture.Showcase.total }
-            #expect(fixture.app.mockMonitor(connection: host, mode: .demo))
+            #expect(fixture.app.mockMonitor(connection: host))
             let session = stores.sessions.connect(connection: host)
             try await scene.until { stores.sessions.snapshot.sessions.first { $0.id == session }?.status == .connected }
             fixture.model.page = .terminal

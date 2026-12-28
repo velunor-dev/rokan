@@ -40,16 +40,18 @@ struct ForwardTable: NSViewRepresentable {
     }
 
     @MainActor final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate, ColumnHeaderOwner {
-        enum Item: Equatable {
-            case section(ForwardSection)
-            case forward(ForwardRow)
+        enum Item: FoldingRow {
+            case section(ForwardSection, collapsed: Bool)
+            case forward(ForwardRow, copied: Bool)
 
             var id: String {
                 switch self {
-                case .section(let section): "section-\(section.group ?? "")"
-                case .forward(let row): row.id
+                case .section(let section, _): "section-\(section.group ?? "")"
+                case .forward(let row, _): row.id
                 }
             }
+
+            var collapsed: Bool? { if case .section(_, let collapsed) = self { collapsed } else { nil } }
         }
 
         enum Sent: Equatable {
@@ -72,7 +74,6 @@ struct ForwardTable: NSViewRepresentable {
         private let table = ForwardTableView()
         private var items: [Item] = []
         private var shape: Shape?
-        private var collapsed: Set<String?> = []
         private var committed: (version: UInt64, listing: ForwardListing)?
         private var committing = false
         private var marked: String?
@@ -152,57 +153,32 @@ struct ForwardTable: NSViewRepresentable {
             committed = (version, listing)
             probe?(.committed)
             let rows = store.rows(listing)
-            let items = store.sections(listing).flatMap { section in
-                let shown = store.collapsed.contains(section.group) ? [] : rows[Int(section.start)..<Int(section.start + section.count)]
-                return [Item.section(section)] + shown.map(Item.forward)
+            let old = items
+            items = store.sections(listing).flatMap { section in
+                let collapsed = store.collapsed.contains(section.group)
+                let shown = collapsed ? [] : rows[Int(section.start)..<Int(section.start + section.count)]
+                return [Item.section(section, collapsed: collapsed)] + shown.map { .forward($0, copied: $0.id == copied) }
             }
-            let shape = Shape(columns: store.snapshot.columns, theme: parent.theme)
-            let collapsed = Set(store.collapsed)
-            let toggled = collapsed.symmetricDifference(self.collapsed)
-            let (removed, inserted) = (members(self.items, of: toggled), members(items, of: toggled))
-            let old = self.items.indices.filter { !removed.contains($0) }.map { self.items[$0] }
-            let kept = items.indices.filter { !inserted.contains($0) }
-            let marks = copied == marked ? [] : [copied, marked]
             marked = copied
+            let shape = Shape(columns: store.snapshot.columns, theme: parent.theme)
             committing = true
             defer { committing = false }
-            (self.items, self.collapsed) = (items, collapsed)
-            if shape != self.shape || old.map(\.id) != kept.map({ items[$0].id }) {
+            if shape != self.shape || !table.foldRows(
+                from: old, to: items, motion: Motion(tokens: parent.theme.motion, policy: parent.window.motion, reduceMotion: parent.reduceMotion),
+                reload: reload, turn: show
+            ) {
                 self.shape = shape
                 table.reloadData()
                 reloads += 1
-            } else {
-                let changed = IndexSet(zip(kept, old).filter { row, item in items[row] != item || marks.contains(item.id) }.map(\.0))
-                if removed.isEmpty && inserted.isEmpty {
-                    reload(changed)
-                } else {
-                    let motion = Motion(tokens: parent.theme.motion, policy: parent.window.motion, reduceMotion: parent.reduceMotion)
-                    table.foldRows(removing: removed, inserting: inserted, motion: motion) {
-                        reload(changed)
-                        for row in kept {
-                            guard case .section(let section) = items[row], toggled.contains(section.group),
-                                  let cell = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? SectionCell else { continue }
-                            show(section, in: cell, motion: motion)
-                        }
-                    }
-                }
             }
             showSelection()
         }
 
-        private func members(_ items: [Item], of groups: Set<String?>) -> IndexSet {
-            var inside = false
-            return IndexSet(items.indices.filter { row in
-                guard case .section(let section) = items[row] else { return inside }
-                inside = groups.contains(section.group)
-                return false
-            })
-        }
-
-        private func show(_ section: ForwardSection, in cell: SectionCell, motion: Motion? = nil) {
+        private func show(_ item: Item, in cell: SectionCell, motion: Motion? = nil) {
+            guard case .section(let section, let collapsed) = item else { return }
             cell.show(
                 section.title, identifier: "forwards-section-\(section.group ?? "ungrouped")",
-                collapsed: collapsed.contains(section.group), theme: parent.theme, motion: motion
+                collapsed: collapsed, theme: parent.theme, motion: motion
             )
             cell.onToggle = { [weak self] in self?.store.toggle(section: section.group) }
         }
@@ -229,7 +205,7 @@ struct ForwardTable: NSViewRepresentable {
         }
 
         func forward(at row: Int) -> ForwardRow? {
-            guard items.indices.contains(row), case .forward(let forward) = items[row] else { return nil }
+            guard items.indices.contains(row), case .forward(let forward, _) = items[row] else { return nil }
             return forward
         }
 
@@ -267,14 +243,14 @@ struct ForwardTable: NSViewRepresentable {
             let theme = parent.theme
             let column = tableColumn?.identifier.rawValue
             switch (items[row], column) {
-            case (.section(let section), _):
-                let cell = reuse(TextCell.section) { SectionCell() }
-                show(section, in: cell)
+            case (.section, _):
+                let cell = table.reuse(TextCell.section) { SectionCell() }
+                show(items[row], in: cell)
                 return cell
             case (.forward, nil):
                 return nil
-            case (.forward(let row), "toggle"):
-                let cell = reuse(ForwardToggleCell.reuse) { ForwardToggleCell() }
+            case (.forward(let row, _), "toggle"):
+                let cell = table.reuse(ForwardToggleCell.reuse) { ForwardToggleCell() }
                 cell.show(
                     ForwardSwitch(
                         id: row.id, name: row.title, on: row.state != .stopped, store: store, starting: row.state == .starting,
@@ -282,27 +258,27 @@ struct ForwardTable: NSViewRepresentable {
                     ) { [weak self] on in self?.perform(on ? .start : .stop, row.id) }
                 )
                 return cell
-            case (.forward(let row), "kind"):
-                let cell = reuse(ForwardKindCell.reuse) { ForwardKindCell() }
+            case (.forward(let row, _), "kind"):
+                let cell = table.reuse(ForwardKindCell.reuse) { ForwardKindCell() }
                 cell.show(Self.tag(row.kind), settings: parent.settings)
                 cell.setRokanTooltip(row.kind.about, theme: theme)
                 return cell
-            case (.forward(let row), "host"):
-                let cell = reuse(ForwardHostCell.reuse) { ForwardHostCell(identifier: ForwardHostCell.reuse) }
+            case (.forward(let row, _), "host"):
+                let cell = table.reuse(ForwardHostCell.reuse) { ForwardHostCell(identifier: ForwardHostCell.reuse) }
                 cell.show(row.host, connected: row.connected, theme: theme)
                 return cell
-            case (.forward(let row), "status"):
-                let cell = reuse(ForwardStatusCell.reuse) { ForwardStatusCell() }
+            case (.forward(let row, _), "status"):
+                let cell = table.reuse(ForwardStatusCell.reuse) { ForwardStatusCell() }
                 cell.show(row, theme: theme)
                 cell.retryAction = { [weak self] in self?.perform(.start, row.id) }
                 return cell
-            case (.forward(let row), "actions"):
-                let cell = reuse(ForwardActionsCell.reuse) { ForwardActionsCell() }
-                cell.show(row, menu: store.menu(row.id), copied: marked == row.id, theme: theme)
+            case (.forward(let row, let copied), "actions"):
+                let cell = table.reuse(ForwardActionsCell.reuse) { ForwardActionsCell() }
+                cell.show(row, menu: store.menu(row.id), copied: copied, theme: theme)
                 cell.onAction = { [weak self] button, view in self?.press(button, id: row.id, from: view) }
                 return cell
-            case (.forward(let row), let id?):
-                let cell = reuse(TextCell.text) { TextCell(identifier: TextCell.text) }
+            case (.forward(let row, _), let id?):
+                let cell = table.reuse(TextCell.text) { TextCell(identifier: TextCell.text) }
                 let quiet = row.state == .stopped
                 switch id {
                 case "name":
@@ -327,18 +303,8 @@ struct ForwardTable: NSViewRepresentable {
         }
 
         func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
-            let view = reuse(HostRowView.reuse) { ForwardRowView() }
+            let view = table.reuse(HostRowView.reuse) { ForwardRowView() }
             view.theme = parent.theme
-            return view
-        }
-
-        private func reuse<View: NSView>(_ identifier: NSUserInterfaceItemIdentifier, make: () -> View) -> View {
-            if let view = table.makeView(withIdentifier: identifier, owner: nil) as? View {
-                view.stopRowMotion()
-                return view
-            }
-            let view = make()
-            view.identifier = identifier
             return view
         }
 

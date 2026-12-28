@@ -219,7 +219,7 @@ struct ProcessTable: NSViewRepresentable {
             let theme = parent.theme
             let cell: TextCell
             if id == "cpu" || id == "memory" {
-                let usage = reuse(ProcessUsageCell.reuse) { ProcessUsageCell(identifier: ProcessUsageCell.reuse) }
+                let usage = table.reuse(ProcessUsageCell.reuse) { ProcessUsageCell(identifier: ProcessUsageCell.reuse) }
                 if id == "cpu" {
                     usage.update(process.cpuPermille, process.cpuLevel, theme: theme)
                 } else {
@@ -227,7 +227,7 @@ struct ProcessTable: NSViewRepresentable {
                 }
                 cell = usage
             } else {
-                cell = reuse(TextCell.text) { TextCell(identifier: TextCell.text) }
+                cell = table.reuse(TextCell.text) { TextCell(identifier: TextCell.text) }
             }
             let body = theme.font(.body)
             let digits = theme.font(.numeric)
@@ -248,15 +248,8 @@ struct ProcessTable: NSViewRepresentable {
         }
 
         func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
-            let view = reuse(ProcessRowView.reuse) { ProcessRowView() }
+            let view = table.reuse(ProcessRowView.reuse) { ProcessRowView() }
             view.theme = parent.theme
-            return view
-        }
-
-        private func reuse<View: NSView>(_ identifier: NSUserInterfaceItemIdentifier, make: () -> View) -> View {
-            if let view = table.makeView(withIdentifier: identifier, owner: nil) as? View { return view }
-            let view = make()
-            view.identifier = identifier
             return view
         }
 

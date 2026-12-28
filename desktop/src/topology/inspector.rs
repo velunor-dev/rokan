@@ -118,8 +118,7 @@ pub(crate) fn link(root: &Entity<Store>, detail: &TopologyDetail, cx: &App) -> D
     });
     div().size_full().child(
         ui::scroll("topology-detail", div().size_full(), ui::ScrollAxis::Vertical)
-            .edge_fade(Panel, theme)
-            .bg(theme.color(Panel))
+            .panel_fade(theme)
             .text_size(px(m.body))
             .text_color(theme.color(Text))
             .child(div().bg(theme.color(Background)).child(header).child(actions))

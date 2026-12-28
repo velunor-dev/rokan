@@ -340,16 +340,16 @@ struct HostTable: NSViewRepresentable {
             let id = tableColumn?.identifier.rawValue
             let cell: NSView
             switch (hosts.item(at: row), id) {
-            case (.section, _): cell = reuse(TextCell.section) { SectionCell() }
+            case (.section, _): cell = table.reuse(TextCell.section) { SectionCell() }
             case (.host, nil): return nil
-            case (.host, "name"): cell = reuse(NameCell.reuse) { NameCell() }
-            case (.host, "actions"): cell = reuse(ActionsCell.reuse) { ActionsCell() }
-            case (.host, "tags"): cell = reuse(TagsCell.reuse) { TagsCell() }
-            case (.host, "status"): cell = reuse(StatusCell.reuse) { StatusCell() }
-            case (.host, let id?) where UsageColumn.bars.contains(id): cell = reuse(UsageCell.reuse) { UsageCell() }
+            case (.host, "name"): cell = table.reuse(NameCell.reuse) { NameCell() }
+            case (.host, "actions"): cell = table.reuse(ActionsCell.reuse) { ActionsCell() }
+            case (.host, "tags"): cell = table.reuse(TagsCell.reuse) { TagsCell() }
+            case (.host, "status"): cell = table.reuse(StatusCell.reuse) { StatusCell() }
+            case (.host, let id?) where UsageColumn.bars.contains(id): cell = table.reuse(UsageCell.reuse) { UsageCell() }
             case (.host, let id?) where UsageColumn.texts.contains(id):
-                cell = reuse(TextCell.usage) { TextCell(identifier: TextCell.usage) }
-            case (.host, _): cell = reuse(TextCell.text) { TextCell(identifier: TextCell.text) }
+                cell = table.reuse(TextCell.usage) { TextCell(identifier: TextCell.usage) }
+            case (.host, _): cell = table.reuse(TextCell.text) { TextCell(identifier: TextCell.text) }
             }
             show(cell, column: id, row: row)
             return cell
@@ -473,7 +473,7 @@ struct HostTable: NSViewRepresentable {
         }
 
         func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
-            let view = reuse(OverviewRowView.overview) { OverviewRowView() }
+            let view = table.reuse(OverviewRowView.overview) { OverviewRowView() }
             prepare(view, row: row)
             return view
         }
@@ -484,13 +484,6 @@ struct HostTable: NSViewRepresentable {
             view.host = host(at: row)
             view.checked = parent.checked.map { ids in view.host.map { ids.contains($0.id) } ?? false }
             view.show(usage: view.host.flatMap { usage[$0.id] })
-        }
-
-        private func reuse<View: NSView>(_ identifier: NSUserInterfaceItemIdentifier, make: () -> View) -> View {
-            if let view = table.makeView(withIdentifier: identifier, owner: nil) as? View { return view }
-            let view = make()
-            view.identifier = identifier
-            return view
         }
 
         func tableView(_ tableView: NSTableView, didClick tableColumn: NSTableColumn) {

@@ -13,7 +13,6 @@ use rokan_app::{
     monitor::monitor_sections,
     settings::{MonitorWidget, OverviewMode, WidgetStyle},
 };
-use std::time::Duration;
 
 const OFFICE: &str = "办公室出口";
 
@@ -299,7 +298,6 @@ pub(crate) fn prepare(page: ShotPage, shell: Entity<Shell>, w: &mut Window, cx: 
     }
     let store = shell.read(cx).store.clone();
     let core = store.read(cx).core().clone();
-    let motion = store.read(cx).theme().motion;
     let mut stage = Stage {
         page,
         shell,
@@ -314,30 +312,18 @@ pub(crate) fn prepare(page: ShotPage, shell: Entity<Shell>, w: &mut Window, cx: 
             eprintln!("SHOT {}: {error}", page.name());
             return;
         }
-        for _ in 0..1500 {
-            let Ok(done) = cx.update(|w, cx| {
-                if !overview(page) && stage.store.read(cx).boot().page != AppPage::Terminal {
-                    stage.core.navigate(AppPage::Terminal);
-                    return false;
-                }
-                if !stage.entered {
-                    stage.entered = stage.enter(w, cx);
-                    return false;
-                }
-                let done = stage.done(cx);
-                if done {
-                    page.after_transition(motion, w)
-                }
-                done
-            }) else {
-                return;
-            };
-            if done {
-                return;
+        page.wait(cx, |w, cx| {
+            if !overview(page) && stage.store.read(cx).boot().page != AppPage::Terminal {
+                stage.core.navigate(AppPage::Terminal);
+                return false;
             }
-            cx.background_executor().timer(Duration::from_millis(10)).await
-        }
-        eprintln!("SHOT {}: timed out", page.name())
+            if !stage.entered {
+                stage.entered = stage.enter(w, cx);
+                return false;
+            }
+            stage.done(cx)
+        })
+        .await
     })
     .detach()
 }

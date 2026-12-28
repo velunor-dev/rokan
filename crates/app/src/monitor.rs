@@ -1,6 +1,6 @@
 //! Resource sampling, history and alerts. `Sessions` and `Background` number snapshots independently.
-//! Reject stale pushes within each source. A pin takes precedence and can inherit a terminal's
-//! collector on the same line. Losing the pin requires a fresh row. The nil UUID is local and
+//! Reject stale pushes within each source. A background connection takes precedence and can inherit a
+//! terminal's collector on the same line. Losing it requires a fresh row. The nil UUID is local and
 //! has no SSH line, overview entry or alerts.
 //!
 //! Hold state before settings when applying limits so samples cannot see a partial change.

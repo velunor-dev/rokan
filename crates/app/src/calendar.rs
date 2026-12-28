@@ -1,7 +1,7 @@
 //! One month for the calendar of a date field: six weeks with the days around it, so its height never changes.
 //!
-//! A month before the first or after the last of a year is one of the year next to it. A calendar opens at the day its
-//! field names, however that is written, or at the current one.
+//! A calendar opens at the day its field names, however that is written, or at the current one, and shows the month of
+//! the day it is at. A month without that day is entered at its last one.
 
 use crate::costs::today;
 use crate::i18n::{self, Arg, Text};
@@ -42,7 +42,17 @@ pub fn calendar_place(text: String) -> CalendarPlace {
 }
 
 fn place(text: &str, today: Date) -> CalendarPlace {
-    let date = parse_date(text).unwrap_or(today);
+    at(parse_date(text).unwrap_or(today))
+}
+
+/// `date` is one of a `CalendarDay` or a `CalendarPlace`.
+#[cfg_attr(feature = "uniffi", uniffi::export)]
+pub fn calendar_move(date: String, months: i32, days: i32) -> CalendarPlace {
+    let date = date.parse().unwrap_or_else(|_| today(&zone::system()));
+    at(date.saturating_add(Span::new().months(months).days(days)))
+}
+
+fn at(date: Date) -> CalendarPlace {
     CalendarPlace {
         year: date.year(),
         month: date.month(),
@@ -63,8 +73,7 @@ pub fn calendar_month(year: i16, month: i8) -> CalendarMonth {
 }
 
 fn month_in(year: i16, month: i8, today: Date, lang: &str) -> CalendarMonth {
-    let january = Date::new(year, 1, 1).unwrap_or(today.first_of_year());
-    let first = january.saturating_add(Span::new().months(i64::from(month) - 1));
+    let first = Date::new(year, month, 1).unwrap_or(today.first_of_month());
     let sunday_first = matches!(lang, "en" | "ja" | "ko");
     let before = match sunday_first {
         true => first.weekday().to_sunday_zero_offset(),
@@ -105,11 +114,29 @@ mod tests {
         for (text, year, month, day) in [
             ("2028-2-3", 2028, 2, "2028-02-03"),
             (" 2028/02/29 ", 2028, 2, "2028-02-29"),
+            ("2028.02.03", 2028, 2, "2028-02-03"),
             ("2028-02-30", 2026, 12, "2026-12-25"),
             ("", 2026, 12, "2026-12-25"),
         ] {
             let expected = CalendarPlace { year, month, date: day.into() };
             assert_eq!(place(text, today), expected, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_calendar_moves_by_days_and_months() {
+        for (from, months, days, to) in [
+            ("2027-02-10", 0, 1, "2027-02-11"),
+            ("2027-01-01", 0, -1, "2026-12-31"),
+            ("2026-12-31", 0, 1, "2027-01-01"),
+            ("2027-02-01", 0, -7, "2027-01-25"),
+            ("2027-05-31", 0, 7, "2027-06-07"),
+            ("2027-01-31", 1, 0, "2027-02-28"),
+            ("2027-02-28", 1, 0, "2027-03-28"),
+            ("2028-01-03", -1, 0, "2027-12-03"),
+            ("2100-12-31", 0, 1, "2101-01-01"),
+        ] {
+            assert_eq!(calendar_move(from.into(), months, days), at(to.parse().unwrap()), "{from}");
         }
     }
 
@@ -123,8 +150,6 @@ mod tests {
             (2028, 2, "ja", "2028年2月", "日 2028-01-30", "2028-03-11", 29),
             (2028, 2, "ko", "2028년 2월", "일 2028-01-30", "2028-03-11", 29),
             (2026, 12, "zh-Hans", "2026 年 12 月", "一 2026-11-30", "2027-01-10", 31),
-            (2026, 13, "zh-Hans", "2027 年 1 月", "一 2026-12-28", "2027-02-07", 31),
-            (2027, 0, "en", "December 2026", "Sun 2026-11-29", "2027-01-09", 31),
         ] {
             let shown = month_in(year, month, today, lang);
             let start = format!("{} {}", shown.weekdays[0], shown.days[0].date);

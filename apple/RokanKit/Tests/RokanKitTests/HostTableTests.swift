@@ -567,16 +567,15 @@ private struct Mounted<Content: View>: View {
         let menu = try #require(table.actionSource)
         let stale: Int
         if pin {
-            func item(_ identifier: String) throws -> Int {
+            func item(_ identifier: String) -> Int? {
                 coordinator.menuNeedsUpdate(menu)
-                return try #require(menu.items.firstIndex { $0.identifier?.rawValue == identifier })
+                return menu.items.firstIndex { $0.identifier?.rawValue == identifier }
             }
-            let pins = s.fixture.app.pins()
-            menu.performActionForItem(at: try item("host-action-pin"))
-            try await s.until { pins.state().rows.map(\.connection) == [id] }
-            menu.performActionForItem(at: try item("host-action-unpin"))
-            try await s.until { pins.state().rows.isEmpty }
-            stale = try item("host-action-pin")
+            menu.performActionForItem(at: try #require(item("host-action-pin")))
+            try await s.until { item("host-action-unpin") != nil }
+            menu.performActionForItem(at: try #require(item("host-action-unpin")))
+            try await s.until { item("host-action-pin") != nil }
+            stale = try #require(item("host-action-pin"))
         } else {
             coordinator.menuNeedsUpdate(menu)
             stale = try #require(menu.items.firstIndex { [.favorite, .unfavorite].contains($0.representedObject as? HostAction) })

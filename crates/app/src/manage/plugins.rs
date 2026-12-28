@@ -19,7 +19,7 @@
 use super::*;
 use crate::i18n::{current, t};
 use crate::plugins::errors::fault;
-use crate::plugins::list::{PluginButton, PluginCommand, PluginRow, PluginStatus, button, rows, stored};
+use crate::plugins::list::{PluginButton, PluginCommand, PluginRow, PluginStatus, button, label, newest, release, rows, stored, working};
 use crate::plugins::official::Bundle;
 use crate::plugins::task::{Phase, PluginRunView, Task, closed};
 use crate::plugins::text::{self, line, local};
@@ -126,23 +126,6 @@ pub(super) struct HostPlugins {
     pub(super) pages: BTreeMap<String, plugin_page::Cache>,
 }
 
-pub(super) fn working(p: &InstalledPlugin) -> bool {
-    matches!(p.state, PluginState::Installing | PluginState::Updating | PluginState::Uninstalling)
-}
-
-pub(super) fn newest(p: &InstalledPlugin) -> Option<&PluginRelease> {
-    p.target.as_ref().or(p.current.as_ref())
-}
-
-pub(super) fn label(task: &PluginTask) -> &'static str {
-    match task {
-        PluginTask::Install => "plugin-task-label-install",
-        PluginTask::Update => "plugin-task-label-update",
-        PluginTask::Uninstall => "plugin-task-label-uninstall",
-        PluginTask::Action { .. } => "plugin-task-label-action",
-    }
-}
-
 fn outcome(own: &Own, list: &[InstalledPlugin]) -> Option<Outcome> {
     use PluginState as S;
     let p = list.iter().find(|p| p.id == own.id);
@@ -155,7 +138,7 @@ fn outcome(own: &Own, list: &[InstalledPlugin]) -> Option<Outcome> {
         (PluginTask::Install, Some(S::InstallFailed)) | (PluginTask::Update, Some(S::UpdateFailed)) | (PluginTask::Uninstall, Some(S::UninstallFailed)) => {
             let p = p?;
             let release = match own.task {
-                PluginTask::Uninstall => p.current.as_ref().or(p.target.as_ref()),
+                PluginTask::Uninstall => release(p),
                 _ => p.target.as_ref(),
             };
             release.filter(|r| r.version == own.version)?;
@@ -228,14 +211,14 @@ impl HostPlugins {
     }
 
     pub(super) fn services(&self, id: &str, manager: Option<Installer>) -> Vec<String> {
-        let release = self.entry(id).and_then(|p| p.current.as_ref().or(p.target.as_ref()));
+        let release = self.entry(id).and_then(release);
         let units = |r: &PluginRelease| Some(stored(r)?.units(manager_name(manager?), r.source_version.as_deref()));
         release.and_then(units).unwrap_or_default()
     }
 
     pub(super) fn manifest(&self, id: &str) -> Option<Manifest> {
         let p = self.entry(id)?;
-        stored(p.current.as_ref().or(p.target.as_ref())?)
+        stored(release(p)?)
     }
 
     pub(super) fn name(&self, id: &str, offered: &[Arc<Bundle>], lang: &str) -> String {

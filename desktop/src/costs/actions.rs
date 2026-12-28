@@ -2,17 +2,13 @@
 //! The core says what a row or the details offer besides editing and deleting, and a menu lists nothing else.
 use super::*;
 
-pub(super) fn open(store: &Entity<Store>, start: CostFormStart, w: &mut Window, cx: &mut App) {
-    sheet::open(store, start, w, cx)
-}
-
 pub(super) fn edit(store: &Entity<Store>, id: &str, w: &mut Window, cx: &mut App) {
-    open(store, CostFormStart::Edit { id: id.into() }, w, cx)
+    sheet::open(store, CostFormStart::Edit { id: id.into() }, w, cx)
 }
 
 pub(super) fn act(store: &Entity<Store>, id: &str, action: CostAction, w: &mut Window, cx: &mut App) {
     match action {
-        CostAction::Renew => open(store, CostFormStart::Renew { id: id.into() }, w, cx),
+        CostAction::Renew => sheet::open(store, CostFormStart::Renew { id: id.into() }, w, cx),
         CostAction::LookUp => store.read(cx).core().costs().look_up(id.into()),
     }
 }
@@ -62,7 +58,7 @@ pub(super) fn menu(store: &Entity<Store>, id: &str, actions: &[CostAction]) -> u
 pub(super) fn add_menu(store: &Entity<Store>) -> ui::Menu {
     let item = |label, glyph, name: &'static str, start: CostFormStart| {
         let store = store.clone();
-        let mut item = ui::MenuItem::new(t(label), glyph, move |w, cx| open(&store, start.clone(), w, cx));
+        let mut item = ui::MenuItem::new(t(label), glyph, move |w, cx| sheet::open(&store, start.clone(), w, cx));
         item.id = Some(name.into());
         item
     };
@@ -73,16 +69,9 @@ pub(super) fn add_menu(store: &Entity<Store>) -> ui::Menu {
     ])
 }
 
-pub(super) fn icon_button(id: &'static str, label: &str, glyph: Glyph, theme: &Theme) -> ui::IconButton {
-    ui::icon_button(t(label), glyph, ui::IconButtonSize::Inline)
-        .id(id)
-        .frame(theme.metrics.h24, theme.metrics.radius)
-        .look(ui::IconLook::Tool)
-}
-
 pub(super) fn more(id: &'static str, store: &Entity<Store>, cost: &str, actions: &[CostAction], cx: &App) -> AnyElement {
     let theme = store.read(cx).theme();
-    let trigger = icon_button(id, "ui-costs-more", Glyph::DotsThree, theme).trigger(theme);
+    let trigger = ui::tool_button(id, "ui-costs-more", Glyph::DotsThree, theme.metrics.h24, theme).trigger(theme);
     menu(store, cost, actions)
         .build((gpui_kit::ElementId::from(id), "menu"), trigger, theme)
         .into_any_element()

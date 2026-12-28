@@ -18,6 +18,7 @@
 //! return the version from `replace_file` if that happens.
 
 mod encoding;
+mod goto;
 mod parts;
 mod syntax;
 
@@ -31,6 +32,7 @@ use crate::i18n::{self, Arg, Text};
 use crate::prompts::plain;
 use encoding::{Endings, Format, Reading};
 use encoding_rs::Encoding;
+pub use goto::document_row;
 pub use parts::{DocumentPart, FoundText, PartAt};
 use rokan_core::connections::ENCODINGS;
 use rokan_core::ssh::{FileError, Kind};

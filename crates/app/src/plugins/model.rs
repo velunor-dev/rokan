@@ -31,6 +31,7 @@ use tokio::sync::watch;
 use uuid::Uuid;
 
 use super::confirm::Purpose;
+use super::confirm::file_text;
 use super::library::Library;
 use super::list::PluginCommand;
 use super::official::Bundle;
@@ -38,7 +39,7 @@ use crate::activity::Event;
 use crate::app::{Core, ModelId};
 use crate::hosts::Hosts;
 use crate::i18n::{Arg, Text, current};
-use crate::manage::{ManageModel, OutputBlock};
+use crate::manage::ManageModel;
 use crate::monitor::Monitor;
 use crate::talk::{PAUSE, Talk};
 use dialog::Dialog;
@@ -243,14 +244,10 @@ impl Plugins {
         });
     }
 
-    pub fn file(&self, ticket: u64, index: u32, offset: u64, limit: u32) -> OutputBlock {
-        let read = || {
-            let state = self.inner.lock();
-            let dialog = state.dialog.as_ref().filter(|dialog| dialog.ticket == ticket)?;
-            Some((dialog.bundle()?.clone(), dialog.reader.clone()))
-        };
-        let found = self.inner.core.snapshot(read, |found| *found = None);
-        found.map_or_else(OutputBlock::default, |(b, reader)| reader.lock().unwrap().block(&b, index, offset, limit))
+    pub fn file(&self, ticket: u64, index: u32) -> String {
+        let package = || self.inner.lock().dialog.as_ref().filter(|dialog| dialog.ticket == ticket)?.bundle().cloned();
+        let read = || package().map_or_else(String::new, |b| file_text(&b, index));
+        self.inner.core.snapshot(read, String::clear)
     }
 }
 

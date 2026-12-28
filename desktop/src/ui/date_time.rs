@@ -4,7 +4,7 @@
 //! the text alone while it is typed in. An open calendar is part of the field, so going to it is no `Left`.
 //! The calendar is a popover: it stays inside the window from a scrolling dialog, and Esc in it reaches no dialog. The
 //! months come from the core, the first one when the calendar opens, and so does the day a typed text means. The day the
-//! keys are on holds the focus, and a step out of the shown month looks its date up in the month next to it.
+//! keys are on holds the focus.
 use super::*;
 use base::{
     Calendar, CalendarEvent, CalendarState, Matcher,
@@ -13,7 +13,7 @@ use base::{
 use gpui_kit::{Anchor, EventEmitter, FocusHandle, Focusable as _, KeyDownEvent};
 use jiff::{Timestamp, civil::Time, tz::TimeZone};
 use rokan_app::{
-    calendar::{CalendarDay, CalendarMonth, CalendarPlace, calendar_month, calendar_place},
+    calendar::{CalendarDay, CalendarMonth, CalendarPlace, calendar_month, calendar_move, calendar_place},
     i18n::t,
     zone,
 };
@@ -32,7 +32,6 @@ pub struct DateField {
     calendar: FocusHandle,
     day: FocusHandle,
     chosen: Option<String>,
-    place: (i16, i8),
     month: CalendarMonth,
     at: usize,
 }
@@ -63,7 +62,6 @@ impl DateField {
                 calendar,
                 day: cx.focus_handle(),
                 chosen: None,
-                place: Default::default(),
                 month: CalendarMonth {
                     title: String::new(),
                     weekdays: vec![],
@@ -90,9 +88,9 @@ impl DateField {
 
     pub(crate) fn open(&mut self, cx: &mut Context<Self>) {
         let value = input_value(&self.input, cx);
-        let CalendarPlace { year, month, date } = calendar_place(value.to_string());
-        self.show(year, month, |day| day.date == date);
-        self.chosen = (!value.is_empty()).then_some(date);
+        let place = calendar_place(value.to_string());
+        self.show(&place);
+        self.chosen = (!value.is_empty()).then_some(place.date);
         self.open = true;
         cx.notify()
     }
@@ -114,55 +112,24 @@ impl DateField {
         cx.notify()
     }
 
-    fn show(&mut self, year: i16, month: i8, at: impl Fn(&CalendarDay) -> bool) {
-        self.place = match month {
-            0 => (year - 1, 12),
-            13 => (year + 1, 1),
-            _ => (year, month),
-        };
-        self.month = calendar_month(year, month);
-        let days = &self.month.days;
-        self.at = days
-            .iter()
-            .position(|day| day.inside && at(day))
-            .or_else(|| days.iter().rposition(|day| day.inside))
-            .unwrap_or_default()
+    fn show(&mut self, place: &CalendarPlace) {
+        self.month = calendar_month(place.year, place.month);
+        self.at = self.month.days.iter().position(|day| day.date == place.date).unwrap_or_default();
     }
 
-    fn turn(&mut self, months: i8, cx: &mut Context<Self>) {
-        let day = self.month.days[self.at].text.clone();
-        self.show(self.place.0, self.place.1 + months, |other| other.text == day);
-        cx.notify()
-    }
-
-    fn step(&mut self, days: isize, cx: &mut Context<Self>) {
-        let (year, month) = (self.place.0, self.place.1 + days.signum() as i8);
-        let date = match self.at.checked_add_signed(days).and_then(|at| self.month.days.get(at)) {
-            Some(day) if day.inside => {
-                self.at = self.at.saturating_add_signed(days);
-                return cx.notify();
-            }
-            Some(day) => day.date.clone(),
-            None => {
-                let here = &self.month.days[self.at].date;
-                let next = calendar_month(year, month).days;
-                let at = next.iter().position(|day| day.date == *here).and_then(|at| at.checked_add_signed(days));
-                let Some(day) = at.and_then(|at| next.get(at)) else { return };
-                day.date.clone()
-            }
-        };
-        self.show(year, month, |day| day.date == date);
-        cx.notify()
+    fn step(&mut self, months: i32, days: i32, cx: &mut Context<Self>) {
+        self.show(&calendar_move(self.month.days[self.at].date.clone(), months, days));
+        cx.notify();
     }
 
     fn key(&mut self, e: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         match (list_nav::heading(e), e.keystroke.key.as_str()) {
             (Some((axis, on)), _) => {
                 let days = if axis == gpui_kit::Axis::Vertical { 7 } else { 1 };
-                self.step(if on { days } else { -days }, cx)
+                self.step(0, if on { days } else { -days }, cx)
             }
-            (None, "pageup") => self.turn(-1, cx),
-            (None, "pagedown") => self.turn(1, cx),
+            (None, "pageup") => self.step(-1, 0, cx),
+            (None, "pagedown") => self.step(1, 0, cx),
             _ => return,
         }
         cx.stop_propagation()
@@ -173,7 +140,7 @@ impl DateField {
         let turn = |id: &'static str, glyph, months| {
             icon_button(rokan_app::i18n::t(id), glyph, IconButtonSize::Inline)
                 .id(id)
-                .on_click(cx.listener(move |s, _, _, cx| s.turn(months, cx)))
+                .on_click(cx.listener(move |s, _, _, cx| s.step(months, 0, cx)))
                 .build(t)
         };
         let cell = || div().flex().flex_none().items_center().justify_center().size(px(m.h32));
@@ -288,17 +255,15 @@ pub struct DateTimeField {
     clock: Entity<InputState>,
     focus: gpui_kit::FocusHandle,
     zone: TimeZone,
-    min: i64,
-    max: i64,
     open: bool,
 }
 impl DateTimeField {
-    pub fn new(label: impl Into<SharedString>, value: i64, min: i64, max: i64, w: &mut Window, cx: &mut App) -> Entity<Self> {
+    pub fn new(label: impl Into<SharedString>, value: i64, w: &mut Window, cx: &mut App) -> Entity<Self> {
         let label = label.into();
         cx.new(|cx| {
             let zone = zone::system();
-            let date = |s| Timestamp::from_second(s).ok().map(|ts| zone.to_datetime(ts).date());
-            let calendar = cx.new(|cx| CalendarState::new(w, cx).disabled_matcher(Matcher::interval(date(min), date(max))));
+            let first = zone.to_datetime(Timestamp::UNIX_EPOCH).date();
+            let calendar = cx.new(|cx| CalendarState::new(w, cx).disabled_matcher(Matcher::interval(Some(first), None)));
             let clock = input_state(label.clone(), "HH:mm", false, w, cx);
             cx.subscribe(&clock, |_, _, e: &InputEvent, cx| {
                 if matches!(e, InputEvent::Change) {
@@ -316,8 +281,6 @@ impl DateTimeField {
                 calendar,
                 clock,
                 zone,
-                min,
-                max,
                 open: false,
                 focus: cx.focus_handle(),
             };
@@ -347,8 +310,7 @@ impl DateTimeField {
         let time = Time::new(((a - b'0') * 10 + b - b'0') as i8, ((c - b'0') * 10 + d - b'0') as i8, 0, 0).ok()?;
         let local = date.to_datetime(time);
         let zoned = local.to_zoned_datetime(self.zone.clone()).ok()?;
-        let seconds = zoned.timestamp().as_second();
-        (zoned.datetime() == local && (self.min..=self.max).contains(&seconds)).then_some(seconds)
+        (zoned.datetime() == local).then(|| zoned.timestamp().as_second())
     }
     pub fn view(field: &Entity<Self>, theme: &Theme, cx: &App) -> gpui_kit::Div {
         let s = field.read(cx);
@@ -590,13 +552,9 @@ mod tests {
             ("2027-02-10", "up", "2027-02-03"),
             ("2027-02-28", "right", "2027-03-01"),
             ("2027-02-01", "left", "2027-01-31"),
-            ("2027-02-03", "up", "2027-01-27"),
             ("2027-08-31", "down", "2027-09-07"),
             ("2027-01-31", "pagedown", "2027-02-28"),
             ("2027-01-15", "pageup", "2026-12-15"),
-            ("2026-12-31", "right", "2027-01-01"),
-            ("2028-2-3", "right", "2028-02-04"),
-            ("2028/2/3", "up", "2028-01-27"),
         ] {
             leave(&form, cx);
             set(&form, from, None, true, cx);

@@ -2239,7 +2239,6 @@ tray-pinned-count =
         [many] { $n } закреплённых хостов
        *[other] { $n } закреплённого хоста
     }
-tray-counts-list = { $left }, { $right }
 tray-quit-message = Сейчас активно следующее — { $summary }. При выходе из Rokan эта работа завершится.
 tray-quit-message-transfers = { tray-quit-message } Незавершённые передачи будут отменены.
 tray-quit-unsaved = Несохранённые файлы: { $names }. При выходе изменения будут потеряны.
@@ -5385,10 +5384,7 @@ plugin-list-uninstalling = Удаление
 plugin-list-install-failed = Установка не удалась
 plugin-list-update-failed = Обновление не удалось
 plugin-list-uninstall-failed = Удаление не удалось
-plugin-list-still-using = По-прежнему используется { $version }
 plugin-list-damaged = Повреждён
-plugin-list-damaged-note = Не удаётся прочитать запись об установке
-plugin-list-newer-rokan = Нужна более новая версия Rokan
 plugin-list-version = Версия плагина { $version }
 plugin-list-version-unknown = Версия плагина неизвестна
 plugin-list-files = Просмотреть файлы плагина

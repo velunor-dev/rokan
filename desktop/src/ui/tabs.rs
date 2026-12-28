@@ -4,9 +4,6 @@
 //! `trailing` puts the top bar's overflow button beside the tab list, in the same track, as in TopBar.swift: an outer
 //! row carries the block, and a selection among the `hidden` choices selects the button while the track still follows
 //! the choice, so a page moving into the overflow menu as the window narrows does not slide.
-//! `fitting` picks the tabs that stay when a strip is too narrow: the first tab and the selected one always, then as
-//! many of the others as fit, in order; without a selection to keep, a plain prefix. A tab's mark takes part in its
-//! width, so the choice holds when a mark appears.
 //! At rest the selected item paints its own selection and the strip only hashes its items and font for the track.
 //! The track keeps the span it last drew; the strip measures the selected item only when the selection or that hash
 //! changes, and while the spring runs it moves the target's fill, shadow and corners onto one block.
@@ -15,11 +12,6 @@ use gpui_kit::{Div, Interactivity, StyleRefinement};
 use rokan_app::theme::MotionTokens;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TabMark {
-    Busy,
-    Alert,
-}
 pub struct Choice {
     pub(crate) id: Option<&'static str>,
     pub title: SharedString,
@@ -32,7 +24,6 @@ pub struct Choice {
     pub hovered: bool,
     pub icon: Option<Glyph>,
     pub(crate) titled: bool,
-    pub mark: Option<TabMark>,
     pub(crate) status: Option<Status>,
 }
 impl Choice {
@@ -47,7 +38,6 @@ impl Choice {
             detail: None,
             icon: None,
             titled: true,
-            mark: None,
             status: None,
             enabled: true,
             hovered: false,
@@ -73,10 +63,6 @@ impl Choice {
         self.icon = Some(glyph);
         self
     }
-    pub fn mark(mut self, mark: TabMark) -> Self {
-        self.mark = Some(mark);
-        self
-    }
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.enabled = !disabled;
         self
@@ -87,37 +73,22 @@ impl Choice {
 }
 fn extent(c: &Choice, t: &Theme) -> Extent {
     let m = &t.metrics;
-    let mark = c.mark.map_or(0., |mark| {
-        let size = match mark {
-            TabMark::Busy => m.icon_small,
-            TabMark::Alert => m.spacing[1],
-        };
-        size + m.accent_line + m.spacing[0]
-    });
     Extent {
-        fixed: mark
-            + if c.icon.is_some() { m.icon_small } else { 0. }
+        fixed: if c.icon.is_some() { m.icon_small } else { 0. }
             + if c.icon.is_some() && c.titled { m.spacing[0] } else { 0. }
             + if c.detail.is_some() { m.spacing[0] } else { 0. },
         bold: true,
         texts: [c.titled.then(|| (c.title.clone(), m.body)), c.detail.clone().map(|d| (d, m.caption))],
     }
 }
-pub fn fitting(widths: &[f32], gap: f32, more: f32, room: f32, selected: Option<usize>) -> Vec<usize> {
+/// How many of the first tabs fit beside the `more` button, which is there unless all of them do.
+pub fn fitting(widths: &[f32], gap: f32, more: f32, room: f32) -> usize {
+    let span = |n: usize| widths[..n].iter().map(|w| w + gap).sum::<f32>();
     let count = widths.len();
-    if widths.iter().map(|w| w + gap).sum::<f32>() - gap <= room {
-        return (0..count).collect();
+    if span(count) - gap <= room {
+        return count;
     }
-    let kept = |n: usize| match selected {
-        Some(s) if s >= n => (0..n - 1).chain([s]).collect(),
-        _ => (0..n).collect::<Vec<_>>(),
-    };
-    let least = selected.map_or(0, |s| 1 + usize::from(s > 0));
-    (least..count)
-        .rev()
-        .map(kept)
-        .find(|shown| shown.iter().map(|i| widths[*i] + gap).sum::<f32>() + more <= room)
-        .unwrap_or_else(|| kept(least))
+    (0..count).rev().find(|n| span(*n) + more <= room).unwrap_or(0)
 }
 
 #[derive(Clone, Copy)]
@@ -413,13 +384,6 @@ pub fn panel_tab(id: impl Into<ElementId>, choice: Choice, selected: bool, t: &T
             e.font_weight(SEMIBOLD).border_b(px(m.accent_line)).border_color(t.color(StatusInfo))
         })
         .when(!selected, |e| e.hover(|s| s.text_color(t.color(TextEmphasis))))
-        .when_some(choice.mark, |e, mark| {
-            let slot = div().flex_none().mr(px(m.accent_line));
-            e.child(match mark {
-                TabMark::Busy => slot.child(spinner(t)),
-                TabMark::Alert => slot.child(status_dot("mark", Status::Alert, t)),
-            })
-        })
         .map(|e| {
             if let Some(g) = choice.icon {
                 e.child(icon(g, px(m.icon_small), ink).when(!selected && choice.enabled, |svg| {
@@ -653,121 +617,10 @@ mod tests {
     #[test]
     fn fitting_table() {
         let widths = [40., 60., 60., 100., 30.];
-        for (room, selected, shown) in [
-            (322., None, &[0, 1, 2, 3, 4][..]),
-            (321., None, &[0, 1, 2, 3]),
-            (311., None, &[0, 1, 2]),
-            (312., Some(4), &[0, 1, 2, 4]),
-            (208., None, &[0, 1, 2]),
-            (207., None, &[0, 1]),
-            (208., Some(1), &[0, 1, 2]),
-            (200., Some(4), &[0, 1, 4]),
-            (200., Some(3), &[0, 3]),
-            (100., Some(3), &[0, 3]),
-            (100., Some(0), &[0]),
-            (10., Some(0), &[0]),
-            (10., None, &[]),
-        ] {
-            assert_eq!(fitting(&widths, 8., 24., room, selected), shown, "{room} {selected:?}");
+        for (room, count) in [(322., 5), (321., 4), (311., 3), (208., 3), (207., 2), (10., 0)] {
+            assert_eq!(fitting(&widths, 8., 24., room), count, "{room}");
         }
-        assert_eq!(fitting(&[40.], 8., 24., 10., Some(0)), [0]);
-        assert_eq!(fitting(&[], 8., 24., 10., None), [0usize; 0]);
-    }
-
-    #[gpui_kit::test]
-    fn tabs_keep_the_selected_one_visible(cx: &mut TestAppContext) {
-        struct Tabs {
-            fixture: Entity<Fixture>,
-            count: usize,
-            selected: usize,
-            room: f32,
-            shown: Vec<usize>,
-        }
-        const GAP: f32 = 12.;
-        impl Render for Tabs {
-            fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-                let t = &self.fixture.read(cx).theme;
-                let more = t.metrics.h24;
-                let choice = |i: usize| {
-                    let choice = Choice::new(["List", "PostgreSQL", "Redis", "Node Exporter"][i % 4]);
-                    match i % 3 {
-                        1 => choice.mark(TabMark::Busy),
-                        2 => choice.mark(TabMark::Alert),
-                        _ => choice,
-                    }
-                };
-                let widths: Vec<_> = (0..self.count).map(|i| choice(i).width(i == self.selected, t, w)).collect();
-                self.shown = fitting(&widths, GAP, more, self.room, Some(self.selected));
-                let at = self.shown.iter().position(|i| *i == self.selected).unwrap_or(usize::MAX);
-                let hidden = self.count - self.shown.len();
-                let strip = panel_tabs("tabs", GAP, self.shown.iter().map(|i| choice(*i)).collect(), at, t, |_, tab| tab);
-                let trigger = control("more", "More", t).size(px(more));
-                div().flex().w(px(self.room)).child(if hidden > 0 {
-                    strip.trailing(
-                        more,
-                        hidden,
-                        menu(vec![MenuItem::new("Rest", Glyph::Folder, |_, _| {})]).action("more-menu", trigger, t),
-                    )
-                } else {
-                    strip
-                })
-            }
-        }
-        let (fixture, cx) = fixture(cx, 100, |_, _| div());
-        let (view, cx) = cx.add_window_view(|_, _| Tabs {
-            fixture,
-            count: 1,
-            selected: 0,
-            room: 0.,
-            shown: vec![],
-        });
-        for count in 1..=12 {
-            for (room, selected) in [(260., 0), (260., count - 1), (420., count / 2), (420., count - 1), (2000., count - 1)] {
-                view.update(cx, |v, cx| {
-                    (v.count, v.selected, v.room) = (count, selected, room);
-                    cx.notify()
-                });
-                draw(cx);
-                let shown = view.read_with(cx, |v, _| v.shown.clone());
-                let case = format!("{count} tabs, {selected} selected, room {room}: {shown:?}");
-                assert!(shown.first() == Some(&0) && shown.contains(&selected), "{case}");
-                assert_eq!(cx.update(|w, _| w.try_find("more").is_some()), shown.len() < count, "{case}");
-                cx.update(|w, cx| {
-                    let end = (0..shown.len()).map(|i| w.find(ElementId::Integer(i as u64)).bounds()).last().unwrap();
-                    let end = w.try_find("more").map_or(end, |more| more.bounds());
-                    assert!(end.right() <= px(room + 0.5), "{case}: {end:?}");
-                    let v = view.read(cx);
-                    let selected = w
-                        .find_all_by_role(gpui_kit::Role::Tab)
-                        .into_iter()
-                        .filter(|t| t.selected() == Some(true))
-                        .count();
-                    assert_eq!(selected, 1, "{case}");
-                    assert_eq!(v.count, count);
-                });
-            }
-        }
-        let marks = |cx: &mut VisualTestContext| {
-            view.update(cx, |v, cx| {
-                (v.count, v.selected, v.room) = (3, 1, 2000.);
-                cx.notify()
-            });
-            draw(cx);
-            let drawn = cx.update(|w, _| [0u64, 1, 2].map(|i| f32::from(w.find(ElementId::Integer(i)).bounds().size.width)));
-            let counted = cx.update(|w, cx| {
-                let t = &view.read(cx).fixture.read(cx).theme;
-                [
-                    Choice::new("List").width(false, t, w),
-                    Choice::new("PostgreSQL").mark(TabMark::Busy).width(true, t, w),
-                    Choice::new("Redis").mark(TabMark::Alert).width(false, t, w),
-                ]
-            });
-            let plain = cx.update(|w, cx| Choice::new("Redis").width(false, &view.read(cx).fixture.read(cx).theme, w));
-            (drawn, counted, plain)
-        };
-        let (drawn, counted, plain) = marks(cx);
-        assert!(drawn.iter().zip(counted).all(|(a, b)| (a - b).abs() <= 1.), "{drawn:?} {counted:?}");
-        assert!(counted[2] > plain, "the mark is part of the width");
+        assert_eq!(fitting(&[], 8., 24., 10.), 0);
     }
 
     #[gpui_kit::test]
